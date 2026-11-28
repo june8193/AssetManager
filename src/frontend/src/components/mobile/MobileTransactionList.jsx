@@ -1,39 +1,10 @@
 import { useState, useMemo } from 'react';
 import { Search, Filter } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
-
-/**
- * 거래 유형 뱃지 스타일 헬퍼 (한국 증권앱 시맨틱 컬러)
- *
- * @param {string} type - 거래 유형
- * @returns {{ label: string, style: string }}
- */
-const getTransactionBadgeProps = (type) => {
-  switch (type) {
-    case 'BUY':
-      return { label: '매수', style: 'bg-[#FFF0F1] text-[#F04452]' };
-    case 'SELL':
-      return { label: '매도', style: 'bg-[#E8F3FF] text-[#3182F6]' };
-    case 'DEPOSIT':
-      return { label: '입금', style: 'bg-[#E8F8F2] text-[#00A870]' };
-    case 'WITHDRAW':
-      return { label: '출금', style: 'bg-[#FFF8E6] text-[#D97706]' };
-    case 'TRANSFER':
-      return { label: '이체', style: 'bg-[#F3EEFF] text-[#7C3AED]' };
-    case 'EXCHANGE':
-      return { label: '환전', style: 'bg-[#E6F7F5] text-[#0D9488]' };
-    case 'DIVIDEND':
-      return { label: '배당', style: 'bg-[#EEF2FF] text-[#4F46E5]' };
-    case 'INTEREST':
-      return { label: '이자', style: 'bg-[#EEF2FF] text-[#4F46E5]' };
-    case 'TAX':
-      return { label: '세금', style: 'bg-[#F2F4F6] text-[#4E5968]' };
-    case 'CASH_ADJUSTMENT':
-      return { label: '보정', style: 'bg-[#F2F4F6] text-[#4E5968]' };
-    default:
-      return { label: type || '기타', style: 'bg-[#F2F4F6] text-[#6B7684]' };
-  }
-};
+import {
+  getTransactionBadgeProps,
+  getTransactionDisplayInfo,
+} from '../../utils/ledgerTransactionEngine';
 
 /**
  * 모바일 거래내역 조회 및 필터/검색 리스트 컴포넌트 (Read-Only, 클린 라이트 톤)
@@ -207,24 +178,16 @@ export default function MobileTransactionList({
       ) : (
         <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl divide-y divide-[#F2F4F6]">
           {filteredTransactions.map((tx) => {
-            const isExchangeTx = tx.type === 'EXCHANGE';
-            const isTransferTx = !!tx.transfer_pair_id || tx.type === 'TRANSFER';
-            const srcAsset = assetMap.get(String(tx.asset_id));
-            const targetAsset = tx.target_asset_id ? assetMap.get(String(tx.target_asset_id)) : null;
-            const account = accountMap.get(String(tx.account_id));
-            const badge = getTransactionBadgeProps(tx.type);
-
-            const tickerDisplay = isExchangeTx
-              ? `${srcAsset?.ticker || tx.asset_id} ➔ ${targetAsset?.ticker || tx.target_asset_id || '?'}`
-              : srcAsset?.ticker || tx.asset_id;
-
-            const nameDisplay = isExchangeTx
-              ? `${srcAsset?.name || ''} ➔ ${targetAsset?.name || ''}`
-              : srcAsset?.name || '';
-
-            const safeQuantity = tx.quantity ?? 0;
-            const safePrice = tx.price ?? 0;
-            const safeTotal = tx.total_amount ?? 0;
+            const {
+              isTransferTx,
+              account,
+              tickerDisplay,
+              nameDisplay,
+              safeQuantity,
+              safePrice,
+              safeTotal,
+            } = getTransactionDisplayInfo(tx, { accountMap, assetMap });
+            const badge = getTransactionBadgeProps(tx.type, 'mobile');
 
             return (
               <div key={tx.id} className="p-4 space-y-1.5">

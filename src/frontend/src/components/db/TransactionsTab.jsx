@@ -5,195 +5,20 @@ import { getApiErrorMessage } from '../../services/apiClient';
 import { useMasking } from '../../contexts/MaskingContext';
 import { PastTransactionWarningModal } from './PastTransactionWarningModal';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
-
-/**
- * 숫자를 3자리마다 쉼표가 들어간 포맷으로 변환합니다.
- * 소수점 이하 자리수도 그대로 유지합니다.
- *
- * @param {string|number} value - 변환할 값
- * @returns {string} 쉼표가 포함된 포맷팅된 문자열
- */
-const formatInputNumber = (value) => {
-  if (value === undefined || value === null || value === '') return '';
-  const str = value.toString();
-  const parts = str.split('.');
-  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return parts.join('.');
-};
-
-/**
- * 거래 유형 및 연동 여부에 따라 뱃지의 텍스트와 스타일 CSS를 반환합니다.
- *
- * @param {Object} tx - 거래 객체
- * @returns {Object} 뱃지 라벨 및 스타일 객체
- */
-const getTypeBadgeProps = (tx) => {
-  const isExchangeTx = tx.type === 'EXCHANGE';
-
-  if (isExchangeTx) {
-    return { label: '환전', style: 'bg-emerald-100 text-emerald-800 border border-emerald-200' };
-  }
-  if (['BUY', 'DEPOSIT', 'INITIAL_BALANCE'].includes(tx.type)) {
-    return { label: tx.type, style: 'bg-blue-50 text-blue-600' };
-  }
-  if (['SELL', 'WITHDRAW', 'TAX'].includes(tx.type)) {
-    return { label: tx.type, style: 'bg-red-50 text-red-600' };
-  }
-  return { label: tx.type, style: 'bg-emerald-50 text-emerald-600' };
-};
-
-/**
- * 현금 자산에서 선택 가능한 거래 유형 목록입니다.
- */
-const CASH_TRANSACTION_TYPES = ['DEPOSIT', 'WITHDRAW', 'TRANSFER', 'EXCHANGE', 'INTEREST', 'TAX', 'CASH_ADJUSTMENT'];
-
-/**
- * 계좌 객체를 select option 표시용 텍스트 문자열로 변환합니다.
- *
- * @param {Object} acc - 계좌 객체
- * @returns {string} 포맷팅된 계좌 라벨
- */
-const formatAccountOptionText = (acc) => {
-  if (!acc) return '';
-  return `${acc.provider} / ${acc.name}${acc.alias ? ` / ${acc.alias}` : ''}`;
-};
-
-/**
- * 현금(CASH) 카테고리 자산인지 판단하는 헬퍼 함수입니다.
- *
- * @param {Object} asset - 자산 객체
- * @returns {boolean} 현금 카테고리 자산 여부
- */
-const isCashAsset = (asset) => {
-  if (!asset) return false;
-  if (asset.category) {
-    return asset.category === 'CASH';
-  }
-  return asset.ticker === 'USD' || asset.ticker === 'KRW';
-};
-
-/**
- * 쉼표가 포함된 숫자 문자열을 파싱하여 수치형(number)으로 반환합니다.
- *
- * @param {string|number} value - 변환할 값
- * @returns {number} 파싱된 숫자
- */
-const parseFormattedNumber = (value) => {
-  if (value === undefined || value === null || value === '') return 0;
-  const cleaned = value.toString().replace(/,/g, '');
-  return parseFloat(cleaned) || 0;
-};
-
-/**
- * 목록에서 특정 ID를 제외한 첫 번째 항목(대체 항목)을 반환합니다.
- *
- * @param {Array} list - 검색할 목록 Array
- * @param {string|number} excludeId - 제외할 ID
- * @returns {Object|null} 발견된 대체 항목 객체
- */
-const findAlternative = (list, excludeId) => {
-  if (!Array.isArray(list) || list.length === 0) return null;
-  return list.find(item => !isSameId(item.id, excludeId)) || null;
-};
-
-/**
- * 두 Entity ID(문자열/숫자)가 동일한지 안전하게 비교하는 헬퍼 함수입니다.
- *
- * @param {string|number} id1 - 첫 번째 ID
- * @param {string|number} id2 - 두 번째 ID
- * @returns {boolean} ID 동일 여부
- */
-const isSameId = (id1, id2) => {
-  if (id1 === undefined || id1 === null || id2 === undefined || id2 === null) return false;
-  return String(id1) === String(id2);
-};
-
-/**
- * 거래 일자가 최신 스냅샷 기준일 이전(또는 당일)인지 검사하는 헬퍼 함수입니다.
- *
- * @param {string} targetDate - 대상 일자 (YYYY-MM-DD)
- * @param {string|null} snapshotDate - 최신 스냅샷 일자 (YYYY-MM-DD)
- * @returns {boolean} 과거 여부
- */
-const isPastDate = (targetDate, snapshotDate) => {
-  if (!targetDate || !snapshotDate) return false;
-  return targetDate <= snapshotDate;
-};
-
-let draftIdCounter = 1;
-
-/**
- * 신규 다중 입력 행의 고유 식별자(tempId)를 생성합니다.
- *
- * @returns {string} 고유 임시 ID 문자열
- */
-const generateDraftId = () => `draft-${Date.now()}-${draftIdCounter++}`;
-
-/**
- * 신규 다중 입력 시트의 기본 행 객체를 생성합니다.
- *
- * @param {Array} accounts - 전체 계좌 목록
- * @param {Array} assets - 전체 자산 목록
- * @param {Object|null} baseRow - 날짜와 계좌를 계승할 직전 행 (선택)
- * @param {string|number} defaultAccountId - 계좌 필터 등에 따른 기본 계좌 ID
- * @returns {Object} 초기화된 다중 시트 행 객체
- */
-const createInitialDraftRow = (accounts, assets, baseRow = null, defaultAccountId = '') => {
-  let accId = defaultAccountId;
-  if (!accId && baseRow?.account_id) {
-    accId = baseRow.account_id;
-  }
-  if (!accId && accounts && accounts.length > 0) {
-    accId = accounts[0].id;
-  }
-
-  const date = baseRow?.transaction_date || new Date().toISOString().split('T')[0];
-
-  const assetId = assets && assets.length > 0 ? assets[0].id : '';
-  const selectedAsset = assets ? assets.find(a => isSameId(a.id, assetId)) : null;
-
-  let currency = 'KRW';
-  if (selectedAsset) {
-    if (selectedAsset.ticker === 'USD' || selectedAsset.country === 'US') {
-      currency = 'USD';
-    }
-  }
-
-  let type = 'BUY';
-  let price = '0';
-  if (isCashAsset(selectedAsset)) {
-    type = 'DEPOSIT';
-    price = '1';
-  }
-
-  let targetAccId = '';
-  if (accounts && accounts.length > 1) {
-    const alt = findAlternative(accounts, accId);
-    targetAccId = alt ? alt.id : '';
-  }
-
-  let targetAssetId = '';
-  if (assets) {
-    const cashAssets = assets.filter(isCashAsset);
-    const altTarget = findAlternative(cashAssets, assetId) || (cashAssets.length > 0 ? cashAssets[0] : (assets[1] || assets[0]));
-    targetAssetId = altTarget ? altTarget.id : '';
-  }
-
-  return {
-    tempId: generateDraftId(),
-    transaction_date: date,
-    account_id: accId,
-    target_account_id: targetAccId,
-    asset_id: assetId,
-    target_asset_id: targetAssetId,
-    type,
-    quantity: '0',
-    price,
-    total_amount: '0',
-    currency,
-    memo: ''
-  };
-};
+import { formatWithCommas } from '../../utils/formatters';
+import {
+  isCashAsset,
+  isSameId,
+  formatAccountOptionText,
+  isPastTransactionDate,
+  createInitialDraftRow,
+  createInlineEditRow,
+  applyTransactionFieldChange,
+  validateTransactionRow,
+  serializeTransactionPayload,
+  getTransactionBadgeProps,
+  getTransactionDisplayInfo,
+} from '../../utils/ledgerTransactionEngine';
 
 /**
  * 거래 내역 관리 탭 컴포넌트입니다.
@@ -254,7 +79,7 @@ const TransactionsTab = () => {
       setDraftRows(prev => {
         if (prev.length === 0) {
           const defaultAcc = accountFilter !== 'all' ? accountFilter : (accData[0]?.id || '');
-          return [createInitialDraftRow(accData, assetData, null, defaultAcc)];
+          return [createInitialDraftRow({ accounts: accData, assets: assetData, defaultAccountId: defaultAcc })];
         }
         return prev;
       });
@@ -298,7 +123,7 @@ const TransactionsTab = () => {
   const handleAddDraftRow = (baseRow = null) => {
     const base = baseRow || (draftRows.length > 0 ? draftRows[draftRows.length - 1] : null);
     const defaultAcc = accountFilter !== 'all' ? accountFilter : '';
-    const newRow = createInitialDraftRow(accounts, assets, base, defaultAcc);
+    const newRow = createInitialDraftRow({ accounts, assets, baseRow: base, defaultAccountId: defaultAcc });
     setDraftRows(prev => [...prev, newRow]);
   };
 
@@ -313,7 +138,7 @@ const TransactionsTab = () => {
       setDraftRows(prev => prev.filter(r => r.tempId !== tempId));
     } else {
       const defaultAcc = accountFilter !== 'all' ? accountFilter : '';
-      setDraftRows([createInitialDraftRow(accounts, assets, null, defaultAcc)]);
+      setDraftRows([createInitialDraftRow({ accounts, assets, defaultAccountId: defaultAcc })]);
     }
   };
 
@@ -325,108 +150,13 @@ const TransactionsTab = () => {
    * @param {string} value - 새 입력값
    */
   const handleDraftRowChange = (tempId, name, value) => {
-    setDraftRows(prev => prev.map(row => {
-      if (row.tempId !== tempId) return row;
-      let next = { ...row, [name]: value };
-
-      if (name === 'asset_id') {
-        const selected = assets.find(a => isSameId(a.id, value));
-        if (selected) {
-          let newCur = 'KRW';
-          if (selected.ticker === 'USD' || selected.country === 'US') {
-            newCur = 'USD';
-          }
-          next.currency = newCur;
-          if (isCashAsset(selected)) {
-            if (!CASH_TRANSACTION_TYPES.includes(next.type)) {
-              next.type = 'DEPOSIT';
-            }
-            if (next.type !== 'EXCHANGE' && next.type !== 'TRANSFER') {
-              next.price = '1';
-              const q = parseFormattedNumber(next.quantity);
-              next.total_amount = q.toString();
-            }
-          } else {
-            if (next.type === 'EXCHANGE' || next.type === 'TRANSFER') {
-              next.type = 'BUY';
-            }
-          }
-        }
-        if (next.type === 'EXCHANGE') {
-          const cashAssets = assets.filter(isCashAsset);
-          if (next.target_asset_id && isSameId(next.target_asset_id, value)) {
-            const alt = findAlternative(cashAssets, value);
-            next.target_asset_id = alt ? alt.id : '';
-          }
-        }
-      }
-
-      if (name === 'type') {
-        const selected = assets.find(a => isSameId(a.id, next.asset_id));
-        if (value === 'TRANSFER') {
-          if (!next.target_account_id || isSameId(next.target_account_id, next.account_id)) {
-            next.target_account_id = findAlternative(accounts, next.account_id)?.id || '';
-          }
-          next.price = '1';
-          next.quantity = next.total_amount;
-          const krwAsset = assets.find(a => a.ticker === 'KRW') || assets.find(isCashAsset) || assets[0];
-          if (krwAsset) {
-            next.asset_id = krwAsset.id;
-            next.currency = krwAsset.country === 'US' ? 'USD' : 'KRW';
-          }
-        } else if (value === 'EXCHANGE') {
-          const cashAssets = assets.filter(isCashAsset);
-          let currentSource = assets.find(a => isSameId(a.id, next.asset_id));
-          if (!currentSource || !isCashAsset(currentSource)) {
-            next.asset_id = cashAssets[0] ? cashAssets[0].id : next.asset_id;
-          }
-          if (!next.target_asset_id || isSameId(next.target_asset_id, next.asset_id)) {
-            next.target_asset_id = findAlternative(cashAssets, next.asset_id)?.id || '';
-          }
-          const q = parseFormattedNumber(next.quantity);
-          const r = parseFormattedNumber(next.price);
-          next.total_amount = Math.round(q * r).toString();
-        } else if (isCashAsset(selected)) {
-          next.price = '1';
-          const q = parseFormattedNumber(next.quantity);
-          next.total_amount = q.toString();
-        } else {
-          const q = parseFormattedNumber(next.quantity);
-          const p = parseFormattedNumber(next.price);
-          next.total_amount = Math.round(q * p).toString();
-        }
-      }
-
-      if (name === 'account_id' && next.type === 'TRANSFER') {
-        if (isSameId(value, next.target_account_id)) {
-          next.target_account_id = findAlternative(accounts, value)?.id || '';
-        }
-      }
-
-      if (name === 'quantity' || name === 'price') {
-        const q = parseFormattedNumber(name === 'quantity' ? value : next.quantity);
-        const p = parseFormattedNumber(name === 'price' ? value : next.price);
-        if (next.type === 'EXCHANGE') {
-          next.total_amount = Math.round(q * p).toString();
-        } else if (next.type === 'TRANSFER') {
-          // 이체에서는 총액 위주
-        } else {
-          const selected = assets.find(a => isSameId(a.id, next.asset_id));
-          if (isCashAsset(selected)) {
-            next.total_amount = q.toString();
-          } else {
-            next.total_amount = Math.round(q * p).toString();
-          }
-        }
-      }
-
-      if (name === 'total_amount' && next.type === 'TRANSFER') {
-        next.quantity = value;
-        next.price = '1';
-      }
-
-      return next;
-    }));
+    setDraftRows((prev) =>
+      prev.map((row) =>
+        row.tempId === tempId
+          ? applyTransactionFieldChange(row, name, value, { accounts, assets })
+          : row
+      )
+    );
   };
 
   /**
@@ -434,31 +164,14 @@ const TransactionsTab = () => {
    */
   const executeBulkSubmit = async () => {
     const payload = {
-      transactions: draftRows.map(row => {
-        const isTransfer = row.type === 'TRANSFER';
-        const isExchange = row.type === 'EXCHANGE';
-        return {
-          account_id: parseInt(row.account_id),
-          target_account_id: isTransfer && row.target_account_id ? parseInt(row.target_account_id) : null,
-          asset_id: parseInt(row.asset_id),
-          target_asset_id: isExchange && row.target_asset_id ? parseInt(row.target_asset_id) : null,
-          transaction_date: row.transaction_date,
-          type: row.type,
-          quantity: isTransfer ? parseFormattedNumber(row.total_amount) : parseFormattedNumber(row.quantity),
-          price: isTransfer ? 1 : parseFormattedNumber(row.price),
-          total_amount: parseFormattedNumber(row.total_amount),
-          currency: row.currency,
-          exchange_rate: isExchange ? (parseFormattedNumber(row.price) || null) : null,
-          memo: row.memo?.trim() || null
-        };
-      })
+      transactions: draftRows.map(serializeTransactionPayload),
     };
 
     try {
       await dbService.bulkCreateTransactions(payload);
       fetchData();
       const defaultAcc = accountFilter !== 'all' ? accountFilter : '';
-      setDraftRows([createInitialDraftRow(accounts, assets, null, defaultAcc)]);
+      setDraftRows([createInitialDraftRow({ accounts, assets, defaultAccountId: defaultAcc })]);
     } catch (err) {
       console.error('거래 내역 일괄 등록 오류:', err);
       alert(err.message || '다중 거래 내역 일괄 등록에 실패했습니다.');
@@ -470,30 +183,14 @@ const TransactionsTab = () => {
    */
   const handleBulkSubmit = () => {
     for (let i = 0; i < draftRows.length; i++) {
-      const row = draftRows[i];
-      if (!row.account_id) {
-        alert(`${i + 1}번째 행의 계좌를 선택해주세요.`);
+      const validation = validateTransactionRow(draftRows[i], i);
+      if (!validation.isValid) {
+        alert(validation.errorMessage);
         return;
-      }
-      if (!row.asset_id) {
-        alert(`${i + 1}번째 행의 자산을 선택해주세요.`);
-        return;
-      }
-      if (row.type === 'TRANSFER') {
-        if (!row.target_account_id || isSameId(row.account_id, row.target_account_id)) {
-          alert(`${i + 1}번째 행의 도착 계좌를 올바르게 선택해주세요.`);
-          return;
-        }
-      }
-      if (row.type === 'EXCHANGE') {
-        if (!row.target_asset_id || isSameId(row.asset_id, row.target_asset_id)) {
-          alert(`${i + 1}번째 행의 도착 통화를 올바르게 선택해주세요.`);
-          return;
-        }
       }
     }
 
-    const pastRows = draftRows.filter(r => isPastDate(r.transaction_date, latestSnapshotDate));
+    const pastRows = draftRows.filter(r => isPastTransactionDate(r.transaction_date, latestSnapshotDate));
     if (pastRows.length > 0) {
       const earliestDate = pastRows.reduce((earliest, r) => r.transaction_date < earliest ? r.transaction_date : earliest, pastRows[0].transaction_date);
       setPendingPastAction({
@@ -514,48 +211,7 @@ const TransactionsTab = () => {
    */
   const handleStartInlineEdit = (tx) => {
     setEditingId(tx.id);
-
-    let editType = tx.type;
-    let editAccountId = tx.account_id;
-    let editTargetAccountId = '';
-    let editAssetId = tx.asset_id;
-    let editTargetAssetId = tx.target_asset_id || '';
-
-    if (tx.transfer_pair_id) {
-      const pairTx = transactions.find(t => isSameId(t.transfer_pair_id, tx.transfer_pair_id) && !isSameId(t.id, tx.id));
-      if (tx.type === 'DEPOSIT' && pairTx) {
-        editAccountId = pairTx.account_id;
-        editTargetAccountId = tx.account_id;
-      } else {
-        editAccountId = tx.account_id;
-        editTargetAccountId = pairTx ? pairTx.account_id : (findAlternative(accounts, tx.account_id)?.id || '');
-      }
-      editType = 'TRANSFER';
-    } else if (tx.type === 'TRANSFER') {
-      editAccountId = tx.account_id;
-      editTargetAccountId = tx.target_account_id || (findAlternative(accounts, tx.account_id)?.id || '');
-      editType = 'TRANSFER';
-    } else if (tx.type === 'EXCHANGE') {
-      editType = 'EXCHANGE';
-      editAssetId = tx.asset_id;
-      const cashAssets = assets.filter(isCashAsset);
-      editTargetAssetId = tx.target_asset_id || (findAlternative(cashAssets, tx.asset_id)?.id || '');
-    }
-
-    setEditFormData({
-      account_id: editAccountId,
-      target_account_id: editTargetAccountId,
-      asset_id: editAssetId,
-      target_asset_id: editTargetAssetId,
-      transaction_date: tx.transaction_date,
-      type: editType,
-      quantity: (tx.quantity ?? 0).toString(),
-      price: (tx.price ?? 0).toString(),
-      total_amount: (tx.total_amount ?? 0).toString(),
-      currency: tx.currency,
-      exchange_rate: tx.exchange_rate !== undefined ? tx.exchange_rate : null,
-      memo: tx.memo || ''
-    });
+    setEditFormData(createInlineEditRow(tx, { accounts, assets, transactions }));
   };
 
   /**
@@ -565,88 +221,7 @@ const TransactionsTab = () => {
    * @param {string} value - 새 입력값
    */
   const handleInlineInputChange = (name, value) => {
-    setEditFormData(prev => {
-      let next = { ...prev, [name]: value };
-
-      if (name === 'asset_id') {
-        const selected = assets.find(a => isSameId(a.id, value));
-        if (selected) {
-          let newCur = 'KRW';
-          if (selected.ticker === 'USD' || selected.country === 'US') {
-            newCur = 'USD';
-          }
-          next.currency = newCur;
-          if (isCashAsset(selected)) {
-            if (!CASH_TRANSACTION_TYPES.includes(next.type)) {
-              next.type = 'DEPOSIT';
-            }
-            if (next.type !== 'EXCHANGE' && next.type !== 'TRANSFER') {
-              next.price = '1';
-              const q = parseFormattedNumber(next.quantity);
-              next.total_amount = q.toString();
-            }
-          }
-        }
-      }
-
-      if (name === 'type') {
-        const selected = assets.find(a => isSameId(a.id, next.asset_id));
-        if (value === 'TRANSFER') {
-          if (!next.target_account_id || isSameId(next.target_account_id, next.account_id)) {
-            next.target_account_id = findAlternative(accounts, next.account_id)?.id || '';
-          }
-          next.price = '1';
-          next.quantity = next.total_amount;
-          const krwAsset = assets.find(a => a.ticker === 'KRW') || assets.find(isCashAsset) || assets[0];
-          if (krwAsset) {
-            next.asset_id = krwAsset.id;
-            next.currency = krwAsset.country === 'US' ? 'USD' : 'KRW';
-          }
-        } else if (value === 'EXCHANGE') {
-          const cashAssets = assets.filter(isCashAsset);
-          if (!next.target_asset_id || isSameId(next.target_asset_id, next.asset_id)) {
-            next.target_asset_id = findAlternative(cashAssets, next.asset_id)?.id || '';
-          }
-          const q = parseFormattedNumber(next.quantity);
-          const r = parseFormattedNumber(next.price);
-          next.total_amount = Math.round(q * r).toString();
-        } else if (isCashAsset(selected)) {
-          next.price = '1';
-          const q = parseFormattedNumber(next.quantity);
-          next.total_amount = q.toString();
-        }
-      }
-
-      if (name === 'account_id' && next.type === 'TRANSFER') {
-        if (isSameId(value, next.target_account_id)) {
-          next.target_account_id = findAlternative(accounts, value)?.id || '';
-        }
-      }
-
-      if (name === 'quantity' || name === 'price') {
-        const q = parseFormattedNumber(name === 'quantity' ? value : next.quantity);
-        const p = parseFormattedNumber(name === 'price' ? value : next.price);
-        if (next.type === 'EXCHANGE') {
-          next.total_amount = Math.round(q * p).toString();
-        } else if (next.type === 'TRANSFER') {
-          // 이체에서는 총액 위주
-        } else {
-          const selected = assets.find(a => isSameId(a.id, next.asset_id));
-          if (isCashAsset(selected)) {
-            next.total_amount = q.toString();
-          } else {
-            next.total_amount = Math.round(q * p).toString();
-          }
-        }
-      }
-
-      if (name === 'total_amount' && next.type === 'TRANSFER') {
-        next.quantity = value;
-        next.price = '1';
-      }
-
-      return next;
-    });
+    setEditFormData((prev) => applyTransactionFieldChange(prev, name, value, { accounts, assets }));
   };
 
   /**
@@ -654,39 +229,13 @@ const TransactionsTab = () => {
    */
   const executeInlineSubmit = async () => {
     if (!editingId) return;
-    const isTransfer = editFormData.type === 'TRANSFER';
-    const isExchange = editFormData.type === 'EXCHANGE';
-
-    const payload = {
-      account_id: parseInt(editFormData.account_id),
-      asset_id: parseInt(editFormData.asset_id),
-      transaction_date: editFormData.transaction_date,
-      type: editFormData.type,
-      quantity: parseFormattedNumber(editFormData.quantity),
-      price: parseFormattedNumber(editFormData.price),
-      total_amount: parseFormattedNumber(editFormData.total_amount),
-      currency: editFormData.currency,
-      exchange_rate: isExchange ? (parseFloat(editFormData.price) || null) : null,
-      memo: editFormData.memo?.trim() || null
-    };
-
-    if (isTransfer) {
-      if (!editFormData.target_account_id || isSameId(editFormData.account_id, editFormData.target_account_id)) {
-        alert('도착 계좌를 올바르게 선택해주세요.');
-        return;
-      }
-      payload.target_account_id = parseInt(editFormData.target_account_id);
-      payload.quantity = parseFormattedNumber(editFormData.total_amount);
-      payload.price = 1;
-      payload.total_amount = parseFormattedNumber(editFormData.total_amount);
+    const validation = validateTransactionRow(editFormData);
+    if (!validation.isValid) {
+      alert(validation.errorMessage);
+      return;
     }
-    if (isExchange) {
-      if (!editFormData.target_asset_id || isSameId(editFormData.asset_id, editFormData.target_asset_id)) {
-        alert('도착 통화를 올바르게 선택해주세요.');
-        return;
-      }
-      payload.target_asset_id = parseInt(editFormData.target_asset_id);
-    }
+
+    const payload = serializeTransactionPayload(editFormData);
 
     try {
       await dbService.updateTransaction(editingId, payload);
@@ -704,8 +253,8 @@ const TransactionsTab = () => {
   const handleInlineSave = async () => {
     if (!editingId) return;
     const originalTx = transactions.find(t => isSameId(t.id, editingId));
-    const isTargetPast = isPastDate(editFormData.transaction_date, latestSnapshotDate);
-    const isOriginalPast = isPastDate(originalTx?.transaction_date, latestSnapshotDate);
+    const isTargetPast = isPastTransactionDate(editFormData.transaction_date, latestSnapshotDate);
+    const isOriginalPast = isPastTransactionDate(originalTx?.transaction_date, latestSnapshotDate);
 
     if (isTargetPast || isOriginalPast) {
       setPendingPastAction({
@@ -755,7 +304,7 @@ const TransactionsTab = () => {
    */
   const handleDelete = async (id) => {
     const targetTx = transactions.find((t) => t.id === id);
-    const isTargetPast = isPastDate(targetTx?.transaction_date, latestSnapshotDate);
+    const isTargetPast = isPastTransactionDate(targetTx?.transaction_date, latestSnapshotDate);
 
     if (isTargetPast) {
       setPendingPastAction({
@@ -941,7 +490,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="quantity"
                             data-testid={`draft-quantity-input-${index}`}
-                            value={formatInputNumber(row.quantity)}
+                            value={formatWithCommas(row.quantity)}
                             onChange={(e) => handleDraftRowChange(row.tempId, 'quantity', e.target.value.replace(/,/g, ''))}
                             className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono outline-none focus:ring-1 focus:ring-blue-500"
                           />
@@ -955,7 +504,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="price"
                             data-testid={`draft-price-input-${index}`}
-                            value={formatInputNumber(row.price)}
+                            value={formatWithCommas(row.price)}
                             disabled={isCashAsset(draftSelectedAsset) && row.type !== 'EXCHANGE'}
                             onChange={(e) => handleDraftRowChange(row.tempId, 'price', e.target.value.replace(/,/g, ''))}
                             className={`w-full px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono outline-none focus:ring-1 focus:ring-blue-500 ${
@@ -970,7 +519,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="total_amount"
                             data-testid={`draft-total-input-${index}`}
-                            value={formatInputNumber(row.total_amount)}
+                            value={formatWithCommas(row.total_amount)}
                             onChange={(e) => handleDraftRowChange(row.tempId, 'total_amount', e.target.value.replace(/,/g, ''))}
                             className="w-full px-2 py-1 text-xs border border-purple-300 rounded bg-purple-50/50 text-right font-mono font-bold outline-none focus:ring-1 focus:ring-purple-500"
                           />
@@ -979,7 +528,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="total_amount"
                             data-testid={`draft-total-input-${index}`}
-                            value={formatInputNumber(row.total_amount)}
+                            value={formatWithCommas(row.total_amount)}
                             readOnly={row.type === 'EXCHANGE' || isCashAsset(draftSelectedAsset)}
                             onChange={(e) => handleDraftRowChange(row.tempId, 'total_amount', e.target.value.replace(/,/g, ''))}
                             className={`w-full px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono font-bold outline-none ${
@@ -1071,7 +620,7 @@ const TransactionsTab = () => {
                                 ))}
                             </select>
                             <span className="text-xs text-emerald-700 font-mono">
-                              요약: {formatInputNumber(row.quantity) || '0'} {draftSrcAsset?.ticker || ''} × @ {formatInputNumber(row.price) || '0'} = {formatInputNumber(row.total_amount) || '0'} {row.currency} (총 지불금액)
+                              요약: {formatWithCommas(row.quantity) || '0'} {draftSrcAsset?.ticker || ''} × @ {formatWithCommas(row.price) || '0'} = {formatWithCommas(row.total_amount) || '0'} {row.currency} (총 지불금액)
                             </span>
                           </div>
                         </td>
@@ -1195,7 +744,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="quantity"
                             data-testid="inline-quantity-input"
-                            value={formatInputNumber(editFormData.quantity)}
+                            value={formatWithCommas(editFormData.quantity)}
                             onChange={(e) => handleInlineInputChange('quantity', e.target.value.replace(/,/g, ''))}
                             onKeyDown={handleInlineKeyDown}
                             className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono outline-none focus:ring-1 focus:ring-blue-500"
@@ -1210,7 +759,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="price"
                             data-testid="inline-price-input"
-                            value={formatInputNumber(editFormData.price)}
+                            value={formatWithCommas(editFormData.price)}
                             disabled={isCashAsset(inlineSelectedAsset) && editFormData.type !== 'EXCHANGE'}
                             onChange={(e) => handleInlineInputChange('price', e.target.value.replace(/,/g, ''))}
                             onKeyDown={handleInlineKeyDown}
@@ -1226,7 +775,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="total_amount"
                             data-testid="inline-total-input"
-                            value={formatInputNumber(editFormData.total_amount)}
+                            value={formatWithCommas(editFormData.total_amount)}
                             onChange={(e) => handleInlineInputChange('total_amount', e.target.value.replace(/,/g, ''))}
                             onKeyDown={handleInlineKeyDown}
                             className="w-full px-2 py-1 text-xs border border-purple-300 rounded bg-purple-50/50 text-right font-mono font-bold outline-none focus:ring-1 focus:ring-purple-500"
@@ -1236,7 +785,7 @@ const TransactionsTab = () => {
                             type="text"
                             name="total_amount"
                             data-testid="inline-total-input"
-                            value={formatInputNumber(editFormData.total_amount)}
+                            value={formatWithCommas(editFormData.total_amount)}
                             readOnly={editFormData.type === 'EXCHANGE' || isCashAsset(inlineSelectedAsset)}
                             onChange={(e) => handleInlineInputChange('total_amount', e.target.value.replace(/,/g, ''))}
                             onKeyDown={handleInlineKeyDown}
@@ -1333,7 +882,7 @@ const TransactionsTab = () => {
                               ))}
                             </select>
                             <span className="text-xs text-emerald-700 font-mono">
-                              요약: {formatInputNumber(editFormData.quantity) || '0'} {inlineSrcAsset?.ticker || ''} × @ {formatInputNumber(editFormData.price) || '0'} = {formatInputNumber(editFormData.total_amount) || '0'} {editFormData.currency} (총 지불금액)
+                              요약: {formatWithCommas(editFormData.quantity) || '0'} {inlineSrcAsset?.ticker || ''} × @ {formatWithCommas(editFormData.price) || '0'} = {formatWithCommas(editFormData.total_amount) || '0'} {editFormData.currency} (총 지불금액)
                             </span>
                           </div>
                         </td>
@@ -1344,45 +893,26 @@ const TransactionsTab = () => {
               }
 
               // 읽기 전용 행
-              const isExchangeTx = tx.type === 'EXCHANGE';
-              const isTransferTx = !!tx.transfer_pair_id || tx.type === 'TRANSFER';
-              const srcAsset = assets.find(a => a.id === tx.asset_id);
-              const targetAsset = tx.target_asset_name 
-                ? { name: tx.target_asset_name, ticker: tx.target_asset_ticker }
-                : assets.find(a => a.id === tx.target_asset_id);
+              const {
+                isExchangeTx,
+                isTransferTx,
+                account: currentAccount,
+                tickerDisplay,
+                nameDisplay,
+                safeQuantity,
+                safePrice,
+                safeTotal,
+                transferCounterpart,
+              } = getTransactionDisplayInfo(tx, { accounts, assets, transactions });
 
-              const tickerDisplay = isExchangeTx
-                ? `${srcAsset?.ticker || tx.asset_id} ➔ ${targetAsset?.ticker || tx.target_asset_id || '?'}`
-                : (srcAsset?.ticker || tx.asset_id);
-
-              const nameDisplay = isExchangeTx
-                ? `${srcAsset?.name || ''} ➔ ${targetAsset?.name || ''}`
-                : (srcAsset?.name || '');
-
-              const badgeProps = getTypeBadgeProps(tx);
-
-              const safeQuantity = tx.quantity ?? 0;
-              const safePrice = tx.price ?? 0;
-              const safeTotal = tx.total_amount ?? 0;
-
-              const currentAccount = accounts.find(a => a.id === tx.account_id);
+              const badgeProps = getTransactionBadgeProps(tx.type, 'desktop');
               const currentAccountName = currentAccount ? currentAccount.name : tx.account_id;
 
-              let counterpartElement = null;
-              if (isTransferTx && tx.transfer_pair_id) {
-                const pairTx = transactions.find(t => t.transfer_pair_id === tx.transfer_pair_id && t.id !== tx.id);
-                if (pairTx) {
-                  const pairAccount = accounts.find(a => a.id === pairTx.account_id);
-                  if (pairAccount) {
-                    const arrow = tx.type === 'WITHDRAW' ? '➔' : '⬅';
-                    counterpartElement = (
-                      <span className="ml-1.5 text-xs text-purple-600 font-semibold">
-                        {arrow} {pairAccount.name}
-                      </span>
-                    );
-                  }
-                }
-              }
+              const counterpartElement = transferCounterpart ? (
+                <span className="ml-1.5 text-xs text-purple-600 font-semibold">
+                  {transferCounterpart.arrow} {transferCounterpart.accountName}
+                </span>
+              ) : null;
 
               return (
                 <tr
