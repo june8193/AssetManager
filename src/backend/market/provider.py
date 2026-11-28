@@ -8,7 +8,10 @@
 import datetime
 import logging
 from typing import Any, Dict, List, Optional
+from fastapi import Depends
 from sqlalchemy.orm import Session
+
+from ..database import get_db
 
 from .calendar import MarketCalendar
 from .cache import HistoricalPriceCache
@@ -688,3 +691,35 @@ class MarketDataProvider:
         resolved_country = self.resolve_country(ticker, country)
         adapter = self.get_adapter(resolved_country)
         return await adapter.get_shares_outstanding(ticker)
+
+
+def create_default_market_provider(db: Session) -> MarketDataProvider:
+    """기본 어댑터(KiwoomAdapter, YahooFinanceAdapter)가 연결된 MarketDataProvider를 생성합니다.
+
+    Args:
+        db (Session): SQLAlchemy 데이터베이스 세션
+
+    Returns:
+        MarketDataProvider: 기본 프로바이더 인스턴스
+    """
+    from .adapters.kiwoom import KiwoomAdapter
+    from .adapters.yfinance import YahooFinanceAdapter
+
+    return MarketDataProvider(
+        db=db,
+        kr_adapter=KiwoomAdapter(),
+        us_adapter=YahooFinanceAdapter(),
+    )
+
+
+def get_market_provider(db: Session = Depends(get_db)) -> MarketDataProvider:
+    """FastAPI DI(Depends)용 MarketDataProvider 팩토리입니다.
+
+    Args:
+        db (Session): Depends(get_db)로 주입되는 데이터베이스 세션
+
+    Returns:
+        MarketDataProvider: 요청 스코프 마켓 데이터 프로바이더
+    """
+    return create_default_market_provider(db)
+

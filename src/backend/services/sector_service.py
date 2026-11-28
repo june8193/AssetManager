@@ -1,24 +1,24 @@
 import datetime
-import asyncio
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session, joinedload
-from fastapi.concurrency import run_in_threadpool
 
 from src.backend.models import SectorETF, CustomSector, CustomSectorStock, HistoricalPrice, Watchlist
-from src.backend.services.price_service import price_service
+from src.backend.market import MarketDataProvider, create_default_market_provider
 from src.backend.services.benchmark_service import BenchmarkService
 
 class SectorService:
     """대표 ETF 및 커스텀 섹터를 관리하고 수익률 및 성과 비교 데이터를 연산하는 서비스 클래스입니다."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, provider: Optional[MarketDataProvider] = None):
         """SectorService를 초기화합니다.
         
         Args:
             db (Session): 데이터베이스 세션 객체
+            provider (Optional[MarketDataProvider]): 주입된 마켓 데이터 프로바이더
         """
         self.db = db
-        self.benchmark_svc = BenchmarkService(db)
+        self.provider = provider or create_default_market_provider(db)
+        self.benchmark_svc = BenchmarkService(db, provider=self.provider)
 
     # --- 대표 ETF 관리 기능 ---
 
@@ -40,7 +40,7 @@ class SectorService:
 
         # 이름 자동 조회
         if not name:
-            fetched_name = await price_service.get_stock_name(ticker, country)
+            fetched_name = await self.provider.get_stock_name(ticker, country)
             name = fetched_name if fetched_name else f"ETF ({ticker})"
 
         etf = SectorETF(ticker=ticker, name=name, country=country)
@@ -146,40 +146,6 @@ class SectorService:
 
     # --- 커스텀 섹터 소속 종목 관리 기능 ---
 
-    async def fetch_shares_outstanding(self, ticker: str, country: str) -> float:
-        """종목코드 및 국가를 기준으로 발행주식수를 비동기로 수집합니다.
-        
-        Args:
-            ticker (str): 종목코드 / 티커
-            country (str): 국가 구분 ('KR' 또는 'US')
-            
-        Returns:
-            float: 발행주식수 (실패 시 0.0)
-        """
-        if country == "KR":
-            try:
-                from src.kiwoom.api import KiwoomAPI
-                from src.kiwoom.auth import KiwoomAuthManager
-                api = KiwoomAPI()
-                auth = KiwoomAuthManager()
-                token = await auth.get_valid_token()
-                res = await run_in_threadpool(api.get_stock_info, token, ticker)
-                if res and res.get("return_code") == 0:
-                    flo_stk = float(res.get("flo_stk", "0"))
-                    return flo_stk * 10.0
-            except Exception as e:
-                print(f"[WARNING] 국내 주식 발행주식수 조회 실패 ({ticker}): {e}")
-            return 0.0
-        else:  # US
-            try:
-                import yfinance as yf
-                ticker_obj = await run_in_threadpool(yf.Ticker, ticker)
-                info = await run_in_threadpool(getattr, ticker_obj, "info")
-                return float(info.get("sharesOutstanding", 0.0))
-            except Exception as e:
-                print(f"[WARNING] 미국 주식 발행주식수 조회 실패 ({ticker}): {e}")
-            return 0.0
-
     async def add_stock_to_sector(
         self, 
         sector_id: int, 
@@ -217,11 +183,11 @@ class SectorService:
 
         # 이름 및 발행주식수 자동 수집
         if not stock_name:
-            fetched_name = await price_service.get_stock_name(stock_code, sector.country)
+            fetched_name = await self.provider.get_stock_name(stock_code, sector.country)
             stock_name = fetched_name if fetched_name else f"Stock ({stock_code})"
             
         if shares_outstanding is None:
-            shares_outstanding = await self.fetch_shares_outstanding(stock_code, sector.country)
+            shares_outstanding = await self.provider.get_shares_outstanding(stock_code, country=sector.country)
 
         stock = CustomSectorStock(
             sector_id=sector_id,

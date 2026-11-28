@@ -1,50 +1,23 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from ..models import Account, Asset, Transaction, ExchangeRate, AccountSnapshot, HistoricalPrice
+from ..market import MarketDataProvider, create_default_market_provider
 from .ledger_engine import LedgerEngine
-import yfinance as yf
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 import datetime
-import asyncio
-import pytz
-import time
-from fastapi.concurrency import run_in_threadpool
-from ...kiwoom.api import KiwoomAPI
-from ...kiwoom.auth import KiwoomAuthManager
 
 class DashboardService:
     """자산 현황 및 대시보드 데이터를 계산하는 서비스 클래스입니다."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, provider: Optional[MarketDataProvider] = None):
+        """DashboardService를 초기화합니다.
+
+        Args:
+            db (Session): SQLAlchemy 데이터베이스 세션
+            provider (Optional[MarketDataProvider]): 주입된 마켓 데이터 프로바이더
+        """
         self.db = db
-        self.kiwoom_api = KiwoomAPI()
-        self.kiwoom_auth = KiwoomAuthManager()
-
-    def is_us_market_open(self) -> bool:
-        """현재 뉴욕 현지 시각을 기준으로 미국 주식 시장이 개장 중인지 판별합니다.
-
-        뉴욕 동부 표준시(US/Eastern)를 기준으로 평일(월~금) 09:30 ~ 16:00 사이인 경우 장중으로 봅니다.
-        """
-        eastern_tz = pytz.timezone('US/Eastern')
-        now_est = datetime.datetime.now(eastern_tz)
-        if now_est.weekday() >= 5:
-            return False
-        market_open = now_est.replace(hour=9, minute=30, second=0, microsecond=0)
-        market_close = now_est.replace(hour=16, minute=0, second=0, microsecond=0)
-        return market_open <= now_est <= market_close
-
-    def is_kr_market_open(self) -> bool:
-        """현재 한국 시각을 기준으로 한국 주식 시장이 개장 중인지 판별합니다.
-
-        한국 표준시(Asia/Seoul)를 기준으로 평일(월~금) 09:00 ~ 15:30 사이인 경우 장중으로 봅니다.
-        """
-        seoul_tz = pytz.timezone('Asia/Seoul')
-        now_kst = datetime.datetime.now(seoul_tz)
-        if now_kst.weekday() >= 5:
-            return False
-        market_open = now_kst.replace(hour=9, minute=0, second=0, microsecond=0)
-        market_close = now_kst.replace(hour=15, minute=30, second=0, microsecond=0)
-        return market_open <= now_kst <= market_close
+        self.provider = provider or create_default_market_provider(db)
 
     def get_yearly_stats(self) -> List[Dict[str, Any]]:
         """연도별 자산 현황 통계를 계산하여 최신순으로 반환합니다.
@@ -355,203 +328,24 @@ class DashboardService:
             "rate": 1350.0, # 기본값
             "date": datetime.date.today(),
             "created_at": datetime.datetime.now(),
-            "currency": "USD"
+            "currency": "USD",
+            "_is_fallback": True,
         }
 
     async def get_current_prices(self, tickers: List[str], force_update: bool = False) -> Dict[str, float]:
-        """주어진 티커 리스트의 현재가를 조회합니다."""
-        t_start = time.time()
+        """주어진 티커 리스트의 현재가를 MarketDataProvider를 통해 일괄 조회합니다."""
         if not tickers:
             return {}
-            
-        prices = {}
-        # KRW, USD 자산은 가격이 1임
-        for t in tickers:
-            if t in ['KRW', 'USD']:
-                prices[t] = 1.0
-        
-        # 조회가 필요한 티커 필터링
-        query_tickers = [t for t in tickers if t not in ['KRW', 'USD']]
-        if not query_tickers:
-            return prices
 
-        # 1. 국내 주식(KR)과 해외 주식 분류
-        kr_tickers = []
-        other_tickers = []
-        
-        for t in query_tickers:
-            asset = self.db.query(Asset).filter(Asset.ticker == t).first()
-            if asset and asset.country == 'KR':
-                kr_tickers.append(t)
-            else:
-                other_tickers.append(t)
-        
-        t_classify = time.time()
-                
-        # 2. 국내 주식 가격 조회 (키움 API Bulk 요청)
-        if kr_tickers:
-            kr_market_open = self.is_kr_market_open()
-            kr_tickers_to_fetch = []
+        assets = self.db.query(Asset).filter(Asset.ticker.in_(tickers)).all()
+        country_map = {a.ticker: a.country for a in assets if a.country}
 
-            for t in kr_tickers:
-                db_price = (
-                    self.db.query(HistoricalPrice)
-                    .filter(
-                        HistoricalPrice.ticker == t,
-                        HistoricalPrice.close_price > 0.0,
-                        HistoricalPrice.price_date <= datetime.date.today()
-                    )
-                    .order_by(HistoricalPrice.price_date.desc())
-                    .first()
-                )
-
-                if not force_update and not kr_market_open and db_price:
-                    prices[t] = db_price.close_price
-                else:
-                    kr_tickers_to_fetch.append(t)
-
-            if kr_tickers_to_fetch:
-                try:
-                    token = await self.kiwoom_auth.get_valid_token()
-                    batch_size = 50 
-                    for i in range(0, len(kr_tickers_to_fetch), batch_size):
-                        batch = kr_tickers_to_fetch[i:i + batch_size]
-                        res = self.kiwoom_api.get_bulk_stock_info(token, batch)
-                        
-                        if res and res.get("return_code") == 0:
-                            outputs = res.get("atn_stk_infr", [])
-                            for out in outputs:
-                                t = out.get("stk_cd")
-                                price_val = out.get("cur_prc", "0")
-                                if isinstance(price_val, str):
-                                    price_val = price_val.strip("+-")
-                                price_float = float(price_val)
-                                prices[t] = price_float
-
-                                # 장외 시간(장마감 이후 최종 종가)인 경우에만 DB 캐시에 저장
-                                if not kr_market_open and price_float > 0.0:
-                                    today = datetime.date.today()
-                                    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-                                    stmt = sqlite_insert(HistoricalPrice).values(
-                                        ticker=t,
-                                        price_date=today,
-                                        close_price=price_float
-                                    )
-                                    stmt = stmt.on_conflict_do_update(
-                                        index_elements=['ticker', 'price_date'],
-                                        set_={'close_price': price_float}
-                                    )
-                                    self.db.execute(stmt)
-                            
-                            if not kr_market_open:
-                                self.db.commit()
-                        else:
-                            print(f"[WARNING] 키움 API Bulk 조회 실패 (batch {i}): {res.get('return_msg') if res else '응답 없음'}")
-
-                except Exception as e:
-                    print(f"[WARNING] 국내 주식 주가 조회 중 오류 발생: {e}")
-
-        t_fetch_us_start = time.time()
-        # 3. 해외 주식 가격 조회 (yfinance)
-        if other_tickers:
-            market_open = self.is_us_market_open()
-            tickers_to_fetch = []
-
-            for t in other_tickers:
-                # DB 캐시에서 가장 최신의 가격 정보 조회
-                db_price = (
-                    self.db.query(HistoricalPrice)
-                    .filter(
-                        HistoricalPrice.ticker == t,
-                        HistoricalPrice.close_price > 0.0,
-                        HistoricalPrice.price_date <= datetime.date.today()
-                    )
-                    .order_by(HistoricalPrice.price_date.desc())
-                    .first()
-                )
-
-                # 장외 시간(market_open == False)이고 강제 업데이트가 아니며 DB 캐시가 존재하면 즉시 재사용
-                if not force_update and not market_open and db_price:
-                    prices[t] = db_price.close_price
-                else:
-                    tickers_to_fetch.append(t)
-
-            if tickers_to_fetch:
-                formatted_other = []
-                ticker_map = {} # formatted -> original
-                
-                for t in tickers_to_fetch:
-                    if t.isdigit() and len(t) == 6:
-                        ft = f"{t}.KS"
-                        formatted_other.append(ft)
-                        ticker_map[ft] = t
-                    else:
-                        formatted_other.append(t)
-                        ticker_map[t] = t
-
-                try:
-                    # yfinance download는 블로킹이므로 threadpool에서 실행
-                    data = await run_in_threadpool(
-                        yf.download,
-                        formatted_other,
-                        period="1d",
-                        interval="1m",
-                        progress=False
-                    )
-                    
-                    if not data.empty:
-                        for ft in formatted_other:
-                            orig_t = ticker_map[ft]
-                            try:
-                                import pandas as pd
-                                close_data = data['Close']
-                                if isinstance(close_data, pd.DataFrame):
-                                    if ft in close_data.columns:
-                                        series = close_data[ft]
-                                    else:
-                                        series = close_data.iloc[:, 0]
-                                else:
-                                    series = close_data
-                                
-                                last_price = float(series.dropna().iloc[-1])
-                                
-                                prices[orig_t] = last_price
-                                
-                                # 장외 시간(장마감 이후 최종 종가)인 경우에만 DB 캐시에 저장
-                                if not market_open:
-                                    today = datetime.date.today()
-                                    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-                                    stmt = sqlite_insert(HistoricalPrice).values(
-                                        ticker=orig_t,
-                                        price_date=today,
-                                        close_price=last_price
-                                    )
-                                    stmt = stmt.on_conflict_do_update(
-                                        index_elements=['ticker', 'price_date'],
-                                        set_={'close_price': last_price}
-                                    )
-                                    self.db.execute(stmt)
-                            except Exception:
-                                if orig_t not in prices:
-                                    prices[orig_t] = 0.0
-                        
-                        if not market_open:
-                            self.db.commit()
-                except Exception as e:
-                    print(f"yfinance 가격 조회 및 캐싱 중 오류 발생: {e}")
-                    for t in tickers_to_fetch:
-                        if t not in prices:
-                            prices[t] = 0.0
-        
-        t_end = time.time()
-        print(f"[TIMER] [get_current_prices] classification: {t_classify-t_start:.4f}s, domestic(kiwoom): {t_fetch_us_start-t_classify:.4f}s, foreign(yfinance): {t_end-t_fetch_us_start:.4f}s")
-        
-        # 모든 쿼리 티커에 대해 가격 보장 (조회 실패 시 0.0)
-        for t in query_tickers:
-            if t not in prices:
-                prices[t] = 0.0
-                    
-        return prices
+        return await self.provider.get_prices_on_date_bulk(
+            tickers=tickers,
+            target_date=None,
+            country_map=country_map,
+            force_update=force_update,
+        )
 
 
     def get_pending_deposits_krw(self, usd_rate: float) -> float:
@@ -615,7 +409,15 @@ class DashboardService:
         """
         holdings = self.get_holdings()
         exchange_info = self.get_latest_exchange_rate()
-        usd_rate = exchange_info['rate']
+        if exchange_info.pop("_is_fallback", False):
+            usd_rate = await self.provider.get_effective_exchange_rate(
+                sell_currency="USD",
+                buy_currency="KRW",
+                default_rate=1350.0,
+            )
+            exchange_info["rate"] = usd_rate
+        else:
+            usd_rate = exchange_info['rate']
         
         # 보유 자산들의 유니크 티커 목록
         tickers = list(set([h['asset'].ticker for h in holdings]))

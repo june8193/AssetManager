@@ -1,11 +1,11 @@
 import pytest
 import datetime
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 from src.backend.models import User, Account, Asset, Transaction, ExchangeRate
 from src.backend.services.dashboard_service import DashboardService
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_includes_category_info(db_session):
+async def test_get_dashboard_summary_includes_category_info(db_session, fake_market_provider):
     """대시보드 요약 API 응답에 자산의 카테고리 정보가 포함되는지 검증합니다."""
     # 1. 테스트 데이터 설정
     user = User(name="Test User")
@@ -49,33 +49,28 @@ async def test_get_dashboard_summary_includes_category_info(db_session):
     db_session.commit()
 
     # 2. 서비스 호출 (가격을 170.0으로 모킹)
-    with patch("src.backend.services.dashboard_service.KiwoomAPI"), \
-         patch("src.backend.services.dashboard_service.KiwoomAuthManager"):
-        
-        service = DashboardService(db_session)
-        
-        # get_current_prices 모킹
-        service.get_current_prices = AsyncMock(return_value={"AAPL": 170.0})
-        
-        summary = await service.get_dashboard_summary()
-        
-        # 3. 검증
-        assert "accounts" in summary
-        assert len(summary["accounts"]) > 0
-        
-        acc_summary = summary["accounts"][0]
-        assert "assets" in acc_summary
-        assert len(acc_summary["assets"]) > 0
-        
-        asset_info = acc_summary["assets"][0]
-        assert asset_info["ticker"] == "AAPL"
-        assert asset_info["category"] == "주식"
-        assert asset_info["sub_category"] == "코어(지수)"
-        assert asset_info["valuation_krw"] == 10.0 * 170.0 * 1300.0
+    service = DashboardService(db_session, provider=fake_market_provider)
+    service.get_current_prices = AsyncMock(return_value={"AAPL": 170.0})
+
+    summary = await service.get_dashboard_summary()
+
+    # 3. 검증
+    assert "accounts" in summary
+    assert len(summary["accounts"]) > 0
+
+    acc_summary = summary["accounts"][0]
+    assert "assets" in acc_summary
+    assert len(acc_summary["assets"]) > 0
+
+    asset_info = acc_summary["assets"][0]
+    assert asset_info["ticker"] == "AAPL"
+    assert asset_info["category"] == "주식"
+    assert asset_info["sub_category"] == "코어(지수)"
+    assert asset_info["valuation_krw"] == 10.0 * 170.0 * 1300.0
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_assets_sorted_by_valuation_desc(db_session):
+async def test_get_dashboard_summary_assets_sorted_by_valuation_desc(db_session, fake_market_provider):
     """대시보드 요약 API 응답에서 각 계좌의 assets 리스트가 평가금액(KRW) 내림차순으로 정렬되는지 검증합니다."""
     user = User(name="Sort Test User")
     db_session.add(user)
@@ -109,28 +104,26 @@ async def test_get_dashboard_summary_assets_sorted_by_valuation_desc(db_session)
     db_session.add(ex_rate)
     db_session.commit()
 
-    with patch("src.backend.services.dashboard_service.KiwoomAPI"), \
-         patch("src.backend.services.dashboard_service.KiwoomAuthManager"):
-        service = DashboardService(db_session)
-        service.get_current_prices = AsyncMock(return_value={
-            "KRW": 1.0,
-            "USD": 1.0,
-            "005930": 70000.0,
-            "TSLA": 400.0
-        })
+    service = DashboardService(db_session, provider=fake_market_provider)
+    service.get_current_prices = AsyncMock(return_value={
+        "KRW": 1.0,
+        "USD": 1.0,
+        "005930": 70000.0,
+        "TSLA": 400.0
+    })
 
-        summary = await service.get_dashboard_summary()
+    summary = await service.get_dashboard_summary()
 
-        acc = summary["accounts"][0]
-        asset_names = [a["name"] for a in acc["assets"]]
-        valuations = [a["valuation_krw"] for a in acc["assets"]]
+    acc = summary["accounts"][0]
+    asset_names = [a["name"] for a in acc["assets"]]
+    valuations = [a["valuation_krw"] for a in acc["assets"]]
 
-        assert asset_names == ["원화예수금", "외화예수금", "테슬라", "삼성전자"]
-        assert valuations == [9300000.0, 7800000.0, 5200000.0, 700000.0]
+    assert asset_names == ["원화예수금", "외화예수금", "테슬라", "삼성전자"]
+    assert valuations == [9300000.0, 7800000.0, 5200000.0, 700000.0]
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_assets_tiebreaker_by_name_asc(db_session):
+async def test_get_dashboard_summary_assets_tiebreaker_by_name_asc(db_session, fake_market_provider):
     """대시보드 요약 API 응답에서 평가금액이 동일한 자산 간에 종목명 가나다/알파벳 오름차순으로 정렬되는지 검증합니다."""
     user = User(name="Tiebreaker User")
     db_session.add(user)
@@ -162,31 +155,29 @@ async def test_get_dashboard_summary_assets_tiebreaker_by_name_asc(db_session):
     db_session.add(ex_rate)
     db_session.commit()
 
-    with patch("src.backend.services.dashboard_service.KiwoomAPI"), \
-         patch("src.backend.services.dashboard_service.KiwoomAuthManager"):
-        service = DashboardService(db_session)
-        service.get_current_prices = AsyncMock(return_value={
-            "035720": 100000.0,
-            "035420": 100000.0,
-            "005930": 100000.0,
-            "352820": 0.0,
-            "GOOGL": 0.0
-        })
+    service = DashboardService(db_session, provider=fake_market_provider)
+    service.get_current_prices = AsyncMock(return_value={
+        "035720": 100000.0,
+        "035420": 100000.0,
+        "005930": 100000.0,
+        "352820": 0.0,
+        "GOOGL": 0.0
+    })
 
-        summary = await service.get_dashboard_summary()
+    summary = await service.get_dashboard_summary()
 
-        acc = summary["accounts"][0]
-        asset_names = [a["name"] for a in acc["assets"]]
-        valuations = [a["valuation_krw"] for a in acc["assets"]]
+    acc = summary["accounts"][0]
+    asset_names = [a["name"] for a in acc["assets"]]
+    valuations = [a["valuation_krw"] for a in acc["assets"]]
 
-        # 100만원 그룹 (가나다순): 네이버 -> 삼성전자 -> 카카오
-        # 0원 그룹 (가나다순): 알파벳 -> 하이브
-        assert asset_names == ["네이버", "삼성전자", "카카오", "알파벳", "하이브"]
-        assert valuations == [1000000.0, 1000000.0, 1000000.0, 0.0, 0.0]
+    # 100만원 그룹 (가나다순): 네이버 -> 삼성전자 -> 카카오
+    # 0원 그룹 (가나다순): 알파벳 -> 하이브
+    assert asset_names == ["네이버", "삼성전자", "카카오", "알파벳", "하이브"]
+    assert valuations == [1000000.0, 1000000.0, 1000000.0, 0.0, 0.0]
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_multi_accounts_sorted_independently(db_session):
+async def test_get_dashboard_summary_multi_accounts_sorted_independently(db_session, fake_market_provider):
     """대시보드 요약 API 응답에서 여러 계좌가 존재할 때 각 계좌의 assets가 독립적으로 정렬되는지 검증합니다."""
     user = User(name="Multi Acc User")
     db_session.add(user)
@@ -213,21 +204,19 @@ async def test_get_dashboard_summary_multi_accounts_sorted_independently(db_sess
     db_session.add_all([tx1_a, tx1_c, tx2_b, tx2_c])
     db_session.commit()
 
-    with patch("src.backend.services.dashboard_service.KiwoomAPI"), \
-         patch("src.backend.services.dashboard_service.KiwoomAuthManager"):
-        service = DashboardService(db_session)
-        service.get_current_prices = AsyncMock(return_value={
-            "005930": 70000.0,
-            "000660": 150000.0,
-            "035420": 200000.0
-        })
+    service = DashboardService(db_session, provider=fake_market_provider)
+    service.get_current_prices = AsyncMock(return_value={
+        "005930": 70000.0,
+        "000660": 150000.0,
+        "035420": 200000.0
+    })
 
-        summary = await service.get_dashboard_summary()
+    summary = await service.get_dashboard_summary()
 
-        acc_map = {a["name"]: a for a in summary["accounts"]}
-        acc1_assets = [a["name"] for a in acc_map["계좌1"]["assets"]]
-        acc2_assets = [a["name"] for a in acc_map["계좌2"]["assets"]]
+    acc_map = {a["name"]: a for a in summary["accounts"]}
+    acc1_assets = [a["name"] for a in acc_map["계좌1"]["assets"]]
+    acc2_assets = [a["name"] for a in acc_map["계좌2"]["assets"]]
 
-        assert acc1_assets == ["삼성전자", "NAVER"]
-        assert acc2_assets == ["NAVER", "SK하이닉스"]
+    assert acc1_assets == ["삼성전자", "NAVER"]
+    assert acc2_assets == ["NAVER", "SK하이닉스"]
 

@@ -12,7 +12,11 @@ from .adapters.base import MarketAdapterBase
 from .adapters.fake import FakeMarketAdapter
 from .adapters.kiwoom import KiwoomAdapter
 from .adapters.yfinance import YahooFinanceAdapter
-from .provider import MarketDataProvider
+from .provider import (
+    MarketDataProvider,
+    create_default_market_provider,
+    get_market_provider,
+)
 
 __all__ = [
     "MarketCalendar",
@@ -22,4 +26,6 @@ __all__ = [
     "KiwoomAdapter",
     "YahooFinanceAdapter",
     "MarketDataProvider",
+    "create_default_market_provider",
+    "get_market_provider",
 ]

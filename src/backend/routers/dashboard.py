@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Optional
 import datetime
 from ..database import get_db
+from ..market import MarketDataProvider, get_market_provider
 from ..services.dashboard_service import DashboardService
 
 router = APIRouter(
@@ -11,10 +12,14 @@ router = APIRouter(
 )
 
 @router.get("/summary", response_model=Dict[str, Any])
-async def get_dashboard_summary(force_update: bool = False, db: Session = Depends(get_db)):
+async def get_dashboard_summary(
+    force_update: bool = False,
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
+):
     """대시보드 요약 정보를 조회합니다."""
     try:
-        service = DashboardService(db)
+        service = DashboardService(db, provider=provider)
         summary = await service.get_dashboard_summary(force_update=force_update)
         return summary
     except Exception as e:

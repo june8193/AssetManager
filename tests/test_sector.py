@@ -1,6 +1,9 @@
 import pytest
 import datetime
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+from src.backend.main import app
+from src.backend.market import FakeMarketAdapter, MarketDataProvider, get_market_provider
 from src.backend.models import SectorETF, CustomSector, CustomSectorStock, HistoricalPrice
 from src.backend.services.sector_service import SectorService
 
@@ -320,5 +323,40 @@ async def test_individual_stocks_returns_in_dashboard(sector_service: SectorServ
     assert stock_3["rank"] == 3
     assert "관심종목" in stock_3["sources"]
     assert "E2E 반도체" not in stock_3["sources"]
+
+
+@pytest.mark.asyncio
+async def test_sector_service_uses_provider_for_etf_and_stock_metadata(db_session: Session):
+    """SectorService가 주입된 MarketDataProvider를 통해 ETF명, 종목명, 발행주식수를 조회하는지 검증합니다."""
+    adapter = FakeMarketAdapter()
+    adapter.set_stock_name("069500", "KODEX 200")
+    adapter.set_stock_name("AAPL", "Apple Inc.")
+    adapter.set_shares_outstanding("AAPL", 15000000000.0)
+    provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
+
+    svc = SectorService(db_session, provider=provider)
+    etf = await svc.add_sector_etf(ticker="069500", country="KR")
+    assert etf.name == "KODEX 200"
+
+    sector = await svc.create_custom_sector(name="미국빅테크", country="US")
+    stock = await svc.add_stock_to_sector(sector_id=sector.id, stock_code="AAPL")
+    assert stock.stock_name == "Apple Inc."
+    assert stock.shares_outstanding == 15000000000.0
+
+
+def test_sector_router_injects_market_provider(db_session: Session):
+    """섹터 라우터가 FastAPI DI로 주입된 MarketDataProvider를 사용하는지 검증합니다."""
+    adapter = FakeMarketAdapter()
+    adapter.set_stock_name("360750", "TIGER 미국S&P500")
+    provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
+
+    app.dependency_overrides[get_market_provider] = lambda: provider
+    client = TestClient(app)
+    try:
+        res = client.post("/api/sector/etf", json={"ticker": "360750", "country": "KR"})
+        assert res.status_code == 201
+        assert res.json()["name"] == "TIGER 미국S&P500"
+    finally:
+        app.dependency_overrides.pop(get_market_provider, None)
 
 

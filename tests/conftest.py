@@ -88,3 +88,20 @@ def fake_market_provider(db_session, fake_market_adapter):
     )
     return provider
 
+
+@pytest.fixture
+def spy_market_adapter():
+    """get_current_prices 호출 이력을 기록하는 테스트용 FakeMarketAdapter 팩토리를 반환합니다."""
+    from src.backend.market.adapters.fake import FakeMarketAdapter
+
+    class SpyFakeMarketAdapter(FakeMarketAdapter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.current_price_calls: list[list[str]] = []
+
+        async def get_current_prices(self, tickers: list[str]):
+            self.current_price_calls.append(list(tickers))
+            return await super().get_current_prices(tickers)
+
+    return SpyFakeMarketAdapter
+
