@@ -3,71 +3,12 @@
 
 from datetime import datetime
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from src.backend.main import app
-from src.backend.database import Base, get_db
-from src.backend.migrations import seed_expense_masters
 from src.backend.models import Expense, PaymentMethod, ExpenseCategory
 
 
-# 테스트용 인메모리 SQLite DB 설정
-TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(
-    TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
 @pytest.fixture
-def db_session():
-    """테스트용 격리된 인메모리 DB 세션 fixture."""
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-    # 테스트에 필요한 기본 카테고리 등록
-    cats = [
-        ExpenseCategory(name="식비/카페", color="#FF6B6B", is_default=True),
-        ExpenseCategory(name="쇼핑", color="#4ECDC4", is_default=True),
-        ExpenseCategory(name="주거/통신", color="#45B7D1", is_default=True),
-        ExpenseCategory(name="교통/차량", color="#FFA07A", is_default=True),
-        ExpenseCategory(name="문화/여가", color="#98D8C8", is_default=True),
-        ExpenseCategory(name="의료/건강", color="#F7DC6F", is_default=True),
-        ExpenseCategory(name="금융/보험", color="#BB8FCE", is_default=True),
-        ExpenseCategory(name="생활/기타", color="#95A5A6", is_default=True),
-        ExpenseCategory(name="구독료", color="#8B5CF6", is_default=True),
-        ExpenseCategory(name="모임회비", color="#EC4899", is_default=True),
-    ]
-    session.add_all(cats)
-    session.commit()
-    try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-
-
-@pytest.fixture
-def client(db_session):
-    """테스트용 FastAPI TestClient fixture."""
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def sample_data(db_session):
+def sample_data(db_session, seeded_expense_categories):
     """테스트용 결제수단, 카테고리, 지출 거래 데이터 생성 fixture."""
     # 결제수단 조회 또는 생성
     pm_hyundai = db_session.query(PaymentMethod).filter(PaymentMethod.institution == "현대카드", PaymentMethod.owner == "장준").first()

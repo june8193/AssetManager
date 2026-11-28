@@ -4,69 +4,21 @@
 from pathlib import Path
 from unittest.mock import patch
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from src.backend.main import app
-from src.backend.database import Base, get_db
 from src.backend.models import PaymentMethod, ExpenseCategory, ExpenseRule
 
 
-# 테스트용 인메모리 SQLite DB 설정
-TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(
-    TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-@pytest.fixture
-def db_session():
-    """테스트용 격리된 인메모리 DB 세션 fixture."""
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-
-    # 기본 결제수단 등록
-    pm = PaymentMethod(
+@pytest.fixture(autouse=True)
+def _seed_preview_masters(expense_builder):
+    """미리보기 매칭 테스트용 기본 결제수단과 10개 기본 카테고리를 시드합니다."""
+    expense_builder.with_default_categories()
+    expense_builder.with_payment_method(
         owner="홍길동",
         institution="현대카드",
         alias="홍길동 현대카드",
         account_number="1234",
-        is_active=True,
     )
-    session.add(pm)
-
-    # 카테고리 등록
-    cat_food = ExpenseCategory(name="식비/카페", color="#FF6B6B", is_default=True)
-    cat_shopping = ExpenseCategory(name="쇼핑", color="#4ECDC4", is_default=True)
-    cat_finance = ExpenseCategory(name="금융/보험", color="#BB8FCE", is_default=True)
-    session.add_all([cat_food, cat_shopping, cat_finance])
-    session.commit()
-
-    try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-
-
-@pytest.fixture
-def client(db_session):
-    """테스트용 FastAPI TestClient fixture."""
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+    expense_builder.commit()
 
 
 @pytest.fixture

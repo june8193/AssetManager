@@ -4,10 +4,8 @@
 import datetime
 import pytest
 from unittest.mock import patch
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from src.backend.main import app
 from src.backend.models import (
     User,
     Account,
@@ -20,7 +18,6 @@ from src.backend.models import (
 from src.backend.market import MarketDataProvider, MarketCalendar, FakeMarketAdapter
 from src.backend.services.benchmark_service import BenchmarkService
 
-client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
@@ -606,7 +603,7 @@ async def test_top_contributors_and_detractors_ranking(benchmark_service: Benchm
 
 
 @pytest.mark.asyncio
-async def test_attribution_api_endpoint(setup_attribution_data: datetime.date):
+async def test_attribution_api_endpoint(setup_attribution_data: datetime.date, client):
     """GET /api/benchmark/attribution REST API 엔드포인트의 HTTP 응답 및 as_of_date 파라미터를 검증합니다."""
     as_of_str = setup_attribution_data.isoformat()
 
@@ -643,7 +640,7 @@ async def test_attribution_empty_holdings(benchmark_service: BenchmarkService, d
 
 
 @pytest.mark.asyncio
-async def test_attribution_api_invalid_date_format():
+async def test_attribution_api_invalid_date_format(client):
     """as_of_date 형식이 올바르지 않은 경우 FastAPI 유효성 검사 에러(422)를 반환하는지 검증합니다."""
     response = client.get("/api/benchmark/attribution?as_of_date=invalid-date")
     assert response.status_code == 422

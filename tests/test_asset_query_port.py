@@ -4,135 +4,73 @@
 import datetime
 import httpx
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from src.asset_query import (
     AssetQueryError,
     AssetQueryPort,
     HttpAssetQueryAdapter,
 )
-from src.backend.database import Base, get_db
+from src.backend.database import SessionLocal, get_db
 from src.backend.main import app
-from src.backend.market import FakeMarketAdapter, MarketDataProvider
+from src.backend.market import MarketDataProvider, get_market_provider
 from src.backend.models import (
-    Account,
-    AccountSnapshot,
-    Expense,
     ExpenseCategory,
-    PaymentMethod,
-    User,
     Watchlist,
 )
 
 
 @pytest.fixture
-def in_memory_session_factory():
-    """격리된 인메모리 SQLite 세션 팩토리를 생성합니다."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(bind=engine)
-    SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    try:
-        yield SessionFactory
-    finally:
-        Base.metadata.drop_all(bind=engine)
-        engine.dispose()
-
-
-@pytest.fixture
-def seeded_app(in_memory_session_factory):
+def seeded_app(db_session, portfolio_builder, expense_builder, fake_market_adapter, fake_market_provider):
     """테스트용 DB가 주입된 FastAPI app과 fake market provider를 반환합니다."""
-    session = in_memory_session_factory()
-    try:
-        user = User(name="장준")
-        session.add(user)
-        session.flush()
-
-        acc = Account(
-            user_id=user.id,
-            name="1234",
-            provider="키움증권",
-            account_type="BROKERAGE",
+    portfolio_builder.with_user("장준")
+    acc = portfolio_builder.with_account(name="1234", provider="키움증권", account_type="BROKERAGE")
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=datetime.date(2026, 9, 10),
+        period_deposit=1000000.0,
+        total_valuation=1200000.0,
+        total_profit=200000.0,
+    )
+    db_session.add(
+        Watchlist(
+            stock_code="005930",
+            stock_name="삼성전자",
+            country="KR",
         )
-        session.add(acc)
-        session.flush()
+    )
+    cat_food = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
+    cat_trans = ExpenseCategory(name="교통", color="#33FF57", is_default=False)
+    db_session.add_all([cat_food, cat_trans])
+    db_session.flush()
 
-        session.add(
-            AccountSnapshot(
-                account_id=acc.id,
-                snapshot_date=datetime.date(2026, 9, 10),
-                period_deposit=1000000.0,
-                total_valuation=1200000.0,
-                total_profit=200000.0,
-            )
+    pm = expense_builder.with_payment_method(owner="장준", institution="현대카드", alias="메인")
+    for i in range(3):
+        expense_builder.with_expense(
+            merchant=f"식당{i}",
+            amount=10000.0 * (i + 1),
+            transaction_date=datetime.datetime(2026, 9, 1 + i, 12, 0),
+            payment_method=pm,
+            category=cat_food,
         )
-        session.add(
-            Watchlist(
-                stock_code="005930",
-                stock_name="삼성전자",
-                country="KR",
-            )
-        )
-        cat_food = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
-        cat_trans = ExpenseCategory(name="교통", color="#33FF57", is_default=False)
-        session.add_all([cat_food, cat_trans])
-        session.flush()
+    expense_builder.with_expense(
+        merchant="지하철",
+        amount=1500.0,
+        transaction_date=datetime.datetime(2026, 9, 5, 9, 0),
+        payment_method=pm,
+        category=cat_trans,
+    )
+    db_session.commit()
 
-        pm = PaymentMethod(owner="장준", institution="현대카드", alias="메인")
-        session.add(pm)
-        session.flush()
-
-        for i in range(3):
-            session.add(
-                Expense(
-                    payment_method_id=pm.id,
-                    category_id=cat_food.id,
-                    owner="장준",
-                    institution="현대카드",
-                    year_month="2026-09",
-                    transaction_date=datetime.datetime(2026, 9, 1 + i, 12, 0),
-                    merchant=f"식당{i}",
-                    amount=10000.0 * (i + 1),
-                )
-            )
-        session.add(
-            Expense(
-                payment_method_id=pm.id,
-                category_id=cat_trans.id,
-                owner="장준",
-                institution="현대카드",
-                year_month="2026-09",
-                transaction_date=datetime.datetime(2026, 9, 5, 9, 0),
-                merchant="지하철",
-                amount=1500.0,
-            )
-        )
-        session.commit()
-    finally:
-        session.close()
+    fake_market_adapter.set_current_price("005930", 75000.0, 1.5)
 
     def override_get_db():
-        db = in_memory_session_factory()
         try:
-            yield db
+            yield db_session
         finally:
-            db.close()
-
-    from src.backend.market import get_market_provider
-
-    def override_market_provider():
-        db = in_memory_session_factory()
-        fake = FakeMarketAdapter()
-        fake.set_current_price("005930", 75000.0, 1.5)
-        return MarketDataProvider(db=db, kr_adapter=fake, us_adapter=fake)
+            pass
 
     app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_market_provider] = override_market_provider
+    app.dependency_overrides[get_market_provider] = lambda: fake_market_provider
     try:
         yield app
     finally:
@@ -192,36 +130,23 @@ async def test_http_adapter_asgi_seam_watchlist_expenses_and_snapshots(seeded_ap
 
 
 @pytest.mark.asyncio
-async def test_in_process_adapter_no_http_loopback(in_memory_session_factory, monkeypatch):
+async def test_in_process_adapter_no_http_loopback(
+    db_session, portfolio_builder, fake_market_adapter, monkeypatch
+):
     """InProcessAssetQueryAdapter가 HTTP 루프백 없이 인메모리 DB에서 도메인 서비스를 직접 호출하는지 검증합니다."""
     from src.backend.adapters.asset_query import InProcessAssetQueryAdapter
 
-    session = in_memory_session_factory()
-    try:
-        user = User(name="장준")
-        session.add(user)
-        session.flush()
-        acc = Account(
-            user_id=user.id,
-            name="1234",
-            provider="키움증권",
-            account_type="BROKERAGE",
-        )
-        session.add(acc)
-        session.flush()
-        session.add(
-            AccountSnapshot(
-                account_id=acc.id,
-                snapshot_date=datetime.date(2026, 9, 10),
-                period_deposit=1000000.0,
-                total_valuation=1200000.0,
-                total_profit=200000.0,
-            )
-        )
-        session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
-        session.commit()
-    finally:
-        session.close()
+    portfolio_builder.with_user("장준")
+    acc = portfolio_builder.with_account(name="1234", provider="키움증권", account_type="BROKERAGE")
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=datetime.date(2026, 9, 10),
+        period_deposit=1000000.0,
+        total_valuation=1200000.0,
+        total_profit=200000.0,
+    )
+    db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
+    db_session.commit()
 
     def fail_if_http_called(*args, **kwargs):
         raise AssertionError("인프로세스 어댑터 실행 중 HTTP 요청이 발생해서는 안 됩니다.")
@@ -229,11 +154,12 @@ async def test_in_process_adapter_no_http_loopback(in_memory_session_factory, mo
     monkeypatch.setattr(httpx.AsyncClient, "get", fail_if_http_called)
     monkeypatch.setattr(httpx.AsyncClient, "post", fail_if_http_called)
 
-    fake = FakeMarketAdapter()
-    fake.set_current_price("005930", 75000.0, 1.5)
+    fake_market_adapter.set_current_price("005930", 75000.0, 1.5)
     adapter = InProcessAssetQueryAdapter(
-        session_factory=in_memory_session_factory,
-        provider_factory=lambda db: MarketDataProvider(db=db, kr_adapter=fake, us_adapter=fake),
+        session_factory=SessionLocal,
+        provider_factory=lambda db: MarketDataProvider(
+            db=db, kr_adapter=fake_market_adapter, us_adapter=fake_market_adapter
+        ),
     )
     assert isinstance(adapter, AssetQueryPort)
 

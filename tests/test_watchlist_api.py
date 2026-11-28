@@ -1,21 +1,19 @@
 import pytest
-from fastapi.testclient import TestClient
 
 from src.backend.main import app
 from src.backend.market import get_market_provider
 from src.backend.models import Watchlist
 
-client = TestClient(app)
 
 
-def test_get_watchlist_empty(db_session):
+def test_get_watchlist_empty(db_session, client):
     """관심종목이 없을 때 빈 리스트를 반환하는지 확인합니다."""
     response = client.get("/api/watchlist?country=KR")
     assert response.status_code == 200
     assert response.json() == []
 
 
-def test_add_to_watchlist(db_session):
+def test_add_to_watchlist(db_session, client):
     """관심종목 추가 기능이 정상 동작하는지 확인합니다."""
     data = {
         "stock_code": "005930",
@@ -28,7 +26,7 @@ def test_add_to_watchlist(db_session):
 
 
 @pytest.mark.asyncio
-async def test_get_watchlist_prices_kr(db_session, fake_market_provider):
+async def test_get_watchlist_prices_kr(db_session, fake_market_provider, client):
     """국내 주식 시세 조회 API가 MarketDataProvider를 통해 정상 동작하는지 확인합니다."""
     db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
     db_session.commit()
@@ -48,7 +46,7 @@ async def test_get_watchlist_prices_kr(db_session, fake_market_provider):
 
 
 @pytest.mark.asyncio
-async def test_get_watchlist_prices_us(db_session, fake_market_provider):
+async def test_get_watchlist_prices_us(db_session, fake_market_provider, client):
     """미국 주식 시세 조회 API가 MarketDataProvider를 통해 정상 동작하는지 확인합니다."""
     db_session.add(Watchlist(stock_code="AAPL", stock_name="Apple", country="US"))
     db_session.commit()
@@ -67,7 +65,7 @@ async def test_get_watchlist_prices_us(db_session, fake_market_provider):
     assert data[0]["current_price"] == 180.0
 
 
-def test_remove_from_watchlist(db_session):
+def test_remove_from_watchlist(db_session, client):
     """관심종목 삭제 기능이 정상 동작하는지 확인합니다."""
     db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
     db_session.commit()

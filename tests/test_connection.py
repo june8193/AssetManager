@@ -2,7 +2,6 @@ import os
 import sys
 from unittest.mock import AsyncMock, MagicMock
 
-from fastapi.testclient import TestClient
 
 # 프로젝트 루트를 path에 추가
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -10,10 +9,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from src.backend.main import app
 from src.backend.routers.connection import get_kiwoom_client
 
-client = TestClient(app)
 
 
-def test_api_connection_success():
+def test_api_connection_success(client):
     """API 연결 테스트 엔드포인트가 성공할 때의 동작을 검증합니다."""
     mock_results = [
         {
@@ -40,7 +38,7 @@ def test_api_connection_success():
     assert data["data"] == mock_results
 
 
-def test_api_connection_failure():
+def test_api_connection_failure(client):
     """API 연결 테스트 중 예외가 발생했을 때 500 에러를 반환하는지 검증합니다."""
     mock_client = MagicMock()
     mock_client.check_all_connections = AsyncMock(side_effect=Exception("API 서버 오류"))

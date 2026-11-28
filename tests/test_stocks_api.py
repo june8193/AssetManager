@@ -1,14 +1,12 @@
 import datetime
 import pytest
-from fastapi.testclient import TestClient
 from unittest.mock import patch
 from src.backend.main import app
 from src.backend.market import FakeMarketAdapter, MarketDataProvider, get_market_provider
 from src.backend.models import HistoricalPrice, Stock
 
-client = TestClient(app)
 
-def test_sync_stocks_mocked():
+def test_sync_stocks_mocked(client):
     """키움 API 동기화 API를 모킹하여 테스트합니다."""
     mock_stocks = [
         {"code": "005930", "name": "삼성전자", "marketName": "KOSPI"},
@@ -26,7 +24,7 @@ def test_sync_stocks_mocked():
         assert data["status"] == "success"
         assert data["count"] == 3
 
-def test_search_stocks_after_sync():
+def test_search_stocks_after_sync(client):
     """동기화된 후 종목 검색이 정상적으로 작동하는지 확인합니다."""
     # conftest.py가 데이터를 지우므로, 여기서 다시 동기화하거나 직접 삽입해야 함
     # 여기서는 직접 삽입을 선택 (속도와 제어성)
@@ -53,7 +51,7 @@ def test_search_stocks_after_sync():
     assert len(data) == 1
     assert data[0]["stock_name"] == "SK하이닉스"
 
-def test_delisting_on_sync(db_session):
+def test_delisting_on_sync(db_session, client):
     """상장폐지 종목이 동기화 과정에서 삭제되는지 확인합니다."""
     # 기존에 '999999' 추가
     del_stock = Stock(stock_code="999999", stock_name="삭제될종목", market="KOSPI")
@@ -75,7 +73,7 @@ def test_delisting_on_sync(db_session):
         res = db_session.query(Stock).filter(Stock.stock_code == "005930").first()
         assert res is not None
 
-def test_get_stock_prices_validation():
+def test_get_stock_prices_validation(client):
     """필수 파라미터가 없거나 형식이 잘못되었을 때 422 에러를 반환하는지 검증합니다."""
     # 파라미터 누락
     response = client.get("/api/stocks/prices")
@@ -85,7 +83,7 @@ def test_get_stock_prices_validation():
     response = client.get("/api/stocks/prices?ticker=005930")
     assert response.status_code == 422
 
-def test_search_stocks_us_via_provider(db_session):
+def test_search_stocks_us_via_provider(db_session, client):
     """미국 주식 검색이 주입된 MarketDataProvider를 통해 동작하는지 검증합니다."""
     us_adapter = FakeMarketAdapter()
     us_adapter.set_search_stocks([
@@ -106,7 +104,7 @@ def test_search_stocks_us_via_provider(db_session):
         app.dependency_overrides.pop(get_market_provider, None)
 
 
-def test_get_stock_prices_kr(db_session):
+def test_get_stock_prices_kr(db_session, client):
     """국내 주식 주가 조회가 MarketDataProvider를 통해 동작하고 DB 캐싱이 수행되는지 검증합니다."""
     db_session.add(Stock(stock_code="005930", stock_name="삼성전자", market="KOSPI"))
     db_session.commit()
@@ -143,7 +141,7 @@ def test_get_stock_prices_kr(db_session):
         app.dependency_overrides.pop(get_market_provider, None)
 
 
-def test_get_stock_prices_us(db_session):
+def test_get_stock_prices_us(db_session, client):
     """미국 주식 주가 조회가 MarketDataProvider를 통해 동작하고 DB 캐싱이 수행되는지 검증합니다."""
     us_adapter = FakeMarketAdapter()
     us_adapter.set_stock_name("AAPL", "Apple Inc.")

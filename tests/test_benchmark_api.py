@@ -4,12 +4,9 @@
 import pytest
 import datetime
 from unittest.mock import patch
-from fastapi.testclient import TestClient
 
-from src.backend.main import app
 from src.backend.models import Watchlist, AccountSnapshot, HistoricalPrice, User, Account, Asset, Transaction
 
-client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
@@ -101,7 +98,7 @@ def setup_benchmark_data(db_session):
 async def test_get_benchmark_dashboard_api(
     setup_benchmark_data,
     db_session
-):
+, client):
     """대시보드 API 엔드포인트(/api/benchmark)가 정상 데이터를 반환하는지 테스트합니다."""
     today = datetime.date.today()
     d3 = today
@@ -145,7 +142,7 @@ async def test_get_benchmark_dashboard_api(
 @pytest.mark.asyncio
 async def test_get_benchmark_dashboard_api_with_missing_last_snapshot(
     db_session
-):
+, client):
     """최종일에 포트폴리오 스냅샷이 누락된 경우, API 응답의 portfolio.ytd_return이 None이 아니라 최근 유효값을 반환하는지 테스트합니다."""
     # User, Account, Cash Asset 셋업
     user = User(name="Test User 2")

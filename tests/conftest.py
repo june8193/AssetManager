@@ -105,3 +105,28 @@ def spy_market_adapter():
 
     return SpyFakeMarketAdapter
 
+
+@pytest.fixture
+def portfolio_builder(db_session):
+    """포트폴리오(계좌·자산·환율·거래·스냅샷) 시나리오 빌더 픽스처를 제공합니다."""
+    from tests.builders import PortfolioScenarioBuilder
+
+    return PortfolioScenarioBuilder(db_session)
+
+
+@pytest.fixture
+def expense_builder(db_session):
+    """지출(기본 카테고리·결제수단·규칙·지출 내역) 시나리오 빌더 픽스처를 제공합니다."""
+    from tests.builders import ExpenseScenarioBuilder
+
+    return ExpenseScenarioBuilder(db_session)
+
+
+@pytest.fixture
+def seeded_expense_categories(db_session):
+    """10개 기본 지출 카테고리가 시드된 DB 상태와 이름별 매핑을 제공합니다."""
+    from tests.builders import seed_expense_categories
+
+    return seed_expense_categories(db_session)
+
+

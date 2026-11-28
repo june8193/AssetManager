@@ -1,13 +1,10 @@
 import pytest
-from fastapi.testclient import TestClient
-from src.backend.main import app
 from src.backend.models import TargetRatio
 from sqlalchemy.orm import Session
 from unittest.mock import AsyncMock, patch
 
-client = TestClient(app)
 
-def test_get_target_ratios_api(db_session: Session):
+def test_get_target_ratios_api(db_session: Session, client):
     """목표 비중 목록 조회 API를 테스트합니다."""
     db_session.add(TargetRatio(category_name="주식", category_type="major", target_percentage=50.0))
     db_session.commit()
@@ -18,7 +15,7 @@ def test_get_target_ratios_api(db_session: Session):
     assert len(data) == 1
     assert data[0]["category_name"] == "주식"
 
-def test_update_target_ratios_api(db_session: Session):
+def test_update_target_ratios_api(db_session: Session, client):
     """목표 비중 업데이트 API를 테스트합니다."""
     payload = [
         {"category_name": "주식", "category_type": "major", "target_percentage": 60.0},
@@ -34,7 +31,7 @@ def test_update_target_ratios_api(db_session: Session):
     assert len(saved) == 2
 
 @pytest.mark.asyncio
-async def test_get_rebalancing_api(db_session: Session):
+async def test_get_rebalancing_api(db_session: Session, client):
     """리밸런싱 계산 API를 테스트합니다."""
     # 1. 기초 데이터 설정
     db_session.add(TargetRatio(category_name="주식", category_type="major", target_percentage=100.0))

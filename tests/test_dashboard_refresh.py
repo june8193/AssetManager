@@ -1,16 +1,14 @@
 from unittest.mock import AsyncMock
 import pytest
-from fastapi.testclient import TestClient
 
 from src.backend.main import app
 from src.backend.market import get_market_provider
 from src.backend.routers import dashboard as dashboard_router
 
-client = TestClient(app)
 
 
 @pytest.mark.asyncio
-async def test_dashboard_refresh_success(fake_market_provider):
+async def test_dashboard_refresh_success(fake_market_provider, client):
     """최초 대시보드 시세 새로고침 요청 시 성공적으로 가격 업데이트가 수행되는지 검증합니다."""
     dashboard_router._last_manual_refresh_time = None
     mock_refresh = AsyncMock(return_value={"kr_updated": 1, "us_updated": 1, "skipped": False})
@@ -30,7 +28,7 @@ async def test_dashboard_refresh_success(fake_market_provider):
 
 
 @pytest.mark.asyncio
-async def test_dashboard_refresh_rate_limit(fake_market_provider):
+async def test_dashboard_refresh_rate_limit(fake_market_provider, client):
     """1분 이내에 대시보드 시세 새로고침을 연속으로 요청할 경우, 두 번째 요청은 생략되는지 검증합니다."""
     dashboard_router._last_manual_refresh_time = None
     mock_refresh = AsyncMock(return_value={"kr_updated": 1, "us_updated": 1, "skipped": False})

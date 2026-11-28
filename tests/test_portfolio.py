@@ -1,97 +1,66 @@
 import pytest
 import datetime
 from unittest.mock import patch
-from fastapi.testclient import TestClient
 from src.backend.models import User, Account, Asset, Transaction, ExchangeRate, HistoricalPrice
 from src.backend.market import FakeMarketAdapter, MarketDataProvider, get_market_provider
 from src.backend.services.portfolio_service import get_portfolio_status
 from src.backend.main import app
 
-client = TestClient(app)
 
 @pytest.fixture
-def setup_portfolio_data(db_session):
+def setup_portfolio_data(portfolio_builder):
     """테스트용 사용자, 계좌, 자산 마스터 및 초기 예수금 데이터를 셋업합니다."""
-    # 1. 사용자 및 계좌 생성
-    user = User(name="Test Owner")
-    db_session.add(user)
-    db_session.commit()
+    portfolio_builder.with_user("Test Owner")
+    account = portfolio_builder.with_account(name="Test Brokerage", provider="KB증권")
 
-    account = Account(user_id=user.id, name="Test Brokerage", provider="KB증권", is_active=True)
-    db_session.add(account)
-    db_session.commit()
+    krw_cash = portfolio_builder.with_cash_asset("KRW")
+    usd_cash = portfolio_builder.with_cash_asset("USD")
+    aapl = portfolio_builder.with_asset(
+        ticker="AAPL", name="애플", major_category="주식", sub_category="코어(지수)", country="US"
+    )
+    samsung = portfolio_builder.with_asset(
+        ticker="005930", name="삼성전자", major_category="주식", sub_category="알파(성장)", country="KR"
+    )
 
-    # 2. 자산 마스터 데이터 생성
-    krw_cash = Asset(ticker="KRW", name="원화예수금", major_category="현금", sub_category="원화예수금", country="KR")
-    usd_cash = Asset(ticker="USD", name="달러예수금", major_category="현금", sub_category="달러예수금", country="US")
-    aapl = Asset(ticker="AAPL", name="애플", major_category="주식", sub_category="코어(지수)", country="US")
-    samsung = Asset(ticker="005930", name="삼성전자", major_category="주식", sub_category="알파(성장)", country="KR")
-    db_session.add_all([krw_cash, usd_cash, aapl, samsung])
-    db_session.commit()
+    portfolio_builder.with_exchange_rate(1350.0, rate_date=datetime.date(2026, 6, 20))
+    portfolio_builder.with_exchange_rate(1360.0, rate_date=datetime.date(2026, 6, 23))
 
-    # 3. 환율 정보 셋업 (2026-06-20: 1350원, 2026-06-23: 1360원)
-    rate1 = ExchangeRate(date=datetime.date(2026, 6, 20), currency="USD", rate=1350.0)
-    rate2 = ExchangeRate(date=datetime.date(2026, 6, 23), currency="USD", rate=1360.0)
-    db_session.add_all([rate1, rate2])
-    db_session.commit()
+    for d, p in [(20, 180.0), (22, 185.0), (23, 186.0)]:
+        portfolio_builder.with_historical_price("AAPL", p, price_date=datetime.date(2026, 6, d))
+    for d, p in [(20, 70000.0), (22, 71000.0), (23, 71500.0)]:
+        portfolio_builder.with_historical_price("005930", p, price_date=datetime.date(2026, 6, d))
 
-    # 4. 주가 정보 셋업 (테스트 일자에 해당하는 주가들을 미리 로컬 DB 캐시에 준비)
-    price_aapl_1 = HistoricalPrice(ticker="AAPL", price_date=datetime.date(2026, 6, 20), close_price=180.0)
-    price_aapl_2 = HistoricalPrice(ticker="AAPL", price_date=datetime.date(2026, 6, 22), close_price=185.0)
-    price_aapl_3 = HistoricalPrice(ticker="AAPL", price_date=datetime.date(2026, 6, 23), close_price=186.0)
-    
-    price_sam_1 = HistoricalPrice(ticker="005930", price_date=datetime.date(2026, 6, 20), close_price=70000.0)
-    price_sam_2 = HistoricalPrice(ticker="005930", price_date=datetime.date(2026, 6, 22), close_price=71000.0)
-    price_sam_3 = HistoricalPrice(ticker="005930", price_date=datetime.date(2026, 6, 23), close_price=71500.0)
-    
-    db_session.add_all([price_aapl_1, price_aapl_2, price_aapl_3, price_sam_1, price_sam_2, price_sam_3])
-    db_session.commit()
-
-    # 5. 거래 내역 삽입
     # 2026-06-20: KRW 1,000,000 입금 및 USD 1,000 입금
-    tx_dep_krw = Transaction(
-        account_id=account.id, asset_id=krw_cash.id,
-        transaction_date=datetime.date(2026, 6, 20), type="DEPOSIT",
-        quantity=1000000.0, price=1.0, total_amount=1000000.0, currency="KRW"
+    portfolio_builder.with_transaction(
+        account=account, asset=krw_cash, tx_type="DEPOSIT",
+        transaction_date=datetime.date(2026, 6, 20), quantity=1000000.0, price=1.0, currency="KRW",
     )
-    tx_dep_usd = Transaction(
-        account_id=account.id, asset_id=usd_cash.id,
-        transaction_date=datetime.date(2026, 6, 20), type="DEPOSIT",
-        quantity=1000.0, price=1.0, total_amount=1000.0, currency="USD"
+    portfolio_builder.with_transaction(
+        account=account, asset=usd_cash, tx_type="DEPOSIT",
+        transaction_date=datetime.date(2026, 6, 20), quantity=1000.0, price=1.0, currency="USD",
     )
-    db_session.add_all([tx_dep_krw, tx_dep_usd])
-    db_session.commit()
-
-    # 2026-06-21: 삼성전자 10주 매수 (단가 70,000원) -> KRW 700,000 차감
-    tx_buy_sam = Transaction(
-        account_id=account.id, asset_id=samsung.id,
-        transaction_date=datetime.date(2026, 6, 21), type="BUY",
-        quantity=10.0, price=70000.0, total_amount=700000.0, currency="KRW"
+    # 2026-06-21: 삼성전자 10주 매수 (단가 70,000원), AAPL 5주 매수 (단가 180$)
+    portfolio_builder.with_transaction(
+        account=account, asset=samsung, tx_type="BUY",
+        transaction_date=datetime.date(2026, 6, 21), quantity=10.0, price=70000.0, currency="KRW",
     )
-    # 2026-06-21: AAPL 5주 매수 (단가 180$) -> USD 900 차감
-    tx_buy_aapl = Transaction(
-        account_id=account.id, asset_id=aapl.id,
-        transaction_date=datetime.date(2026, 6, 21), type="BUY",
-        quantity=5.0, price=180.0, total_amount=900.0, currency="USD"
+    portfolio_builder.with_transaction(
+        account=account, asset=aapl, tx_type="BUY",
+        transaction_date=datetime.date(2026, 6, 21), quantity=5.0, price=180.0, currency="USD",
     )
-    db_session.add_all([tx_buy_sam, tx_buy_aapl])
-    db_session.commit()
-
-    # 2026-06-23: 삼성전자 3주 매도 (단가 71,000원) -> KRW 213,000 가산
-    tx_sell_sam = Transaction(
-        account_id=account.id, asset_id=samsung.id,
-        transaction_date=datetime.date(2026, 6, 23), type="SELL",
-        quantity=3.0, price=71000.0, total_amount=213000.0, currency="KRW"
+    # 2026-06-23: 삼성전자 3주 매도 (단가 71,000원)
+    portfolio_builder.with_transaction(
+        account=account, asset=samsung, tx_type="SELL",
+        transaction_date=datetime.date(2026, 6, 23), quantity=3.0, price=71000.0, currency="KRW",
     )
-    db_session.add(tx_sell_sam)
-    db_session.commit()
+    portfolio_builder.commit()
 
     return {
         "account": account,
         "krw_cash": krw_cash,
         "usd_cash": usd_cash,
         "aapl": aapl,
-        "samsung": samsung
+        "samsung": samsung,
     }
 
 @pytest.mark.asyncio
@@ -143,7 +112,7 @@ async def test_get_portfolio_status_exchange_rate_fallback(db_session, setup_por
     status_23 = await get_portfolio_status(db_session, "2026-06-23", provider=provider)
     assert status_23["exchange_rate"] == 1360.0
 
-def test_portfolio_status_api_endpoint(db_session, setup_portfolio_data, fake_market_provider):
+def test_portfolio_status_api_endpoint(db_session, setup_portfolio_data, fake_market_provider, client):
     """TestClient를 통해 REST API 엔드포인트의 구조와 응답을 검증합니다."""
     # 실제 애플리케이션의 DB 의존성을 테스트 세션 DB로 재정의
     from src.backend.database import get_db
@@ -194,7 +163,7 @@ async def test_get_portfolio_status_holiday_uses_cache_without_adapter_call(
     assert spy_adapter.current_price_calls == []
 
 
-def test_portfolio_status_api_uses_injected_market_provider(db_session, setup_portfolio_data):
+def test_portfolio_status_api_uses_injected_market_provider(db_session, setup_portfolio_data, client):
     """포트폴리오 API 엔드포인트가 FastAPI DI로 주입된 MarketDataProvider를 사용하는지 검증합니다."""
     adapter = FakeMarketAdapter()
     adapter.set_current_price("AAPL", 210.0, 1.0)

@@ -1,15 +1,12 @@
 import pytest
-from fastapi.testclient import TestClient
-from src.backend.main import app
 from src.backend.models import Asset, TargetRatio, Transaction, Account, User
 from sqlalchemy.orm import Session
 from datetime import date
 from unittest.mock import patch
 
-client = TestClient(app)
 
 @pytest.mark.asyncio
-async def test_get_ratio_hierarchy_api(db_session: Session):
+async def test_get_ratio_hierarchy_api(db_session: Session, client):
     """계층형 데이터 조회 API를 테스트합니다."""
     # 1. 기초 데이터 설정
     user = User(name="Test User")
@@ -70,7 +67,7 @@ async def test_get_ratio_hierarchy_api(db_session: Session):
     assert domestic["children"][0]["ticker"] == "005930"
     assert domestic["children"][0]["quantity"] == 10.0
 
-def test_bulk_update_target_ratios(db_session: Session):
+def test_bulk_update_target_ratios(db_session: Session, client):
     """목표 비중 일괄 업데이트 API를 테스트합니다."""
     # 1. 초기 데이터 설정 (기존 데이터가 있는 상태)
     db_session.add(TargetRatio(category_name="기존", category_type="major", target_percentage=50.0))

@@ -1,77 +1,21 @@
 # -*- coding: utf-8 -*-
 """지출 명세서 업로드 미리보기 및 확정 등록(덮어쓰기) 플로우 테스트 모듈입니다."""
 
-from datetime import datetime
 from pathlib import Path
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from src.backend.main import app
-from src.backend.database import Base, get_db
-from src.backend.migrations import seed_expense_masters
 from src.backend.models import Expense, PaymentMethod, ExpenseCategory
 
 
-# 테스트용 인메모리 SQLite DB 설정
-TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(
-    TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-@pytest.fixture
-def db_session():
-    """테스트용 격리된 인메모리 DB 세션 fixture."""
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-    # 업로드 테스트용 결제수단 등록
-    kb = PaymentMethod(owner="장준", institution="카카오뱅크", alias="장준 카카오뱅크", account_number="3333", is_active=True)
-    hd = PaymentMethod(owner="장준", institution="현대카드", alias="장준 현대카드", account_number="1002", is_active=True)
-    kb_bank = PaymentMethod(owner="홍성은", institution="국민은행", alias="홍성은 국민은행", account_number="546902-01-407474", is_active=True)
-    sh_bank = PaymentMethod(owner="홍성은", institution="신한은행", alias="홍성은 신한은행", account_number="110-***-*57500", is_active=True)
-    session.add_all([kb, hd, kb_bank, sh_bank])
-
-    # 업로드 테스트용 카테고리 등록
-    cats = [
-        ExpenseCategory(name="식비/카페", color="#FF6B6B", is_default=True),
-        ExpenseCategory(name="쇼핑", color="#4ECDC4", is_default=True),
-        ExpenseCategory(name="주거/통신", color="#45B7D1", is_default=True),
-        ExpenseCategory(name="교통/차량", color="#FFA07A", is_default=True),
-        ExpenseCategory(name="문화/여가", color="#98D8C8", is_default=True),
-        ExpenseCategory(name="의료/건강", color="#F7DC6F", is_default=True),
-        ExpenseCategory(name="금융/보험", color="#BB8FCE", is_default=True),
-        ExpenseCategory(name="생활/기타", color="#95A5A6", is_default=True),
-        ExpenseCategory(name="구독료", color="#8B5CF6", is_default=True),
-        ExpenseCategory(name="모임회비", color="#EC4899", is_default=True),
-    ]
-    session.add_all(cats)
-    session.commit()
-    try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-
-
-@pytest.fixture
-def client(db_session):
-    """테스트용 FastAPI TestClient fixture."""
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+@pytest.fixture(autouse=True)
+def _seed_upload_flow_masters(expense_builder):
+    """업로드 플로우 테스트용 기본 결제수단과 10개 기본 카테고리를 시드합니다."""
+    expense_builder.with_default_categories()
+    expense_builder.with_payment_method(owner="장준", institution="카카오뱅크", alias="장준 카카오뱅크", account_number="3333")
+    expense_builder.with_payment_method(owner="장준", institution="현대카드", alias="장준 현대카드", account_number="1002")
+    expense_builder.with_payment_method(owner="홍성은", institution="국민은행", alias="홍성은 국민은행", account_number="546902-01-407474")
+    expense_builder.with_payment_method(owner="홍성은", institution="신한은행", alias="홍성은 신한은행", account_number="110-***-*57500")
+    expense_builder.commit()
 
 
 @pytest.fixture

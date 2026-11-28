@@ -3,14 +3,8 @@
 
 from pathlib import Path
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from src.backend.main import app
-from src.backend.database import Base, get_db
-from src.backend.models import ExpenseCategory, PaymentMethod
+from src.backend.models import PaymentMethod
 from src.backend.services.expense_parser_service import (
     is_same_institution,
     normalize_institution,
@@ -88,64 +82,21 @@ def test_is_same_institution_mismatches(pm_inst: str, detected_inst: str):
 # 2. API 통합 테스트
 # ==========================================
 
-TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(
-    TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-
-@pytest.fixture
-def db_session():
-    """테스트용 격리된 인메모리 DB 세션 fixture."""
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-
-    # 다양한 기관 표기 및 카드/은행 결제수단 등록
-    pm_kb_norm = PaymentMethod(owner="홍성은", institution="국민은행", alias="국민은행 계좌", account_number="111", is_active=True)
-    pm_kb_alias = PaymentMethod(owner="홍성은", institution="KB국민은행", alias="KB국민 계좌", account_number="222", is_active=True)
-    pm_kb_card = PaymentMethod(owner="홍성은", institution="국민카드", alias="KB국민카드", account_number="333", is_active=True)
-
-    pm_sh_norm = PaymentMethod(owner="홍성은", institution="신한은행", alias="신한 주거래계좌", account_number="444", is_active=True)
-    pm_sh_alias = PaymentMethod(owner="홍성은", institution="신한", alias="신한 계좌", account_number="555", is_active=True)
-    pm_sh_card = PaymentMethod(owner="홍성은", institution="신한카드", alias="신한 신용카드", account_number="666", is_active=True)
-
-    pm_hd = PaymentMethod(owner="장준", institution="현대카드", alias="현대 M포인트카드", account_number="777", is_active=True)
-    pm_kakao = PaymentMethod(owner="장준", institution="카카오뱅크", alias="카카오 입출금", account_number="888", is_active=True)
-    pm_kakaopay = PaymentMethod(owner="장준", institution="카카오페이", alias="카카오페이머니", account_number="999", is_active=True)
-
-    session.add_all([
-        pm_kb_norm, pm_kb_alias, pm_kb_card,
-        pm_sh_norm, pm_sh_alias, pm_sh_card,
-        pm_hd, pm_kakao, pm_kakaopay,
-    ])
-
-    cat = ExpenseCategory(name="식비/카페", color="#FF6B6B", is_default=True)
-    session.add(cat)
-    session.commit()
-
-    try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-
-
-@pytest.fixture
-def client(db_session):
-    """테스트용 FastAPI TestClient fixture."""
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+@pytest.fixture(autouse=True)
+def _seed_payment_methods(expense_builder):
+    """결제수단 검증 테스트용 다양한 기관 표기 및 기본 카테고리를 시드합니다."""
+    expense_builder.with_default_categories()
+    expense_builder.with_payment_method(owner="홍성은", institution="국민은행", alias="국민은행 계좌", account_number="111")
+    expense_builder.with_payment_method(owner="홍성은", institution="KB국민은행", alias="KB국민 계좌", account_number="222")
+    expense_builder.with_payment_method(owner="홍성은", institution="국민카드", alias="KB국민카드", account_number="333")
+    expense_builder.with_payment_method(owner="홍성은", institution="신한은행", alias="신한 주거래계좌", account_number="444")
+    expense_builder.with_payment_method(owner="홍성은", institution="신한", alias="신한 계좌", account_number="555")
+    expense_builder.with_payment_method(owner="홍성은", institution="신한카드", alias="신한 신용카드", account_number="666")
+    expense_builder.with_payment_method(owner="장준", institution="현대카드", alias="현대 M포인트카드", account_number="777")
+    expense_builder.with_payment_method(owner="장준", institution="카카오뱅크", alias="카카오 입출금", account_number="888")
+    expense_builder.with_payment_method(owner="장준", institution="카카오페이", alias="카카오페이머니", account_number="999")
+    expense_builder.commit()
 
 
 @pytest.fixture

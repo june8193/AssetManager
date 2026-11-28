@@ -1,12 +1,9 @@
 import pytest
 import datetime
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from src.backend.main import app
 from src.backend.models import User, Account, AccountSnapshot
 from src.backend.services.dashboard_service import DashboardService
 
-client = TestClient(app)
 
 @pytest.fixture
 def sample_data(db_session: Session):
@@ -122,7 +119,7 @@ def test_service_daily_stats_period_filter(db_session: Session, sample_data):
     assert res_range[0]["date"] == sample_data["dates"]["d15"]
 
 
-def test_api_dashboard_endpoints_period_filter(db_session: Session, sample_data):
+def test_api_dashboard_endpoints_period_filter(db_session: Session, sample_data, client):
     """대시보드 API 엔드포인트(/snapshots, /daily)의 쿼리 파라미터 작동을 테스트합니다."""
     # TestClient는 애플리케이션의 의존성을 활용하므로, 
     # db_session 피스처에 의해 데이터가 커밋된 상태에서 요청을 전달받게 됨.

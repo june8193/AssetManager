@@ -1,10 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
-from src.backend.main import app
 
-client = TestClient(app)
 
-def test_add_exchange_rate():
+def test_add_exchange_rate(client):
     """환율을 정상적으로 추가할 수 있는지 테스트합니다."""
     payload = {
         "date": "2024-04-20",
@@ -17,7 +14,7 @@ def test_add_exchange_rate():
     assert data["date"] == "2024-04-20"
     assert data["rate"] == 1380.5
 
-def test_add_duplicate_exchange_rate_fails():
+def test_add_duplicate_exchange_rate_fails(client):
     """이미 존재하는 날짜의 환율을 추가하려 하면 409 에러가 발생하는지 확인합니다."""
     # 먼저 하나 추가
     payload = {
@@ -33,7 +30,7 @@ def test_add_duplicate_exchange_rate_fails():
     assert response.status_code == 409
     assert "이미 존재합니다" in response.json()["detail"]
 
-def test_update_exchange_rate_with_force():
+def test_update_exchange_rate_with_force(client):
     """force=True 파라미터를 사용하여 기존 환율을 업데이트할 수 있는지 확인합니다."""
     # 먼저 하나 추가
     payload = {
@@ -51,7 +48,7 @@ def test_update_exchange_rate_with_force():
     assert data["date"] == "2024-04-22"
     assert data["rate"] == 1400.0
 
-def test_get_exchange_rates():
+def test_get_exchange_rates(client):
     """환율 목록을 가져올 수 있는지 확인합니다."""
     # 데이터 입력
     client.post("/api/exchange/rates", json={"date": "2024-04-18", "rate": 1360.0})

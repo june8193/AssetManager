@@ -2,11 +2,8 @@
 """시장 지수 및 휴장일 조회 API의 단위 테스트 모듈입니다."""
 
 import pytest
-from fastapi.testclient import TestClient
 from unittest.mock import patch, MagicMock, AsyncMock
-from src.backend.main import app
 
-client = TestClient(app)
 
 @pytest.fixture
 def mock_yfinance():
@@ -62,7 +59,7 @@ def mock_yfinance():
         
         yield mock_instance
 
-def test_get_market_indices_kr_success(mock_yfinance):
+def test_get_market_indices_kr_success(mock_yfinance, client):
     """한국 지수가 모킹된 값을 기준으로 정상적으로 반환되는지 확인합니다."""
     response = client.get("/api/market/indices")
     assert response.status_code == 200
@@ -80,7 +77,7 @@ def test_get_market_indices_kr_success(mock_yfinance):
     assert data[1]["current_price"] == 850.20
     assert data[1]["change_rate"] == -0.45
 
-def test_get_market_indices_us_success(mock_yfinance):
+def test_get_market_indices_us_success(mock_yfinance, client):
     """미국 지수가 모킹된 값을 기준으로 정상적으로 반환되는지 확인합니다."""
     response = client.get("/api/market/indices?country=US")
     assert response.status_code == 200
@@ -103,7 +100,7 @@ def test_get_market_indices_us_success(mock_yfinance):
     assert data[2]["current_price"] == 39000.00
     assert data[2]["change_rate"] == 0.0
 
-def test_get_market_indices_failure_kr():
+def test_get_market_indices_failure_kr(client):
     """KR 지수 호출 실패 시 KOSPI/KOSDAQ 기본값이 정상적으로 반환되는지 확인합니다."""
     with patch("yfinance.Tickers", side_effect=Exception("API Error")):
         response = client.get("/api/market/indices?country=KR")
@@ -118,7 +115,7 @@ def test_get_market_indices_failure_kr():
         assert data[1]["current_price"] == 0.0
         assert data[1]["change_rate"] == 0.0
 
-def test_get_market_indices_failure_us():
+def test_get_market_indices_failure_us(client):
     """US 지수 호출 실패 시 미국 3대 지수 기본값이 정상적으로 반환되는지 확인합니다."""
     with patch("yfinance.Tickers", side_effect=Exception("API Error")):
         response = client.get("/api/market/indices?country=US")
@@ -136,7 +133,7 @@ def test_get_market_indices_failure_us():
         assert data[2]["current_price"] == 0.0
         assert data[2]["change_rate"] == 0.0
 
-def test_get_market_indices_invalid_country():
+def test_get_market_indices_invalid_country(client):
     """지원하지 않는 국가 코드가 입력된 경우 400 에러를 반환하는지 확인합니다."""
     response = client.get("/api/market/indices?country=JP")
     assert response.status_code == 400
@@ -176,7 +173,7 @@ def test_get_market_indices_invalid_country():
         ("2026-06-16", "US", False, "영업일"),
     ]
 )
-def test_check_market_holiday(date_str, country, expected_holiday, expected_desc):
+def test_check_market_holiday(date_str, country, expected_holiday, expected_desc, client):
     """지정된 날짜와 국가에 대해 휴장일 여부 및 사유가 정확히 반환되는지 검증합니다."""
     response = client.get(f"/api/market/holiday?date={date_str}&country={country}")
     assert response.status_code == 200
@@ -187,20 +184,20 @@ def test_check_market_holiday(date_str, country, expected_holiday, expected_desc
     assert data["is_holiday"] == expected_holiday
     assert data["description"] == expected_desc
 
-def test_check_market_holiday_invalid_date():
+def test_check_market_holiday_invalid_date(client):
     """날짜 형식이 올바르지 않은 경우 400 에러를 반환하는지 확인합니다."""
     response = client.get("/api/market/holiday?date=2026/06/14")
     assert response.status_code == 400
     assert "날짜 형식" in response.json()["detail"]
 
-def test_check_market_holiday_invalid_country():
+def test_check_market_holiday_invalid_country(client):
     """지원하지 않는 국가 코드가 입력된 경우 400 에러를 반환하는지 확인합니다."""
     response = client.get("/api/market/holiday?country=JP")
     assert response.status_code == 400
     assert "국가 코드" in response.json()["detail"]
 
 
-def test_check_market_holiday_no_date_timezone():
+def test_check_market_holiday_no_date_timezone(client):
     """date 파라미터가 없을 때 국가별 타임존을 적용하여 당일 날짜를 계산하는지 테스트합니다."""
     from datetime import datetime as real_datetime, timezone
     from zoneinfo import ZoneInfo
@@ -235,7 +232,7 @@ def test_check_market_holiday_no_date_timezone():
         assert data_kr["description"] == "영업일"
 
 
-def test_get_market_history_success_multi_tickers_with_vix():
+def test_get_market_history_success_multi_tickers_with_vix(client):
     """/api/market/history가 다중 티커 및 ^VIX 조회를 정상 처리하는지 검증합니다."""
     import datetime
     from collections import namedtuple
@@ -283,14 +280,14 @@ def test_get_market_history_success_multi_tickers_with_vix():
         assert data["^GSPC"][-1]["close_price"] == 5550.0
 
 
-def test_get_market_history_invalid_date():
+def test_get_market_history_invalid_date(client):
     """날짜 형식이 잘못된 경우 400 에러를 반환하는지 확인합니다."""
     response = client.get("/api/market/history?tickers=^VIX&start_date=2026/07/14")
     assert response.status_code == 400
     assert "날짜 형식" in response.json()["detail"]
 
 
-def test_get_market_history_empty_tickers():
+def test_get_market_history_empty_tickers(client):
     """티커가 비어있는 경우 400 에러를 반환하는지 확인합니다."""
     response = client.get("/api/market/history?tickers=")
     assert response.status_code == 400

@@ -2,57 +2,14 @@
 """지출 자동분류 규칙(ExpenseRule) 데이터 모델 및 CRUD API 테스트 모듈입니다."""
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from src.backend.main import app
-from src.backend.database import Base, get_db
 from src.backend.models import ExpenseCategory, ExpenseRule
 
 
-TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(
-    TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-@pytest.fixture
-def db_session():
-    """테스트용 격리된 인메모리 DB 세션 fixture."""
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-    cats = [
-        ExpenseCategory(name="식비/카페", color="#FF6B6B", is_default=True),
-        ExpenseCategory(name="쇼핑", color="#4ECDC4", is_default=True),
-        ExpenseCategory(name="생활/기타", color="#95A5A6", is_default=True),
-    ]
-    session.add_all(cats)
-    session.commit()
-    try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-
-
-@pytest.fixture
-def client(db_session):
-    """테스트용 FastAPI TestClient fixture."""
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
+@pytest.fixture(autouse=True)
+def _seed_categories(seeded_expense_categories):
+    """지출 규칙 테스트용 기본 카테고리를 시드합니다."""
+    return seeded_expense_categories
 
 
 def test_create_category_rule_success(client, db_session):

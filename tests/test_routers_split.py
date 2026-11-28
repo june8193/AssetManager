@@ -2,17 +2,9 @@
 
 import pytest
 from datetime import date
-from fastapi.testclient import TestClient
 from unittest.mock import patch, AsyncMock
 
-from src.backend.main import app
 from src.backend.models import User, Account, Asset, Transaction
-
-
-@pytest.fixture
-def client(db_session):
-    """FastAPI TestClient 픽스처."""
-    return TestClient(app)
 
 
 def test_accounts_router_crud(client, db_session):

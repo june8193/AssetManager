@@ -1,13 +1,10 @@
 import datetime
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from src.backend.main import app
 from src.backend.models import Account, Asset, Transaction, User
 from src.backend.services.kiwoom_sync_service import KiwoomTransactionService, _parse_traded_at
 
-client = TestClient(app)
 
 @pytest.fixture
 def setup_test_data(db_session: Session):
@@ -219,7 +216,7 @@ async def test_sync_transactions_multi_accounts(
 
 @pytest.mark.asyncio
 @patch("src.backend.services.kiwoom_sync_service.KiwoomTransactionService.sync_transactions")
-async def test_sync_transactions_api_endpoint(mock_sync):
+async def test_sync_transactions_api_endpoint(mock_sync, client):
     """FastAPI 라우터 엔드포인트 호출을 검증합니다."""
     mock_sync.return_value = {
         "status": "success",

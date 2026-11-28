@@ -4,22 +4,19 @@
 import datetime
 from unittest.mock import patch, MagicMock
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from src.backend.main import app
 from src.backend.models import HistoricalPrice
 
-client = TestClient(app)
 
 
-def test_get_market_history_missing_tickers():
+def test_get_market_history_missing_tickers(client):
     """tickers 파라미터가 누락된 경우 422 Unprocessable Entity 에러가 발생하는지 검증합니다."""
     response = client.get("/api/market/history")
     assert response.status_code == 422
 
 
-def test_get_market_history_success(db_session: Session):
+def test_get_market_history_success(db_session: Session, client):
     """지정된 기간 동안의 지수 종가 데이터가 정상적으로 조회되는지 검증합니다."""
     # 1. 테스트용 더미 데이터 DB에 추가 (2026-06-01 ~ 2026-06-03)
     dummy_data = [
@@ -59,7 +56,7 @@ def test_get_market_history_success(db_session: Session):
     assert gspc_list[2] == {"date": "2026-06-03", "close_price": 5320.0}
 
 
-def test_get_market_history_with_realtime(db_session: Session):
+def test_get_market_history_with_realtime(db_session: Session, client):
     """조회 범위에 오늘이 포함되고 DB에 캐시되지 않았을 때 yfinance 실시간 시세가 정상 병합되는지 검증합니다."""
     today = datetime.date.today()
     yesterday = today - datetime.timedelta(days=1)

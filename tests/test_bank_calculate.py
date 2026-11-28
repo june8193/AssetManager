@@ -1,10 +1,7 @@
 import pytest
-from fastapi.testclient import TestClient
 from datetime import date
-from src.backend.main import app
 from src.backend.models import Account, Transaction, Asset
 
-client = TestClient(app)
 
 @pytest.fixture
 def setup_bank_account(db_session):
@@ -33,7 +30,7 @@ def setup_bank_account(db_session):
     db_session.commit()
     return acc, krw
 
-def test_calculate_bank_snapshot(setup_bank_account, db_session):
+def test_calculate_bank_snapshot(setup_bank_account, db_session, client):
     acc, krw = setup_bank_account
     
     # 새로운 트랜잭션 시뮬레이션: 입금 5000, 출금 2000, 이자 100, 세금 15, 현금보정 200 (FEE 제외)
@@ -71,7 +68,7 @@ def test_calculate_bank_snapshot(setup_bank_account, db_session):
     assert data["period_profit"] == 285.0
 
 
-def test_calculate_bank_snapshot_with_previous_snapshot(setup_bank_account, db_session):
+def test_calculate_bank_snapshot_with_previous_snapshot(setup_bank_account, db_session, client):
     """직전 스냅샷이 존재하는 경우의 기간 입금액 및 기간 손익 산출 검증."""
     acc, krw = setup_bank_account
     from src.backend.models import AccountSnapshot
@@ -109,7 +106,7 @@ def test_calculate_bank_snapshot_with_previous_snapshot(setup_bank_account, db_s
     assert data["period_profit"] == 430.0
 
 
-def test_invalid_transaction_types_validation(setup_bank_account, db_session):
+def test_invalid_transaction_types_validation(setup_bank_account, db_session, client):
     acc, krw = setup_bank_account
     
     # FEE 또는 DIVIDEND 등 삭제/정의되지 않은 유형 입력 시 422 에러 확인

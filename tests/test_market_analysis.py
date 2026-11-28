@@ -5,14 +5,11 @@ import datetime
 from unittest.mock import AsyncMock, patch
 import pandas as pd
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from src.backend.main import app
 from src.backend.models import HistoricalPrice
 from src.backend.services.market_analysis_service import MarketAnalysisService
 
-client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
@@ -275,7 +272,7 @@ async def test_market_analysis_service_dynamic_start_year(mock_download, db_sess
 
 @pytest.mark.asyncio
 @patch('yfinance.download')
-async def test_market_analysis_endpoints(mock_download, db_session: Session):
+async def test_market_analysis_endpoints(mock_download, db_session: Session, client):
     """지표분석 라우터 엔드포인트들이 성공적으로 응답을 반환하는지 통합 테스트합니다."""
     mock_download.return_value = pd.DataFrame()
     ticker = "^GSPC"

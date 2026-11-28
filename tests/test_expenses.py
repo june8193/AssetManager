@@ -3,61 +3,12 @@
 
 from datetime import datetime
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from src.backend.main import app
-from src.backend.database import Base, get_db
 from src.backend.models import Expense, PaymentMethod, ExpenseCategory
 
 
-TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(
-    TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
 @pytest.fixture
-def db_session():
-    """테스트용 격리된 인메모리 DB 세션 fixture."""
-    Base.metadata.create_all(bind=engine)
-    session = TestingSessionLocal()
-    cats = [
-        ExpenseCategory(name="식비/카페", color="#FF6B6B", is_default=True),
-        ExpenseCategory(name="쇼핑", color="#4ECDC4", is_default=True),
-        ExpenseCategory(name="생활/기타", color="#95A5A6", is_default=True),
-    ]
-    session.add_all(cats)
-    session.commit()
-    try:
-        yield session
-    finally:
-        session.close()
-        Base.metadata.drop_all(bind=engine)
-
-
-@pytest.fixture
-def client(db_session):
-    """테스트용 FastAPI TestClient fixture."""
-    def override_get_db():
-        try:
-            yield db_session
-        finally:
-            pass
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def multi_period_data(db_session):
+def multi_period_data(db_session, seeded_expense_categories):
     """다기간 통계 및 페이징 검증을 위한 다중 월 데이터 생성."""
     pm_card = PaymentMethod(owner="장준", institution="현대카드", alias="장준 현대카드", is_active=True)
     pm_bank = PaymentMethod(owner="장준", institution="카카오뱅크", alias="장준 카카오뱅크", is_active=True)

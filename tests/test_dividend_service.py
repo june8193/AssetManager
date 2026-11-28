@@ -1,101 +1,58 @@
 # -*- coding: utf-8 -*-
 import datetime
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from src.backend.models import Base, Account, Asset, Transaction, ExchangeRate, User, HistoricalPrice
+from src.backend.models import Account, Asset, HistoricalPrice, Transaction
 from src.backend.services.dividend_service import DividendService
 
-@pytest.fixture
-def db_session():
-    """테스트용 인메모리 SQLite DB 세션 피스처"""
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
 
-    # 테스트 기초 데이터 생성
-    # 0. 사용자 생성
-    user = User(name="테스트유저")
-    session.add(user)
-    session.commit()
-
-    # 1. 계좌
-    acc_kr = Account(user_id=user.id, name="111-222", provider="키움증권", alias="한국증권", is_active=True)
-    acc_us = Account(user_id=user.id, name="333-444", provider="키움증권", alias="미국증권", is_active=True)
-    session.add_all([acc_kr, acc_us])
-    session.commit()
-
-    # 2. 환율 (USD/KRW = 1350원)
-    rate = ExchangeRate(currency="USD", rate=1350.0, date=datetime.date.today())
-    session.add(rate)
-
-    # 3. 자산 마스터 (삼성전자우, SCHD, 신규배당주)
-    samsung = Asset(name="삼성전자우", ticker="005935", major_category="주식", sub_category="알파(성장)", country="KR")
-    schd = Asset(name="SCHD", ticker="SCHD", major_category="주식", sub_category="코어(지수)", country="US")
-    new_stock = Asset(name="신규배당주", ticker="999999", major_category="주식", sub_category="알파(성장)", country="KR")
-    session.add_all([samsung, schd, new_stock])
-    session.commit()
-
-    # 4. 종가 데이터 (HistoricalPrice)
+@pytest.fixture(autouse=True)
+def _seed_dividend_data(portfolio_builder):
+    """배당 서비스 테스트용 계좌·환율·자산·종가·거래 기초 데이터를 시드합니다."""
     today = datetime.date.today()
-    hp_sam = HistoricalPrice(ticker="005935", price_date=today, close_price=58000.0)
-    hp_schd = HistoricalPrice(ticker="SCHD", price_date=today, close_price=28.0)
-    session.add_all([hp_sam, hp_schd])
-    session.commit()
+    current_year = today.year
 
-    # 4. 배당 거래 내역 (INTEREST)
-    current_year = datetime.date.today().year
-    
-    # 삼성전자우 올해 배당금 수령
-    tx_sam_1 = Transaction(
-        account_id=acc_kr.id, asset_id=samsung.id,
+    portfolio_builder.with_user("테스트유저")
+    acc_kr = portfolio_builder.with_account(name="111-222", provider="키움증권", alias="한국증권")
+    acc_us = portfolio_builder.with_account(name="333-444", provider="키움증권", alias="미국증권")
+    portfolio_builder.with_exchange_rate(rate=1350.0, rate_date=today, currency="USD")
+
+    samsung = portfolio_builder.with_asset(ticker="005935", name="삼성전자우", major_category="주식", sub_category="알파(성장)", country="KR")
+    schd = portfolio_builder.with_asset(ticker="SCHD", name="SCHD", major_category="주식", sub_category="코어(지수)", country="US")
+    portfolio_builder.with_asset(ticker="999999", name="신규배당주", major_category="주식", sub_category="알파(성장)", country="KR")
+    portfolio_builder.with_historical_price("005935", 58000.0, price_date=today)
+    portfolio_builder.with_historical_price("SCHD", 28.0, price_date=today)
+
+    portfolio_builder.with_transaction(
+        account=acc_kr, asset=samsung, tx_type="INTEREST",
         transaction_date=datetime.date(current_year, 3, 15),
-        type="INTEREST", quantity=0, price=70000.0, total_amount=70000.0,
-        currency="KRW", memo="키움 자동저장 (배당금)"
+        price=70000.0, total_amount=70000.0, currency="KRW", memo="키움 자동저장 (배당금)",
     )
-    tx_sam_2 = Transaction(
-        account_id=acc_kr.id, asset_id=samsung.id,
+    portfolio_builder.with_transaction(
+        account=acc_kr, asset=samsung, tx_type="INTEREST",
         transaction_date=datetime.date(current_year, 6, 15),
-        type="INTEREST", quantity=0, price=70000.0, total_amount=70000.0,
-        currency="KRW", memo="키움 자동저장 (배당금)"
+        price=70000.0, total_amount=70000.0, currency="KRW", memo="키움 자동저장 (배당금)",
     )
-    # 작년 배당금 내역
-    tx_sam_old = Transaction(
-        account_id=acc_kr.id, asset_id=samsung.id,
+    portfolio_builder.with_transaction(
+        account=acc_kr, asset=samsung, tx_type="INTEREST",
         transaction_date=datetime.date(current_year - 1, 12, 15),
-        type="INTEREST", quantity=0, price=60000.0, total_amount=60000.0,
-        currency="KRW", memo="작년 배당금"
+        price=60000.0, total_amount=60000.0, currency="KRW", memo="작년 배당금",
     )
-
-    # SCHD 올해 배당금 수령 (USD)
-    tx_schd_1 = Transaction(
-        account_id=acc_us.id, asset_id=schd.id,
+    portfolio_builder.with_transaction(
+        account=acc_us, asset=schd, tx_type="INTEREST",
         transaction_date=datetime.date(current_year, 4, 10),
-        type="INTEREST", quantity=0, price=100.0, total_amount=100.0,
-        currency="USD", memo="SCHD dividend"
+        price=100.0, total_amount=100.0, currency="USD", memo="SCHD dividend",
     )
-
-    # BUY 거래 추가 (삼성전자우 100주 @ 50,000원, SCHD 50주 @ $25.0)
-    tx_sam_buy = Transaction(
-        account_id=acc_kr.id, asset_id=samsung.id,
+    portfolio_builder.with_transaction(
+        account=acc_kr, asset=samsung, tx_type="BUY",
         transaction_date=datetime.date(current_year - 1, 1, 10),
-        type="BUY", quantity=100.0, price=50000.0, total_amount=5000000.0,
-        currency="KRW", memo="삼성전자우 매수"
+        quantity=100.0, price=50000.0, total_amount=5000000.0, currency="KRW", memo="삼성전자우 매수",
     )
-    tx_schd_buy = Transaction(
-        account_id=acc_us.id, asset_id=schd.id,
+    portfolio_builder.with_transaction(
+        account=acc_us, asset=schd, tx_type="BUY",
         transaction_date=datetime.date(current_year - 1, 1, 10),
-        type="BUY", quantity=50.0, price=25.0, total_amount=1250.0,
-        currency="USD", memo="SCHD 매수"
+        quantity=50.0, price=25.0, total_amount=1250.0, currency="USD", memo="SCHD 매수",
     )
-
-    session.add_all([tx_sam_1, tx_sam_2, tx_sam_old, tx_schd_1, tx_sam_buy, tx_schd_buy])
-    session.commit()
-
-    yield session
-
-    session.close()
+    portfolio_builder.commit()
 
 def test_get_dividend_summary(db_session):
     """배당 요약 및 시계열 추이 산출 로직 검증"""
