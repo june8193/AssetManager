@@ -377,7 +377,7 @@ class DashboardService:
                 .filter(
                     Transaction.account_id == acc.id,
                     Transaction.transaction_date > last_date,
-                    Transaction.type.in_(["DEPOSIT", "WITHDRAW"])
+                    Transaction.type.in_(["DEPOSIT", "WITHDRAW", "TRANSFER"])
                 )
                 .all()
             )

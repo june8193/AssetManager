@@ -42,18 +42,26 @@ class LedgerEngine:
         start_date: Optional[datetime.date] = None,
         end_date: Optional[datetime.date] = None,
         usd_rate: float = 1.0,
+        include_initial_balance: bool = False,
     ) -> float:
-        """지정된 기간 내의 순입출금액(DEPOSIT +, WITHDRAW -)을 원화(KRW)로 환산하여 계산합니다.
+        """지정된 기간 내의 순입출금액(DEPOSIT +, WITHDRAW/TRANSFER -)을 원화(KRW)로 환산하여 계산합니다.
+
+        USD 거래는 트랜잭션 자체 환율(tx.exchange_rate)을 우선 적용하며, 없을 때만 usd_rate를 사용합니다.
 
         Args:
             transactions (Sequence[Transaction]): 대상 트랜잭션 목록
             start_date (Optional[datetime.date]): 시작 일자 (초과 기준: transaction_date > start_date)
             end_date (Optional[datetime.date]): 종료 일자 (이하 기준: transaction_date <= end_date)
-            usd_rate (float): 외화(USD) 환산 시 적용할 환율
+            usd_rate (float): 외화(USD) 환산 시 tx.exchange_rate가 없을 때 적용할 기본 환율
+            include_initial_balance (bool): INITIAL_BALANCE를 입금에 포함할지 여부 (기본 False)
 
         Returns:
             float: 기간 내 순입출금 합계 (KRW)
         """
+        deposit_types = {"DEPOSIT", "INITIAL_BALANCE"} if include_initial_balance else {"DEPOSIT"}
+        withdraw_types = {"WITHDRAW", "TRANSFER"}
+        allowed_types = deposit_types | withdraw_types
+
         net_total = 0.0
         for tx in transactions:
             t_date = getattr(tx, "transaction_date", None)
@@ -63,15 +71,17 @@ class LedgerEngine:
                 continue
 
             t_type = getattr(tx, "type", None)
-            if t_type not in ["DEPOSIT", "WITHDRAW", "TRANSFER"]:
+            if t_type not in allowed_types:
                 continue
 
             amount = float(getattr(tx, "total_amount", 0.0) or 0.0)
-            if t_type in ["WITHDRAW", "TRANSFER"]:
+            if t_type in withdraw_types:
                 amount = -amount
 
             if getattr(tx, "currency", None) == "USD":
-                amount *= usd_rate
+                tx_exchange_rate = getattr(tx, "exchange_rate", None)
+                rate = float(tx_exchange_rate) if tx_exchange_rate else usd_rate
+                amount *= rate
 
             net_total += amount
 

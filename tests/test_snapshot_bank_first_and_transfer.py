@@ -311,3 +311,52 @@ async def test_save_unified_bank_first_and_transfer_integration(db_session, seed
     assert brokerage_snap.period_deposit == 300000.0
     assert brokerage_snap.total_valuation == 800000.0
     assert brokerage_snap.total_profit == 0.0
+
+
+@pytest.mark.asyncio
+async def test_preview_and_pending_deposits_include_transfer_and_tx_exchange_rate(db_session, seed_transfer_data):
+    """SnapshotEngine.preview와 DashboardService.get_pending_deposits_krw가 TRANSFER와 tx.exchange_rate를 일관되게 반영하는지 검증."""
+    from src.backend.services.dashboard_service import DashboardService
+
+    # 은행 계좌(20)에 레거시 TRANSFER 100,000원, 증권 계좌(21)에 USD 입금 $10 (tx.exchange_rate=1400.0) 추가
+    tx_transfer = Transaction(
+        account_id=20,
+        asset_id=30,
+        transaction_date=date(2026, 7, 15),
+        type="TRANSFER",
+        quantity=100000.0,
+        price=1.0,
+        total_amount=100000.0,
+        currency="KRW",
+    )
+    tx_usd_dep = Transaction(
+        account_id=21,
+        asset_id=31,
+        transaction_date=date(2026, 7, 15),
+        type="DEPOSIT",
+        quantity=10.0,
+        price=1.0,
+        total_amount=10.0,
+        currency="USD",
+        exchange_rate=1400.0,
+    )
+    db_session.add_all([tx_transfer, tx_usd_dep])
+    db_session.commit()
+
+    engine = SnapshotEngine(db_session)
+    previews = await engine.preview(snapshot_date=date(2026, 8, 1), exchange_rate=1350.0)
+    bank_preview = next(p for p in previews if p.account_id == 20)
+    brok_preview = next(p for p in previews if p.account_id == 21)
+
+    calc_bank = await engine.calculate_bank(
+        BankCalculateRequest(account_id=20, snapshot_date=date(2026, 8, 1), new_transactions=[])
+    )
+    assert bank_preview.period_deposit == pytest.approx(calc_bank.period_deposit)
+    assert bank_preview.period_deposit == pytest.approx(-100000.0)
+    assert brok_preview.period_deposit == pytest.approx(14000.0)
+
+    dashboard = DashboardService(db_session)
+    pending_krw = dashboard.get_pending_deposits_krw(usd_rate=1350.0)
+    # -100,000 (은행 TRANSFER) + 14,000 (증권 USD DEPOSIT * tx.exchange_rate 1400) = -86,000
+    assert pending_krw == pytest.approx(-86000.0)
+

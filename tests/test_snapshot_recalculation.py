@@ -187,9 +187,67 @@ async def test_multi_period_consecutive_snapshot_recalculation(db_session):
     assert snap2.period_deposit == 500000.0
     assert snap2.total_profit == 1000.0
 
-    # 3월 1일 스냅샷: 출금 200,000 (period_deposit = -200,000), 이자 2,000 (total_profit = 2,000)
+    # 3월 중 거래: 3/10 출금 200,000, 3/20 이자 2,000 -> 기존 2월 테스트 유지
     db_session.refresh(snap3)
     assert snap3.period_deposit == -200000.0
     assert snap3.total_profit == 2000.0
+
+
+@pytest.mark.asyncio
+async def test_snapshot_recalculation_usd_and_transfer(db_session, snapshot_recalc_setup):
+    """USD 입출금(tx.exchange_rate 우선 및 ExchangeRate fallback)과 TRANSFER가 포함된 과거 스냅샷 재계산을 검증합니다."""
+    from src.backend.models import ExchangeRate
+
+    bank_acc, brok_acc, krw_asset, usd_asset, stock_asset = snapshot_recalc_setup
+
+    # 1월 20일 기준 환율 1,350원 등록
+    db_session.add(ExchangeRate(date=date(2026, 1, 20), currency="USD", rate=1350.0))
+
+    # 증권 계좌에 USD 입금($100, tx.exchange_rate=1400.0) + USD 입금($50, exchange_rate=None -> 1350.0 fallback) + KRW TRANSFER(20,000)
+    tx_usd_with_rate = Transaction(
+        account_id=brok_acc.id,
+        asset_id=usd_asset.id,
+        transaction_date=date(2026, 1, 15),
+        type="DEPOSIT",
+        quantity=100.0,
+        price=1.0,
+        total_amount=100.0,
+        currency="USD",
+        exchange_rate=1400.0,
+    )
+    tx_usd_fallback = Transaction(
+        account_id=brok_acc.id,
+        asset_id=usd_asset.id,
+        transaction_date=date(2026, 1, 20),
+        type="DEPOSIT",
+        quantity=50.0,
+        price=1.0,
+        total_amount=50.0,
+        currency="USD",
+        exchange_rate=None,
+    )
+    tx_transfer = Transaction(
+        account_id=brok_acc.id,
+        asset_id=krw_asset.id,
+        transaction_date=date(2026, 1, 25),
+        type="TRANSFER",
+        quantity=20000.0,
+        price=1.0,
+        total_amount=20000.0,
+        currency="KRW",
+    )
+    db_session.add_all([tx_usd_with_rate, tx_usd_fallback, tx_transfer])
+    db_session.commit()
+
+    engine = SnapshotEngine(db_session)
+    req = SnapshotRecalculateRequest(account_id=brok_acc.id, from_date=date(2026, 1, 2), dry_run=False)
+    result = await engine.recalculate(req)
+
+    # 기존 1/10 KRW 입금 300,000 + $100*1400(140,000) + $50*1350(67,500) - TRANSFER 20,000 = 487,500
+    assert result.total_snapshots_updated == 1
+    brok_diff = result.diffs[0]
+    assert brok_diff.new_period_deposit == pytest.approx(487500.0)
+    assert brok_diff.new_period_profit == pytest.approx(5500000.0 - (5000000.0 + 487500.0))
+
 
 

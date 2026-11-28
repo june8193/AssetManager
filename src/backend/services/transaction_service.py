@@ -154,6 +154,43 @@ class TransactionService:
 
         return [tx_withdraw, tx_deposit], warning
 
+    def build_transfer_pair_from_schema(
+        self,
+        tx_schema: TransactionSchema,
+        source_account_id: Optional[int] = None,
+        asset_id: Optional[int] = None,
+    ) -> Tuple[List[Transaction], Optional[str]]:
+        """TransactionSchema로부터 이체 거래 쌍(WITHDRAW + DEPOSIT) 모델 인스턴스를 생성합니다.
+
+        Args:
+            tx_schema (TransactionSchema): 이체 거래 스키마.
+            source_account_id (Optional[int]): 출발 계좌 식별자 (미지정 시 tx_schema.account_id 사용).
+            asset_id (Optional[int]): 이체 자산 식별자 (미지정 시 tx_schema.asset_id 사용).
+
+        Returns:
+            Tuple[List[Transaction], Optional[str]]: [출금 거래, 입금 거래] 인스턴스 목록 및 경고 메시지.
+
+        Raises:
+            ValueError: 도착 계좌가 지정되지 않았거나 출발·도착 계좌가 동일할 때.
+        """
+        if not tx_schema.target_account_id:
+            raise ValueError("이체 거래(TRANSFER) 시 도착 계좌(target_account_id)는 필수입니다.")
+
+        return self._build_transfer_pair_instances(
+            source_account_id=source_account_id if source_account_id is not None else tx_schema.account_id,
+            target_account_id=tx_schema.target_account_id,
+            asset_id=asset_id if asset_id is not None else tx_schema.asset_id,
+            amount=tx_schema.total_amount,
+            transaction_date=tx_schema.transaction_date,
+            quantity=tx_schema.quantity,
+            price=tx_schema.price,
+            currency=tx_schema.currency,
+            exchange_rate=tx_schema.exchange_rate,
+            memo=tx_schema.memo,
+            source=tx_schema.source,
+            external_id=tx_schema.external_id,
+        )
+
     def create_transaction(self, transaction: TransactionSchema) -> Transaction:
         """새로운 거래 내역을 생성합니다."""
         data = self.validate_and_extract_transaction_data(transaction)
@@ -208,23 +245,7 @@ class TransactionService:
 
         for item in items:
             if item.type == "TRANSFER":
-                if not item.target_account_id:
-                    raise ValueError("도착 계좌(target_account_id)는 필수입니다.")
-
-                pair_txs, warning = self._build_transfer_pair_instances(
-                    source_account_id=item.account_id,
-                    target_account_id=item.target_account_id,
-                    asset_id=item.asset_id,
-                    amount=item.total_amount,
-                    transaction_date=item.transaction_date,
-                    quantity=item.quantity,
-                    price=item.price,
-                    currency=item.currency,
-                    exchange_rate=item.exchange_rate,
-                    memo=item.memo,
-                    source=item.source,
-                    external_id=item.external_id,
-                )
+                pair_txs, warning = self.build_transfer_pair_from_schema(item)
                 tx_instances.extend(pair_txs)
                 warnings_map.extend([warning, warning])
             else:

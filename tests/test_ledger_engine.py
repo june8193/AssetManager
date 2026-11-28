@@ -1028,5 +1028,52 @@ def test_calculate_net_deposits():
     assert net == pytest.approx(430000.0)
 
 
+def test_calculate_net_deposits_prefers_tx_exchange_rate_and_handles_transfer():
+    """USD 거래에 tx.exchange_rate가 있으면 기본 usd_rate보다 우선 적용하고 TRANSFER는 차감한다."""
+    txs = [
+        # tx.exchange_rate=1400.0 우선 적용 -> +140,000
+        Transaction(
+            type="DEPOSIT",
+            total_amount=100.0,
+            currency="USD",
+            exchange_rate=1400.0,
+            transaction_date=datetime.date(2026, 1, 5),
+        ),
+        # tx.exchange_rate 없음 -> fallback usd_rate=1300.0 적용 -> -65,000
+        Transaction(
+            type="TRANSFER",
+            total_amount=50.0,
+            currency="USD",
+            exchange_rate=None,
+            transaction_date=datetime.date(2026, 1, 6),
+        ),
+        # KRW INITIAL_BALANCE는 기본 제외
+        Transaction(
+            type="INITIAL_BALANCE",
+            total_amount=500000.0,
+            currency="KRW",
+            transaction_date=datetime.date(2026, 1, 7),
+        ),
+    ]
+
+    net_default = LedgerEngine.calculate_net_deposits(
+        transactions=txs,
+        start_date=datetime.date(2026, 1, 1),
+        end_date=datetime.date(2026, 1, 20),
+        usd_rate=1300.0,
+    )
+    assert net_default == pytest.approx(140000.0 - 65000.0)
+
+    net_with_init = LedgerEngine.calculate_net_deposits(
+        transactions=txs,
+        start_date=datetime.date(2026, 1, 1),
+        end_date=datetime.date(2026, 1, 20),
+        usd_rate=1300.0,
+        include_initial_balance=True,
+    )
+    assert net_with_init == pytest.approx(140000.0 - 65000.0 + 500000.0)
+
+
+
 
 

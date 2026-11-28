@@ -1,7 +1,6 @@
 """스냅샷 산출, 증권/은행 정산 차액 계산 및 원자적 영속화를 전담하는 딥 도메인 엔진 모듈입니다."""
 
-import uuid
-from typing import List, Optional, Dict, Any, Union
+from typing import List, Optional, Dict, Any
 from datetime import date, timedelta
 from sqlalchemy.orm import Session, joinedload
 
@@ -40,6 +39,7 @@ class SnapshotEngine:
         """
         self.db = db
         self.dashboard_service = DashboardService(db)
+        self.transaction_service = TransactionService(db)
 
     async def _calculate_non_cash_valuation(
         self,
@@ -78,18 +78,15 @@ class SnapshotEngine:
             total_val += val
         return total_val
 
-    def _convert_tx_to_krw(self, tx: Union[Transaction, TransactionSchema], exchange_rate: float) -> float:
-        """트랜잭션의 총 금액을 원화(KRW)로 환산하여 반환합니다.
-        
-        Args:
-            tx (Union[Transaction, TransactionSchema]): 트랜잭션 모델 또는 스키마 객체.
-            exchange_rate (float): 기본 적용 환율.
-            
-        Returns:
-            float: 원화 환산 금액.
-        """
-        rate = tx.exchange_rate if tx.exchange_rate else (exchange_rate if tx.currency == 'USD' else 1.0)
-        return tx.total_amount * rate if tx.currency == 'USD' else tx.total_amount
+    def _get_usd_rate_as_of(self, target_date: date, default_rate: Optional[float] = None) -> float:
+        """특정 일자 이하의 가장 최근 USD/KRW 환율을 조회합니다 (Forward-fill)."""
+        usd_rate_row = (
+            self.db.query(ExchangeRate)
+            .filter(ExchangeRate.date <= target_date, ExchangeRate.currency == "USD")
+            .order_by(ExchangeRate.date.desc())
+            .first()
+        )
+        return usd_rate_row.rate if usd_rate_row else (default_rate or 1350.0)
 
     def _create_transaction_from_schema(self, tx_schema: TransactionSchema, asset_id: int) -> Transaction:
         """TransactionSchema 객체로부터 DB Transaction 모델 인스턴스를 생성합니다.
@@ -161,13 +158,7 @@ class SnapshotEngine:
                 Transaction.transaction_date <= snapshot_date
             ).all()
 
-            period_deposit_krw = 0.0
-            for t in txs:
-                amount_krw = self._convert_tx_to_krw(t, exchange_rate)
-                if t.type == 'DEPOSIT':
-                    period_deposit_krw += amount_krw
-                elif t.type == 'WITHDRAW':
-                    period_deposit_krw -= amount_krw
+            period_deposit_krw = LedgerEngine.calculate_net_deposits(txs, usd_rate=exchange_rate)
 
             last_valuation = last_snapshot.total_valuation if last_snapshot else 0.0
             total_profit = val_krw - last_valuation - period_deposit_krw
@@ -241,14 +232,8 @@ class SnapshotEngine:
         ).order_by(Transaction.transaction_date.desc()).all()
         
         # 5. 기간 입금액 및 원화 환산액 집계 (기존 + 신규 통합 순회)
-        period_deposit = 0.0
         all_txs = list(existing_transactions) + req.new_transactions
-        for tx in all_txs:
-            amount_krw = self._convert_tx_to_krw(tx, req.exchange_rate)
-            if tx.type == 'DEPOSIT':
-                period_deposit += amount_krw
-            elif tx.type in ['WITHDRAW', 'TRANSFER']:
-                period_deposit -= amount_krw
+        period_deposit = LedgerEngine.calculate_net_deposits(all_txs, usd_rate=req.exchange_rate)
 
         # 6. 비현금 자산 평가액 및 기간 수익 계산
         non_cash_valuation = await self._calculate_non_cash_valuation(req.account_id, req.exchange_rate)
@@ -327,7 +312,11 @@ class SnapshotEngine:
             elif t_type == 'CASH_ADJUSTMENT':
                 total_adjustment += amount
                 
-        period_deposit = total_deposit - total_withdraw
+        period_deposit = LedgerEngine.calculate_net_deposits(
+            all_txs,
+            usd_rate=1.0,
+            include_initial_balance=True,
+        )
         last_valuation = last_snapshot.total_valuation if last_snapshot else 0.0
         period_profit = final_balance - last_valuation - period_deposit
 
@@ -369,64 +358,6 @@ class SnapshotEngine:
         else:
             self.db.add(ExchangeRate(date=target_date, currency="USD", rate=rate))
 
-    def _create_transfer_pair_transactions(
-        self,
-        tx_schema: TransactionSchema,
-        source_account_id: int,
-        asset_id: int
-    ) -> tuple[Transaction, Transaction]:
-        """이체 거래(TRANSFER) 스키마로부터 출발 계좌(WITHDRAW)와 도착 계좌(DEPOSIT) 트랜잭션 쌍을 생성합니다.
-        
-        Args:
-            tx_schema (TransactionSchema): 이체 트랜잭션 스키마.
-            source_account_id (int): 출발 계좌 식별자.
-            asset_id (int): 대상 자산 ID.
-            
-        Returns:
-            tuple[Transaction, Transaction]: (출발 계좌 출금 Transaction, 도착 계좌 입금 Transaction)
-            
-        Raises:
-            ValueError: 도착 계좌가 지정되지 않았거나 출발 계좌와 동일한 경우.
-        """
-        if not tx_schema.target_account_id:
-            raise ValueError("이체 거래(TRANSFER) 시 도착 계좌(target_account_id)는 필수입니다.")
-        if tx_schema.target_account_id == source_account_id:
-            raise ValueError("출발 계좌와 도착 계좌가 동일할 수 없습니다.")
-
-        transfer_pair_id = str(uuid.uuid4())
-        qty = tx_schema.quantity if tx_schema.quantity != 0 else tx_schema.total_amount
-        price = tx_schema.price if tx_schema.price != 0 else 1.0
-
-        tx_withdraw = Transaction(
-            account_id=source_account_id,
-            asset_id=asset_id,
-            transaction_date=tx_schema.transaction_date,
-            type="WITHDRAW",
-            quantity=qty,
-            price=price,
-            total_amount=tx_schema.total_amount,
-            currency=tx_schema.currency,
-            exchange_rate=tx_schema.exchange_rate,
-            memo=tx_schema.memo,
-            source=tx_schema.source,
-            transfer_pair_id=transfer_pair_id,
-        )
-        tx_deposit = Transaction(
-            account_id=tx_schema.target_account_id,
-            asset_id=asset_id,
-            transaction_date=tx_schema.transaction_date,
-            type="DEPOSIT",
-            quantity=qty,
-            price=price,
-            total_amount=tx_schema.total_amount,
-            currency=tx_schema.currency,
-            exchange_rate=tx_schema.exchange_rate,
-            memo=tx_schema.memo,
-            source=tx_schema.source,
-            transfer_pair_id=transfer_pair_id,
-        )
-        return tx_withdraw, tx_deposit
-
     def _process_brokerage_accounts(
         self,
         snapshot_date: date,
@@ -457,11 +388,10 @@ class SnapshotEngine:
                     raise ValueError(f"지원하지 않는 통화입니다: {tx_schema.currency}")
                 
                 if tx_schema.type == "TRANSFER":
-                    tx_wdr, tx_dep = self._create_transfer_pair_transactions(
+                    pair_txs, _ = self.transaction_service.build_transfer_pair_from_schema(
                         tx_schema, source_account_id=acc_req.account_id, asset_id=asset_id
                     )
-                    self.db.add(tx_wdr)
-                    self.db.add(tx_dep)
+                    self.db.add_all(pair_txs)
                 else:
                     self.db.add(self._create_transaction_from_schema(tx_schema, asset_id))
             
@@ -505,11 +435,10 @@ class SnapshotEngine:
         for acc_req in accounts:
             for tx_schema in acc_req.new_transactions:
                 if tx_schema.type == "TRANSFER":
-                    tx_wdr, tx_dep = self._create_transfer_pair_transactions(
+                    pair_txs, _ = self.transaction_service.build_transfer_pair_from_schema(
                         tx_schema, source_account_id=acc_req.account_id, asset_id=krw_asset_id
                     )
-                    self.db.add(tx_wdr)
-                    self.db.add(tx_dep)
+                    self.db.add_all(pair_txs)
                 else:
                     self.db.add(self._create_transaction_from_schema(tx_schema, krw_asset_id))
 
@@ -589,13 +518,7 @@ class SnapshotEngine:
             ).delete(synchronize_session=False)
 
             # target_date 기준 USD 환율 조회 (Forward-fill)
-            usd_rate_row = (
-                self.db.query(ExchangeRate)
-                .filter(ExchangeRate.date <= target_date, ExchangeRate.currency == "USD")
-                .order_by(ExchangeRate.date.desc())
-                .first()
-            )
-            current_usd_rate = usd_rate_row.rate if usd_rate_row else (exchange_rate or 1350.0)
+            current_usd_rate = self._get_usd_rate_as_of(target_date, exchange_rate)
 
             for acc in active_accounts:
                 # 1. target_date 기준 원장 포지션 산출
@@ -646,13 +569,7 @@ class SnapshotEngine:
                     )
                     .all()
                 )
-                period_deposit_krw = 0.0
-                for tx in period_txs:
-                    amount_krw = self._convert_tx_to_krw(tx, current_usd_rate)
-                    if tx.type == "DEPOSIT":
-                        period_deposit_krw += amount_krw
-                    elif tx.type == "WITHDRAW":
-                        period_deposit_krw -= amount_krw
+                period_deposit_krw = LedgerEngine.calculate_net_deposits(period_txs, usd_rate=current_usd_rate)
 
                 # 6. 기간 수익 산출
                 total_profit = total_valuation - last_valuation - period_deposit_krw
@@ -904,26 +821,19 @@ class SnapshotEngine:
 
         return deleted_count
 
-    def _calculate_bank_period_metrics(self, period_txs: List[Transaction]) -> tuple[float, float]:
+    def _calculate_bank_period_metrics(
+        self,
+        period_txs: List[Transaction],
+        usd_rate: float = 1.0,
+    ) -> tuple[float, float]:
         """은행 계좌 기간 거래 내역으로부터 (순입출금, 기간수익)을 산출합니다."""
-        total_dep = sum(tx.total_amount for tx in period_txs if tx.type == "DEPOSIT")
-        total_with = sum(tx.total_amount for tx in period_txs if tx.type == "WITHDRAW")
         total_int = sum(tx.total_amount for tx in period_txs if tx.type == "INTEREST")
         total_tx = sum(tx.total_amount for tx in period_txs if tx.type == "TAX")
         total_adj = sum(tx.total_amount for tx in period_txs if tx.type == "CASH_ADJUSTMENT")
 
-        period_deposit = total_dep - total_with
+        period_deposit = LedgerEngine.calculate_net_deposits(period_txs, usd_rate=usd_rate)
         period_profit = total_int - total_tx + total_adj
         return period_deposit, period_profit
-
-    def _calculate_brokerage_period_deposit(self, period_txs: List[Transaction]) -> float:
-        """증권 계좌 기간 거래 내역으로부터 순입출금을 산출합니다."""
-        period_deposit = 0.0
-        for tx in period_txs:
-            mult = 1.0 if tx.type == "DEPOSIT" else (-1.0 if tx.type == "WITHDRAW" else 0.0)
-            if mult != 0.0:
-                period_deposit += tx.total_amount * mult
-        return period_deposit
 
     async def recalculate(self, req: SnapshotRecalculateRequest) -> SnapshotRecalculateResponse:
         """원장 거래 내역을 기반으로 과거 스냅샷의 입출금 및 기간 수익을 일괄 재산출합니다.
@@ -934,8 +844,6 @@ class SnapshotEngine:
         Returns:
             SnapshotRecalculateResponse: 재계산 평가 결과 및 전/후 차액 diff 목록.
         """
-        tx_service = TransactionService(self.db)
-        
         # 1. 대상 계좌 목록 조회
         acc_query = self.db.query(Account)
         if req.account_id:
@@ -972,7 +880,7 @@ class SnapshotEngine:
                 end_date = snap.snapshot_date
 
                 # 기간 내 거래 내역 조회
-                period_txs = tx_service.get_period_transactions(acc.id, start_date, end_date)
+                period_txs = self.transaction_service.get_period_transactions(acc.id, start_date, end_date)
 
                 new_period_deposit = 0.0
                 new_period_profit = 0.0
@@ -983,10 +891,15 @@ class SnapshotEngine:
                     new_period_deposit = snap.period_deposit or 0.0
                     new_period_profit = snap.total_profit or 0.0
                 else:
+                    current_usd_rate = self._get_usd_rate_as_of(end_date)
                     if acc.account_type == "BANK":
-                        new_period_deposit, new_period_profit = self._calculate_bank_period_metrics(period_txs)
+                        new_period_deposit, new_period_profit = self._calculate_bank_period_metrics(
+                            period_txs, usd_rate=current_usd_rate
+                        )
                     else:
-                        new_period_deposit = self._calculate_brokerage_period_deposit(period_txs)
+                        new_period_deposit = LedgerEngine.calculate_net_deposits(
+                            period_txs, usd_rate=current_usd_rate
+                        )
                         prev_val = prev_snap.total_valuation or 0.0
                         new_period_profit = (snap.total_valuation or 0.0) - (prev_val + new_period_deposit)
 
