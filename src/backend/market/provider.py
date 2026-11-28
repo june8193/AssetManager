@@ -7,6 +7,7 @@
 
 import datetime
 import logging
+import os
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 from fastapi import Depends
@@ -824,7 +825,7 @@ class MarketDataProvider:
 
 
 def create_default_market_provider(db: Session) -> MarketDataProvider:
-    """기본 어댑터(KiwoomAdapter, YahooFinanceAdapter)가 연결된 MarketDataProvider를 생성합니다.
+    """기본 어댑터(KiwoomAdapter, YahooFinanceAdapter 또는 FakeMarketAdapter)가 연결된 MarketDataProvider를 생성합니다.
 
     Args:
         db (Session): SQLAlchemy 데이터베이스 세션
@@ -832,6 +833,16 @@ def create_default_market_provider(db: Session) -> MarketDataProvider:
     Returns:
         MarketDataProvider: 기본 프로바이더 인스턴스
     """
+    if os.getenv("ASSET_MANAGER_MARKET_ADAPTER", "").lower() == "fake":
+        from .adapters.fake import create_default_fake_adapter
+
+        fake_adapter = create_default_fake_adapter()
+        return MarketDataProvider(
+            db=db,
+            kr_adapter=fake_adapter,
+            us_adapter=fake_adapter,
+        )
+
     from .adapters.kiwoom import KiwoomAdapter
     from .adapters.yfinance import YahooFinanceAdapter
 

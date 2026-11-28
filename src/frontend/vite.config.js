@@ -138,5 +138,6 @@ export default defineConfig({
     setupFiles: './src/test/setup.js',
     css: false,
     pool: 'forks',
+    exclude: ['node_modules/**', 'dist/**', 'e2e/**'],
   },
 })

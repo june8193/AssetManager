@@ -302,3 +302,29 @@ class FakeMarketAdapter(MarketAdapterBase):
     async def get_shares_outstanding(self, ticker: str) -> float:
         """주입된 발행주식수를 반환합니다. 미등록 시 0.0을 반환합니다."""
         return self._shares_outstanding.get(ticker, 0.0)
+
+
+def create_default_fake_adapter() -> FakeMarketAdapter:
+    """테스트 및 E2E 환경에서 사용할 기본 시세/환율/지수 데이터가 주입된 FakeMarketAdapter를 생성합니다."""
+    adapter = FakeMarketAdapter()
+    adapter.set_exchange_rate(1350.0, "USD", "KRW")
+    adapter.set_current_price("005930", 70000.0, 1.5)
+    adapter.set_stock_name("005930", "삼성전자")
+    adapter.set_current_price("AAPL", 180.0, -0.5)
+    adapter.set_stock_name("AAPL", "Apple Inc.")
+    adapter.set_market_indices(
+        [
+            {"index_name": "KOSPI", "current_price": 2600.0, "change_rate": 0.5},
+            {"index_name": "KOSDAQ", "current_price": 850.0, "change_rate": -0.2},
+        ],
+        country="KR",
+    )
+    adapter.set_market_indices(
+        [
+            {"index_name": "S&P 500", "current_price": 5000.0, "change_rate": 0.3},
+            {"index_name": "NASDAQ", "current_price": 16000.0, "change_rate": 0.7},
+            {"index_name": "DOW JONES", "current_price": 39000.0, "change_rate": -0.1},
+        ],
+        country="US",
+    )
+    return adapter

@@ -51,12 +51,23 @@ def is_in_testing_environment() -> bool:
     return "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST") is not None
 
 
+def should_start_background_tasks() -> bool:
+    """백그라운드 주기적 태스크 매니저 기동 여부를 검사합니다.
+
+    Returns:
+        기동 가능하면 True, 테스트 또는 E2E 환경이면 False
+    """
+    if is_in_testing_environment():
+        return False
+    return os.environ.get("APP_ENV", "").lower() != "e2e"
+
+
 def should_start_telegram(telegram_config: TelegramConfig | None = None) -> bool:
     """텔레그램 봇 및 스케줄러 기동 여부를 환경 가드와 설정을 기반으로 검사합니다.
 
     격리 가드 규칙:
     1. 테스트 환경(pytest 실행 중 또는 PYTEST_CURRENT_TEST 환경변수 존재)인 경우 절대 기동하지 않습니다.
-    2. 개발 환경(APP_ENV=development)인 경우 절대 기동하지 않습니다 (409 Conflict 원천 방지).
+    2. 개발/E2E 환경(APP_ENV=development|e2e)인 경우 절대 기동하지 않습니다 (409 Conflict 원천 방지).
     3. 봇 토큰이 비어있는 경우 기동하지 않습니다.
     4. telegram_config.enabled가 True이거나 APP_ENV가 'production'인 경우 기동합니다.
 
@@ -70,7 +81,7 @@ def should_start_telegram(telegram_config: TelegramConfig | None = None) -> bool
         return False
 
     app_env = os.environ.get("APP_ENV", "").lower()
-    if app_env == "development":
+    if app_env in ("development", "e2e"):
         return False
 
     if telegram_config is None:
@@ -90,9 +101,9 @@ async def lifespan(app: FastAPI):
     from .migrations import run_migrations
     run_migrations(engine)
 
-    # 2. 백그라운드 주기적 태스크 매니저 가동 (테스트 환경인 경우 기동 생략)
-    is_testing = is_in_testing_environment()
-    if not is_testing:
+    # 2. 백그라운드 주기적 태스크 매니저 가동 (테스트/E2E 환경인 경우 기동 생략)
+    run_background_tasks = should_start_background_tasks()
+    if run_background_tasks:
         from .tasks import task_manager_instance
         task_manager_instance.start()
 
@@ -138,7 +149,7 @@ async def lifespan(app: FastAPI):
 
     else:
         # 텔레그램 미사용 환경인 경우 서버 기동 시 잔여 재시작 플래그를 안전하게 정리
-        if not is_testing:
+        if run_background_tasks:
             try:
                 from .services.restart_service import cleanup_restart_flag
                 cleanup_restart_flag()
@@ -169,7 +180,7 @@ async def lifespan(app: FastAPI):
             pass
 
     # 5. Shutdown: 백그라운드 주기적 태스크 매니저 정지
-    if not is_testing:
+    if run_background_tasks:
         from .tasks import task_manager_instance
         await task_manager_instance.stop()
 

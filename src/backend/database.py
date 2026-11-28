@@ -21,6 +21,11 @@ def load_database_url():
             return f"sqlite:///file:{worker_id}?mode=memory&cache=shared"
         return "sqlite:///:memory:"
 
+    # 1.5. 명시적 DB URL 환경변수(E2E 격리 등)가 지정된 경우 최우선 적용
+    custom_db_url = os.getenv("ASSET_MANAGER_DB_URL")
+    if custom_db_url:
+        return custom_db_url
+
     # 2. 개발 환경(APP_ENV=development)인 경우 개발용 DB 사용
     if os.getenv("APP_ENV") == "development":
         dev_db_path = BASE_DIR / "src" / "dev_assets.db"
