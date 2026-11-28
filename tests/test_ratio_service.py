@@ -1,8 +1,15 @@
+import datetime
 import pytest
 from unittest.mock import AsyncMock, patch
 from src.backend.services.ratio_service import RatioService
+from src.backend.services.portfolio_valuation import (
+    CategoryValuation,
+    PortfolioValuationResult,
+    TickerValuation,
+)
 from src.backend.models import TargetRatio
 from sqlalchemy.orm import Session
+
 
 @pytest.mark.asyncio
 async def test_calculate_rebalancing_logic(db_session: Session):
@@ -17,32 +24,31 @@ async def test_calculate_rebalancing_logic(db_session: Session):
     db_session.add(TargetRatio(category_name="코어(지수)", category_type="sub", target_percentage=50.0, parent_category="주식"))
     db_session.commit()
 
-    # 2. DashboardService.get_dashboard_summary 모킹
+    # 2. PortfolioValuation.evaluate 모킹
     # 현재 자산: 주식 300, 현금 700 (총 1000)
     # 주식 상세: 국내 100, 해외 200
-    mock_dashboard_data = {
-        "total_valuation_krw": 1000.0,
-        "categories": [
-            {
-                "category": "주식",
-                "value_krw": 300.0,
-                "sub_categories": [
-                    {"category": "알파(성장)", "value_krw": 100.0},
-                    {"category": "코어(지수)", "value_krw": 200.0}
-                ]
-            },
-            {
-                "category": "현금",
-                "value_krw": 700.0,
-                "sub_categories": []
-            }
-        ]
-    }
+    mock_valuation = PortfolioValuationResult(
+        as_of=datetime.date.today(),
+        exchange_rate=1350.0,
+        total_valuation_krw=1000.0,
+        cash_balances={"KRW": 700.0, "USD": 0.0},
+        positions=[],
+        by_account={},
+        by_ticker={},
+        by_category={
+            "주식": CategoryValuation(
+                category="주식",
+                value_krw=300.0,
+                sub_categories={"알파(성장)": 100.0, "코어(지수)": 200.0},
+            ),
+            "현금": CategoryValuation(category="현금", value_krw=700.0, sub_categories={}),
+        },
+    )
 
     service = RatioService(db_session)
     
-    with patch.object(service.dashboard_service, 'get_dashboard_summary', new_callable=AsyncMock) as mock_summary:
-        mock_summary.return_value = mock_dashboard_data
+    with patch.object(service.valuation, 'evaluate', new_callable=AsyncMock) as mock_eval:
+        mock_eval.return_value = mock_valuation
         
         # 3. 계산 실행 (추가 투자금 200)
         # 총 목표 금액 = 1000 + 200 = 1200
@@ -108,32 +114,36 @@ async def test_get_hierarchy_includes_stocks(db_session: Session):
     db_session.add(TargetRatio(category_name="코어(지수)", category_type="sub", target_percentage=100.0, parent_category="주식"))
     db_session.commit()
 
-    # 2. DashboardService.get_dashboard_summary 모킹
-    mock_dashboard_data = {
-        "total_valuation_krw": 1000.0,
-        "accounts": [
-            {
-                "name": "계좌1",
-                "assets": [
-                    {
-                        "ticker": "AAPL",
-                        "name": "Apple Inc.",
-                        "category": "주식",
-                        "sub_category": "코어(지수)",
-                        "quantity": 10,
-                        "price": 100.0,
-                        "valuation_krw": 1000.0
-                    }
-                ]
-            }
-        ],
-        "categories": [] # get_hierarchy에서는 categories 필드를 사용하지 않고 accounts를 직접 파싱함
-    }
+    # 2. PortfolioValuation.evaluate 모킹
+    mock_valuation = PortfolioValuationResult(
+        as_of=datetime.date.today(),
+        exchange_rate=1350.0,
+        total_valuation_krw=1000.0,
+        cash_balances={"KRW": 0.0, "USD": 0.0},
+        positions=[],
+        by_account={},
+        by_ticker={
+            "AAPL": TickerValuation(
+                ticker="AAPL",
+                name="Apple Inc.",
+                major_category="주식",
+                sub_category="코어(지수)",
+                country="US",
+                is_cash=False,
+                quantity=10,
+                price=100.0,
+                valuation=1000.0,
+                valuation_krw=1000.0,
+                accounts=[{"account_id": 1, "account_name": "계좌1", "provider": "키움", "alias": None, "quantity": 10, "valuation_krw": 1000.0}],
+            )
+        },
+        by_category={},
+    )
 
     service = RatioService(db_session)
     
-    with patch.object(service.dashboard_service, 'get_dashboard_summary', new_callable=AsyncMock) as mock_summary:
-        mock_summary.return_value = mock_dashboard_data
+    with patch.object(service.valuation, 'evaluate', new_callable=AsyncMock) as mock_eval:
+        mock_eval.return_value = mock_valuation
         
         # 3. 실행
         hierarchy = await service.get_hierarchy()
@@ -164,54 +174,53 @@ async def test_get_hierarchy_includes_accounts_in_stocks(db_session: Session):
     db_session.add(TargetRatio(category_name="코어(지수)", category_type="sub", target_percentage=100.0, parent_category="주식"))
     db_session.commit()
 
-    # 2. DashboardService.get_dashboard_summary 모킹 (2개 계좌에 AAPL 보유)
-    mock_dashboard_data = {
-        "total_valuation_krw": 3000.0,
-        "accounts": [
-            {
-                "id": 1,
-                "name": "계좌1",
-                "provider": "키움",
-                "alias": "일반",
-                "assets": [
+    # 2. PortfolioValuation.evaluate 모킹 (2개 계좌에 AAPL 보유)
+    mock_valuation = PortfolioValuationResult(
+        as_of=datetime.date.today(),
+        exchange_rate=1350.0,
+        total_valuation_krw=3000.0,
+        cash_balances={"KRW": 0.0, "USD": 0.0},
+        positions=[],
+        by_account={},
+        by_ticker={
+            "AAPL": TickerValuation(
+                ticker="AAPL",
+                name="Apple Inc.",
+                major_category="주식",
+                sub_category="코어(지수)",
+                country="US",
+                is_cash=False,
+                quantity=30,
+                price=100.0,
+                valuation=3000.0,
+                valuation_krw=3000.0,
+                accounts=[
                     {
-                        "ticker": "AAPL",
-                        "name": "Apple Inc.",
-                        "category": "주식",
-                        "sub_category": "코어(지수)",
+                        "account_id": 1,
+                        "account_name": "계좌1",
+                        "provider": "키움",
+                        "alias": "일반",
                         "quantity": 10,
-                        "price": 100.0,
                         "valuation_krw": 1000.0,
-                        "country": "US"
-                    }
-                ]
-            },
-            {
-                "id": 2,
-                "name": "계좌2",
-                "provider": "미래",
-                "alias": "연금",
-                "assets": [
+                    },
                     {
-                        "ticker": "AAPL",
-                        "name": "Apple Inc.",
-                        "category": "주식",
-                        "sub_category": "코어(지수)",
+                        "account_id": 2,
+                        "account_name": "계좌2",
+                        "provider": "미래",
+                        "alias": "연금",
                         "quantity": 20,
-                        "price": 100.0,
                         "valuation_krw": 2000.0,
-                        "country": "US"
-                    }
-                ]
-            }
-        ],
-        "categories": []
-    }
+                    },
+                ],
+            )
+        },
+        by_category={},
+    )
 
     service = RatioService(db_session)
     
-    with patch.object(service.dashboard_service, 'get_dashboard_summary', new_callable=AsyncMock) as mock_summary:
-        mock_summary.return_value = mock_dashboard_data
+    with patch.object(service.valuation, 'evaluate', new_callable=AsyncMock) as mock_eval:
+        mock_eval.return_value = mock_valuation
         
         # 3. 실행
         hierarchy = await service.get_hierarchy()

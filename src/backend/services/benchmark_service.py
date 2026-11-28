@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from src.backend.models import HistoricalPrice, AccountSnapshot, Asset, ExchangeRate, Account, Transaction
 from src.backend.market import MarketDataProvider
 from src.backend.services.ledger_engine import LedgerEngine
+from src.backend.services.portfolio_valuation import PortfolioValuation
 
 
 class MappedSnapshot(TypedDict):
@@ -1222,27 +1223,18 @@ class BenchmarkService:
                 return p_list[idx - 1]
             return p_list[0]
 
-        # 9. 기말 포트폴리오 총평가액 계산 (기말 비중 산출용)
-        evaluated_holdings_end = []
-        for ticker, qty in state_end.holdings.items():
-            asset = asset_map.get(ticker)
-            if not asset:
-                continue
+        # 9. 기말 포트폴리오 총평가액 계산 (PortfolioValuation 일괄 평가 위임)
+        end_price_map: Dict[str, float] = {}
+        for ticker in target_tickers:
+            p_end_rec = get_price_record_at_or_before(prices_by_ticker.get(ticker, []), as_of)
+            end_price_map[ticker] = p_end_rec.close_price if p_end_rec else 0.0
 
-            price_history = prices_by_ticker.get(ticker, [])
-            p_end_rec = get_price_record_at_or_before(price_history, as_of)
-            current_price = p_end_rec.close_price if p_end_rec else 0.0
-
-            val = qty * current_price
-            val_krw = val * exchange_rate if asset.country == "US" else val
-            evaluated_holdings_end.append(val_krw)
-
-        cash_balances = state_end.cash_balances
-        total_valuation_krw = (
-            cash_balances.get("KRW", 0.0)
-            + (cash_balances.get("USD", 0.0) * exchange_rate)
-            + sum(evaluated_holdings_end)
+        val_end = PortfolioValuation(self.db, provider=self.provider).evaluate_sync(
+            as_of=as_of,
+            exchange_rate=exchange_rate,
+            price_map=end_price_map,
         )
+        total_valuation_krw = val_end.total_valuation_krw
 
         # 10. 기간별 포트폴리오 기준자본(BaseCap) 계산 (모듈화 헬퍼 위임)
         base_cap_by_period = self._calculate_base_caps_by_period(

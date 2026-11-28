@@ -3,6 +3,7 @@ from sqlalchemy import func
 from ..models import Account, Asset, Transaction, ExchangeRate, AccountSnapshot, HistoricalPrice
 from ..market import MarketDataProvider, create_default_market_provider
 from .ledger_engine import LedgerEngine
+from .portfolio_valuation import PortfolioValuation
 from typing import Dict, List, Any, Optional
 import datetime
 
@@ -281,6 +282,13 @@ class DashboardService:
         비활성(is_active=False) 계좌는 제외됩니다.
         """
         active_accounts = self.db.query(Account).filter(Account.is_active == True).all()
+        if not active_accounts:
+            return []
+
+        states_by_account = LedgerEngine.get_positions_by_account(
+            self.db,
+            account_ids=[acc.id for acc in active_accounts],
+        )
         assets = self.db.query(Asset).all()
         ticker_map = {asset.ticker: asset for asset in assets}
         krw_asset = ticker_map.get("KRW")
@@ -288,7 +296,9 @@ class DashboardService:
 
         results = []
         for account in active_accounts:
-            state = LedgerEngine.get_positions(self.db, account_id=account.id)
+            state = states_by_account.get(account.id)
+            if state is None:
+                continue
             # 1. 현금 잔액 (KRW, USD)
             if abs(state.cash_krw) > 0.000001 and krw_asset:
                 results.append({
@@ -420,87 +430,60 @@ class DashboardService:
             usd_rate = exchange_info['rate']
         
         # 보유 자산들의 유니크 티커 목록
-        tickers = list(set([h['asset'].ticker for h in holdings]))
+        tickers = list({h['asset'].ticker for h in holdings})
         prices = await self.get_current_prices(tickers, force_update=force_update)
-        
-        account_summaries = {} # account_id -> {account_info, total_valuation_krw}
-        category_summaries = {} # major_category -> {"value_krw": float, "sub_categories": {sub_category: float}}
-        total_valuation_krw = 0.0
-        
-        for h in holdings:
-            acc = h['account']
-            asset = h['asset']
-            qty = h['quantity']
-            price = prices.get(asset.ticker, 0.0)
-            
-            # 평가액 계산 (해당 자산의 통화 기준)
-            valuation = qty * price
-            
-            # 원화 환산
-            valuation_krw = valuation
-            if asset.country == 'US' or asset.ticker == 'USD':
-                valuation_krw = valuation * usd_rate
-                
-            # 계좌별 합산
-            if acc.id not in account_summaries:
-                account_summaries[acc.id] = {
-                    "id": acc.id,
-                    "name": acc.name,
-                    "provider": acc.provider,
-                    "alias": acc.alias,
-                    "total_valuation_krw": 0.0,
-                    "assets": []
+
+        valuation_result = PortfolioValuation(self.db, provider=self.provider).evaluate_sync(
+            exchange_rate=usd_rate,
+            price_map=prices,
+            require_cash_asset=True,
+        )
+
+        account_summaries = []
+        for acc_val in valuation_result.by_account.values():
+            if not acc_val.positions:
+                continue
+            formatted_assets = [
+                {
+                    "name": pos.name,
+                    "ticker": pos.ticker,
+                    "quantity": pos.quantity,
+                    "price": pos.price,
+                    "valuation_krw": pos.valuation_krw,
+                    "country": pos.country,
+                    "category": pos.major_category,
+                    "sub_category": pos.sub_category,
                 }
-            
-            account_summaries[acc.id]["total_valuation_krw"] += valuation_krw
-            account_summaries[acc.id]["assets"].append({
-                "name": asset.name,
-                "ticker": asset.ticker,
-                "quantity": qty,
-                "price": price,
-                "valuation_krw": valuation_krw,
-                "country": asset.country,
-                "category": asset.major_category,
-                "sub_category": asset.sub_category
+                for pos in acc_val.positions
+            ]
+            # 계좌별 보유 종목 사전 정렬 (1차: 평가금액 내림차순, 2차: 종목명 오름차순)
+            formatted_assets.sort(key=lambda asset: (-asset["valuation_krw"], asset["name"]))
+            account_summaries.append({
+                "id": acc_val.account_id,
+                "name": acc_val.account_name,
+                "provider": acc_val.provider,
+                "alias": acc_val.alias,
+                "total_valuation_krw": acc_val.total_valuation_krw,
+                "assets": formatted_assets,
             })
-            
-            # 카테고리별 합산 (대분류 & 중분류)
-            cat = asset.major_category
-            sub_cat = asset.sub_category
-            if cat not in category_summaries:
-                category_summaries[cat] = {"value_krw": 0.0, "sub_categories": {}}
-            
-            category_summaries[cat]["value_krw"] += valuation_krw
-            
-            if sub_cat not in category_summaries[cat]["sub_categories"]:
-                category_summaries[cat]["sub_categories"][sub_cat] = 0.0
-            category_summaries[cat]["sub_categories"][sub_cat] += valuation_krw
-            
-            # 총계 합산
-            total_valuation_krw += valuation_krw
-            
-        # 결과 포맷팅 및 정렬
-        # 계좌별 보유 종목 사전 정렬 (1차: 평가금액 내림차순, 2차: 종목명 오름차순)
-        for acc_summary in account_summaries.values():
-            acc_summary["assets"].sort(key=lambda asset: (-asset["valuation_krw"], asset["name"]))
 
         formatted_categories = []
-        for cat_name, data in category_summaries.items():
+        for cat_val in valuation_result.by_category.values():
             sub_list = [
-                {"category": sk, "value_krw": sv} 
-                for sk, sv in data["sub_categories"].items()
+                {"category": sk, "value_krw": sv}
+                for sk, sv in cat_val.sub_categories.items()
             ]
             # 중분류 평가액 순 정렬
             sub_list.sort(key=lambda x: x["value_krw"], reverse=True)
-            
             formatted_categories.append({
-                "category": cat_name,
-                "value_krw": data["value_krw"],
-                "sub_categories": sub_list
+                "category": cat_val.category,
+                "value_krw": cat_val.value_krw,
+                "sub_categories": sub_list,
             })
-            
+
         # 대분류 평가액 순 정렬
         formatted_categories.sort(key=lambda x: x["value_krw"], reverse=True)
+        total_valuation_krw = valuation_result.total_valuation_krw
 
         # 누적 성과 통계 계산
         yearly_stats = self.get_yearly_stats()
@@ -569,7 +552,7 @@ class DashboardService:
             latest_price_date_str = "최근 데이터 없음"
 
         return {
-            "accounts": sorted(list(account_summaries.values()), key=lambda x: x['total_valuation_krw'], reverse=True),
+            "accounts": sorted(account_summaries, key=lambda x: x['total_valuation_krw'], reverse=True),
             "categories": formatted_categories,
             "total_valuation_krw": total_valuation_krw,
             "exchange_rate": exchange_info,

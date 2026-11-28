@@ -278,6 +278,29 @@ class LedgerEngine:
             accumulated_withdrawals_usd=accum_wdr_usd,
         )
 
+    @staticmethod
+    def _collect_initial_balance_dates(
+        ib_txs: Sequence[Transaction],
+        asset_map: Dict[int, Asset],
+    ) -> Dict[str, datetime.date]:
+        """현금 자산의 통화별 최신 INITIAL_BALANCE 기준선 일자를 수집합니다."""
+        ib_dates: Dict[str, datetime.date] = {}
+        for tx in ib_txs:
+            asset = getattr(tx, "asset", None)
+            tx_asset_id = getattr(tx, "asset_id", None)
+            if not asset and asset_map and tx_asset_id:
+                asset = asset_map.get(tx_asset_id)
+            is_cash = (
+                (asset.ticker in ["KRW", "USD"] or getattr(asset, "major_category", None) == "현금")
+                if asset
+                else (getattr(tx, "currency", None) in ["KRW", "USD"] and tx_asset_id is None)
+            )
+            if is_cash and getattr(tx, "currency", None) and getattr(tx, "transaction_date", None):
+                curr = tx.currency
+                if curr not in ib_dates or tx.transaction_date > ib_dates[curr]:
+                    ib_dates[curr] = tx.transaction_date
+        return ib_dates
+
     @classmethod
     def get_positions(
         cls,
@@ -334,22 +357,7 @@ class LedgerEngine:
             # 전체 계좌 조회 시 활성 계좌들의 INITIAL_BALANCE 글로벌 기준선 수집
             ib_query = ib_query.join(Account, Transaction.account_id == Account.id).filter(Account.is_active == True)
 
-        ib_txs = ib_query.all()
-        global_ib_dates: Dict[str, datetime.date] = {}
-        for tx in ib_txs:
-            asset = getattr(tx, "asset", None)
-            tx_asset_id = getattr(tx, "asset_id", None)
-            if not asset and asset_map and tx_asset_id:
-                asset = asset_map.get(tx_asset_id)
-            is_cash = (
-                (asset.ticker in ["KRW", "USD"] or getattr(asset, "major_category", None) == "현금")
-                if asset
-                else (getattr(tx, "currency", None) in ["KRW", "USD"] and tx_asset_id is None)
-            )
-            if is_cash and getattr(tx, "currency", None) and getattr(tx, "transaction_date", None):
-                curr = tx.currency
-                if curr not in global_ib_dates or tx.transaction_date > global_ib_dates[curr]:
-                    global_ib_dates[curr] = tx.transaction_date
+        global_ib_dates = cls._collect_initial_balance_dates(ib_query.all(), asset_map)
 
         return cls.replay(
             transactions=transactions,
@@ -358,6 +366,92 @@ class LedgerEngine:
             asset_map=asset_map,
             initial_balance_dates=global_ib_dates,
         )
+
+    @classmethod
+    def get_positions_by_account(
+        cls,
+        db: Session,
+        account_ids: Optional[Sequence[int]] = None,
+        as_of: Optional[datetime.date] = None,
+    ) -> Dict[int, LedgerState]:
+        """여러 계좌의 기준 시점 포지션(LedgerState)을 단건 일괄 쿼리로 산출합니다.
+
+        계좌 수에 비례한 3N 반복 쿼리를 제거하기 위해 트랜잭션과 자산 마스터를 한 번에 조회한 뒤
+        메모리에서 계좌별로 replay합니다.
+
+        Args:
+            db (Session): SQLAlchemy 데이터베이스 세션
+            account_ids (Optional[Sequence[int]]): 조회할 계좌 ID 목록 (None이면 활성 계좌 전체)
+            as_of (Optional[datetime.date]): 기준 일자 (None이면 전체 기간)
+
+        Returns:
+            Dict[int, LedgerState]: 계좌 ID -> LedgerState 매핑
+        """
+        if account_ids is None:
+            accounts = db.query(Account).filter(Account.is_active == True).all()
+        else:
+            id_list = list(account_ids)
+            if not id_list:
+                return {}
+            accounts = db.query(Account).filter(Account.id.in_(id_list)).all()
+
+        if not accounts:
+            return {}
+
+        target_ids = [acc.id for acc in accounts]
+        active_flags = {acc.id: bool(acc.is_active) for acc in accounts}
+
+        tx_query = (
+            db.query(Transaction)
+            .options(joinedload(Transaction.asset), joinedload(Transaction.target_asset))
+            .filter(Transaction.account_id.in_(target_ids))
+        )
+        if as_of is not None:
+            tx_query = tx_query.filter(Transaction.transaction_date <= as_of)
+
+        transactions = tx_query.order_by(
+            Transaction.transaction_date.asc(),
+            Transaction.id.asc(),
+        ).all()
+
+        all_assets = db.query(Asset).all()
+        asset_map = {a.id: a for a in all_assets}
+
+        # 활성 계좌 글로벌 기준선 및 비활성 계좌 개별 기준선 수집 (단일 쿼리)
+        ib_query = (
+            db.query(Transaction)
+            .join(Account, Transaction.account_id == Account.id)
+            .filter(Transaction.type == "INITIAL_BALANCE")
+        )
+        if as_of is not None:
+            ib_query = ib_query.filter(Transaction.transaction_date <= as_of)
+        ib_txs = ib_query.all()
+
+        active_ib_txs = [tx for tx in ib_txs if active_flags.get(tx.account_id, True)]
+        global_ib_dates = cls._collect_initial_balance_dates(active_ib_txs, asset_map)
+
+        txs_by_account: Dict[int, List[Transaction]] = {acc_id: [] for acc_id in target_ids}
+        for tx in transactions:
+            if tx.account_id in txs_by_account:
+                txs_by_account[tx.account_id].append(tx)
+
+        results: Dict[int, LedgerState] = {}
+        for acc_id in target_ids:
+            if active_flags.get(acc_id, True):
+                ib_dates = global_ib_dates
+            else:
+                acc_ib_txs = [tx for tx in ib_txs if tx.account_id == acc_id]
+                ib_dates = cls._collect_initial_balance_dates(acc_ib_txs, asset_map)
+
+            results[acc_id] = cls.replay(
+                transactions=txs_by_account[acc_id],
+                as_of=as_of,
+                account_id=acc_id,
+                asset_map=asset_map,
+                initial_balance_dates=ib_dates,
+            )
+
+        return results
 
 
 

@@ -1,15 +1,16 @@
 from sqlalchemy.orm import Session
+from ..market import MarketDataProvider
 from ..models import TargetRatio
-from .dashboard_service import DashboardService
-from typing import Dict, List, Any
-import asyncio
+from .portfolio_valuation import PortfolioValuation
+from typing import Dict, List, Any, Optional
+
 
 class RatioService:
     """자산 배분 비중 및 리밸런싱을 계산하는 서비스 클래스입니다."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, provider: Optional[MarketDataProvider] = None):
         self.db = db
-        self.dashboard_service = DashboardService(db)
+        self.valuation = PortfolioValuation(db, provider=provider)
 
     async def get_hierarchy(self) -> List[Dict[str, Any]]:
         """계층형 데이터 구조(Major > Sub > Stock)를 반환합니다.
@@ -17,9 +18,9 @@ class RatioService:
         Returns:
             List[Dict[str, Any]]: 계층형 데이터
         """
-        # 1. 현재 자산 현황 가져오기
-        dashboard_data = await self.dashboard_service.get_dashboard_summary()
-        current_total = dashboard_data["total_valuation_krw"]
+        # 1. 현재 자산 현황 가져오기 (대시보드 요약 전체 대신 PortfolioValuation 직접 소비)
+        val_result = await self.valuation.evaluate(require_cash_asset=True)
+        current_total = val_result.total_valuation_krw
         
         # 2. 목표 비중 설정 가져오기
         target_ratios = self.db.query(TargetRatio).all()
@@ -27,52 +28,21 @@ class RatioService:
         sub_targets = {r.category_name: r for r in target_ratios if r.category_type == "sub"}
         stock_targets = {r.category_name: r for r in target_ratios if r.category_type == "stock"}
 
-        # 3. 계층 구조 생성
-        # Dashboard data provides: accounts, categories (major), total_valuation_krw
-        
-        # 자산들을 major > sub 로 그룹화
-        asset_tree = {} # major -> sub -> list of assets
-        for acc in dashboard_data["accounts"]:
-            for asset in acc["assets"]:
-                major_cat = asset["category"]
-                sub_cat = asset["sub_category"]
-                
-                if major_cat not in asset_tree:
-                    asset_tree[major_cat] = {}
-                if sub_cat not in asset_tree[major_cat]:
-                    asset_tree[major_cat][sub_cat] = []
-                
-                # 중복 자산 합산 (여러 계좌에 있을 수 있음)
-                existing_asset = next((a for a in asset_tree[major_cat][sub_cat] if a["ticker"] == asset["ticker"]), None)
-                if existing_asset:
-                    existing_asset["quantity"] += asset["quantity"]
-                    existing_asset["valuation_krw"] += asset["valuation_krw"]
-                    existing_asset["accounts"].append({
-                        "account_id": acc.get("id"),
-                        "account_name": acc.get("name"),
-                        "provider": acc.get("provider"),
-                        "alias": acc.get("alias"),
-                        "quantity": asset["quantity"],
-                        "valuation_krw": asset["valuation_krw"]
-                    })
-                else:
-                    asset_tree[major_cat][sub_cat].append({
-                        "ticker": asset["ticker"],
-                        "name": asset["name"],
-                        "quantity": asset["quantity"],
-                        "price": asset["price"],
-                        "valuation_krw": asset["valuation_krw"],
-                        "category_name": asset["ticker"],
-                        "category_type": "stock",
-                        "accounts": [{
-                            "account_id": acc.get("id"),
-                            "account_name": acc.get("name"),
-                            "provider": acc.get("provider"),
-                            "alias": acc.get("alias"),
-                            "quantity": asset["quantity"],
-                            "valuation_krw": asset["valuation_krw"]
-                        }]
-                    })
+        # 3. 자산들을 major > sub 로 그룹화 (PortfolioValuation.by_ticker는 이미 계좌별 합산 완료)
+        asset_tree: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+        for tv in val_result.by_ticker.values():
+            major_cat = tv.major_category
+            sub_cat = tv.sub_category
+            asset_tree.setdefault(major_cat, {}).setdefault(sub_cat, []).append({
+                "ticker": tv.ticker,
+                "name": tv.name,
+                "quantity": tv.quantity,
+                "price": tv.price,
+                "valuation_krw": tv.valuation_krw,
+                "category_name": tv.ticker,
+                "category_type": "stock",
+                "accounts": list(tv.accounts),
+            })
 
         # 4. 최종 트리 구성
         hierarchy = []
@@ -150,17 +120,18 @@ class RatioService:
                 - major_results (List[Dict]): 대분류별 계산 결과
                 - sub_results (List[Dict]): 중분류별 계산 결과
         """
-        # 1. 현재 자산 현황 가져오기
-        dashboard_data = await self.dashboard_service.get_dashboard_summary()
-        current_total = dashboard_data["total_valuation_krw"]
+        # 1. 현재 자산 현황 가져오기 (대시보드 요약 전체 대신 PortfolioValuation 직접 소비)
+        val_result = await self.valuation.evaluate(require_cash_asset=True)
+        current_total = val_result.total_valuation_krw
         total_target = current_total + additional_cash
 
         # 카테고리별 현재액 맵핑 (편의용)
-        major_current_map = {c["category"]: c["value_krw"] for c in dashboard_data["categories"]}
-        sub_current_map = {}
-        for c in dashboard_data["categories"]:
-            for sc in c.get("sub_categories", []):
-                sub_current_map[sc["category"]] = sc["value_krw"]
+        major_current_map = {cat: cv.value_krw for cat, cv in val_result.by_category.items()}
+        sub_current_map = {
+            sub_cat: sub_val
+            for cv in val_result.by_category.values()
+            for sub_cat, sub_val in cv.sub_categories.items()
+        }
 
         # 2. 목표 비중 설정 가져오기
         target_ratios = self.db.query(TargetRatio).all()

@@ -24,6 +24,7 @@ from ..schemas import (
 from ..market.cache import HistoricalPriceCache
 from .dashboard_service import DashboardService
 from .ledger_engine import LedgerEngine
+from .portfolio_valuation import PortfolioValuation
 from .transaction_service import TransactionService
 
 
@@ -40,6 +41,7 @@ class SnapshotEngine:
         self.db = db
         self.dashboard_service = DashboardService(db)
         self.transaction_service = TransactionService(db)
+        self.valuation = PortfolioValuation(db, provider=self.dashboard_service.provider)
 
     async def _calculate_non_cash_valuation(
         self,
@@ -55,28 +57,14 @@ class SnapshotEngine:
         Returns:
             float: 원화 환산 비현금 자산 총 평가액.
         """
-        holdings = self.dashboard_service.get_holdings()
-        if account_id is not None:
-            acc_holdings = [h for h in holdings if h['account'].id == account_id and h['asset'].major_category != '현금']
-        else:
-            acc_holdings = [h for h in holdings if h['asset'].major_category != '현금']
-
-        if not acc_holdings:
-            return 0.0
-
-        tickers = list(set([h['asset'].ticker for h in acc_holdings]))
-        prices = await self.dashboard_service.get_current_prices(tickers)
-
-        total_val = 0.0
-        for h in acc_holdings:
-            asset = h['asset']
-            qty = h['quantity']
-            price = prices.get(asset.ticker, 0.0)
-            val = qty * price
-            if asset.country == 'US' or asset.ticker == 'USD':
-                val = val * exchange_rate
-            total_val += val
-        return total_val
+        val_result = await self.valuation.evaluate(
+            account_id=account_id,
+            exchange_rate=exchange_rate,
+            include_cash=False,
+            is_current=True,
+            price_fetcher=self.dashboard_service.get_current_prices,
+        )
+        return val_result.total_valuation_krw
 
     def _get_usd_rate_as_of(self, target_date: date, default_rate: Optional[float] = None) -> float:
         """특정 일자 이하의 가장 최근 USD/KRW 환율을 조회합니다 (Forward-fill)."""
@@ -116,32 +104,18 @@ class SnapshotEngine:
         Returns:
             List[SnapshotPreviewSchema]: 계좌별 미리보기 리스트.
         """
-        holdings = self.dashboard_service.get_holdings()
         active_accounts = self.db.query(Account).filter(Account.is_active.is_(True)).all()
-
-        tickers = list(set([h['asset'].ticker for h in holdings if h['asset'].major_category != '현금']))
-        prices = await self.dashboard_service.get_current_prices(tickers)
+        val_result = await self.valuation.evaluate(
+            exchange_rate=exchange_rate,
+            is_current=True,
+            price_fetcher=self.dashboard_service.get_current_prices,
+        )
 
         previews = []
         for acc in active_accounts:
-            acc_holdings = [h for h in holdings if h['account'].id == acc.id]
-
-            # 1. 평가액 산출
-            val_krw = 0.0
-            for h in acc_holdings:
-                asset = h['asset']
-                qty = h['quantity']
-                if asset.major_category == '현금':
-                    if asset.ticker == 'KRW':
-                        val_krw += qty
-                    elif asset.ticker == 'USD':
-                        val_krw += qty * exchange_rate
-                else:
-                    price = prices.get(asset.ticker, 0.0)
-                    val = qty * price
-                    if asset.country == 'US' or asset.ticker == 'USD':
-                        val = val * exchange_rate
-                    val_krw += val
+            acc_val = val_result.by_account.get(acc.id)
+            val_krw = acc_val.total_valuation_krw if acc_val else 0.0
+            current_cash_krw = acc_val.cash_valuation_krw if acc_val else 0.0
 
             # 2. 직전 스냅샷 조회
             last_snapshot = self.db.query(AccountSnapshot).filter(
@@ -166,12 +140,6 @@ class SnapshotEngine:
             period_profit = total_profit
             base_assets = last_valuation + period_deposit_krw
             calculated_return_rate = (period_profit / base_assets * 100) if base_assets != 0 else 0.0
-
-            cash_balances = self.dashboard_service.calculate_theoretical_cash(
-                account_id=acc.id,
-                snapshot_date=snapshot_date
-            )
-            current_cash_krw = cash_balances.get('KRW', 0.0) + (cash_balances.get('USD', 0.0) * exchange_rate)
 
             # 정합성 검증 (은행/예금 계좌에서 비정상 수익 발생 감지)
             integrity_warnings = []
@@ -507,7 +475,7 @@ class SnapshotEngine:
             return []
 
         all_assets = self.db.query(Asset).all()
-        asset_by_ticker = {a.ticker: a for a in all_assets}
+        non_cash_tickers = [a.ticker for a in all_assets if a.major_category != "현금" and a.ticker not in ("KRW", "USD")]
         price_cache = HistoricalPriceCache(self.db)
         intermediate_snapshots: List[AccountSnapshot] = []
 
@@ -519,32 +487,19 @@ class SnapshotEngine:
 
             # target_date 기준 USD 환율 조회 (Forward-fill)
             current_usd_rate = self._get_usd_rate_as_of(target_date, exchange_rate)
+            price_map = {
+                ticker: (price_cache.get_last_known_price(ticker, before_date=target_date) or 0.0)
+                for ticker in non_cash_tickers
+            }
+            val_result = self.valuation.evaluate_sync(
+                as_of=target_date,
+                exchange_rate=current_usd_rate,
+                price_map=price_map,
+            )
 
             for acc in active_accounts:
-                # 1. target_date 기준 원장 포지션 산출
-                ledger_state = LedgerEngine.get_positions(
-                    self.db,
-                    account_id=acc.id,
-                    as_of=target_date
-                )
-
-                # 2. 비현금 자산 평가액 산출 (Forward-fill)
-                non_cash_val_krw = 0.0
-                for ticker, qty in ledger_state.holdings.items():
-                    if qty <= 0.000001:
-                        continue
-                    asset = asset_by_ticker.get(ticker)
-                    price = price_cache.get_last_known_price(ticker, before_date=target_date) or 0.0
-                    val = qty * price
-                    if asset and (asset.country == "US" or asset.ticker == "USD"):
-                        val_krw = val * current_usd_rate
-                    else:
-                        val_krw = val
-                    non_cash_val_krw += val_krw
-
-                # 3. 총 평가액
-                cash_val_krw = ledger_state.cash_krw + (ledger_state.cash_usd * current_usd_rate)
-                total_valuation = cash_val_krw + non_cash_val_krw
+                acc_val = val_result.by_account.get(acc.id)
+                total_valuation = acc_val.total_valuation_krw if acc_val else 0.0
 
                 # 4. 직전 스냅샷 조회
                 prev_snapshot = (

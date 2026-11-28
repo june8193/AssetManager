@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.backend.market import MarketDataProvider
 from src.backend.models import Asset, ExchangeRate, HistoricalPrice, Stock, Watchlist
-from src.backend.services.ledger_engine import LedgerEngine
+from src.backend.services.portfolio_valuation import PortfolioValuation
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +124,7 @@ class RiskService:
         """
         self.db = db
         self.provider = provider
+        self.valuation = PortfolioValuation(db, provider=provider)
 
     async def _resolve_exchange_rate(self, target_date: datetime.date) -> float:
         """USD/KRW 기준 환율을 조회합니다.
@@ -265,10 +266,10 @@ class RiskService:
         Returns:
             현금(인덱스 0) + 보유 종목 + 추가 편입 종목 딕셔너리 리스트.
         """
-        ledger_state = LedgerEngine.get_positions(self.db, as_of=today)
+        val_result = self.valuation.evaluate_sync(as_of=today, exchange_rate=usd_krw_rate, price_map={})
         cash_total_krw = max(
             0.0,
-            float(ledger_state.cash_krw) + float(ledger_state.cash_usd) * usd_krw_rate,
+            float(val_result.cash_balances["KRW"]) + float(val_result.cash_balances["USD"]) * usd_krw_rate,
         )
 
         asset_map: Dict[str, Asset] = {a.ticker: a for a in self.db.query(Asset).all()}
@@ -285,20 +286,20 @@ class RiskService:
             }
         ]
 
-        holding_tickers = sorted(t for t, qty in ledger_state.holdings.items() if qty > 0)
-        for ticker in holding_tickers:
-            asset_obj = asset_map.get(ticker)
-            if asset_obj is None:
-                continue
+        holding_items = sorted(
+            (tv for tv in val_result.by_ticker.values() if not tv.is_cash and tv.quantity > 0),
+            key=lambda tv: tv.ticker,
+        )
+        for tv in holding_items:
             entries.append(
                 {
-                    "ticker": ticker,
-                    "name": asset_obj.name,
-                    "category_label": asset_obj.sub_category or asset_obj.major_category,
-                    "country": asset_obj.country or self.provider.resolve_country(ticker),
+                    "ticker": tv.ticker,
+                    "name": tv.name,
+                    "category_label": tv.sub_category or tv.major_category,
+                    "country": tv.country or self.provider.resolve_country(tv.ticker),
                     "is_cash": False,
                     "is_added": False,
-                    "qty": float(ledger_state.holdings[ticker]),
+                    "qty": float(tv.quantity),
                     "valuation_krw": 0.0,
                 }
             )
@@ -459,6 +460,7 @@ class RiskService:
 
         # 현재가 조회가 휴일 날짜로 HistoricalPrice를 덮어쓰는 부작용을 막기 위해 시계열을 먼저 동기화
         asset_returns_by_ticker: Dict[str, Dict[datetime.date, float]] = {"CASH": {}}
+        held_price_map: Dict[str, float] = {}
         for entry in asset_entries:
             if entry["is_cash"]:
                 continue
@@ -467,10 +469,18 @@ class RiskService:
                 ticker=ticker, start_date=start_date, end_date=today, country=entry["country"]
             )
             if not entry["is_added"] and entry["qty"] > 0:
-                price = await self._resolve_current_price(ticker, country=entry["country"])
-                entry["valuation_krw"] = float(
-                    entry["qty"] * price * (usd_krw_rate if entry["country"] == "US" else 1.0)
-                )
+                held_price_map[ticker] = await self._resolve_current_price(ticker, country=entry["country"])
+
+        if held_price_map:
+            held_val = self.valuation.evaluate_sync(
+                as_of=today,
+                exchange_rate=usd_krw_rate,
+                price_map=held_price_map,
+                include_cash=False,
+            )
+            for entry in asset_entries:
+                if not entry["is_cash"] and not entry["is_added"] and entry["ticker"] in held_val.by_ticker:
+                    entry["valuation_krw"] = float(held_val.by_ticker[entry["ticker"]].valuation_krw)
 
         benchmark_returns_by_key: Dict[str, Dict[datetime.date, float]] = {
             key: await self._fetch_returns_map(
