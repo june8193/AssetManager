@@ -7,34 +7,12 @@ from typing import Dict, Any, Optional
 from ..database import get_db
 from ..models import Watchlist, AccountSnapshot
 from ..services.benchmark_service import BenchmarkService
+from ..services.timeseries_metrics import resolve_period_range
 
 router = APIRouter(
     prefix="/api/benchmark",
     tags=["benchmark"]
 )
-
-
-def get_date_range(period: str) -> tuple[datetime.date, datetime.date]:
-    """선택된 기간 문자열에 따라 시작일과 종료일(오늘)을 계산합니다.
-
-    Args:
-        period (str): 기간 ('YTD', '1M', '3M', '1Y')
-
-    Returns:
-        tuple[date, date]: (시작일, 종료일)
-    """
-    today = datetime.date.today()
-    if period == "YTD":
-        start_date = datetime.date(today.year, 1, 1)
-    elif period == "1M":
-        start_date = today - datetime.timedelta(days=30)
-    elif period == "3M":
-        start_date = today - datetime.timedelta(days=90)
-    elif period == "1Y":
-        start_date = today - datetime.timedelta(days=365)
-    else:
-        start_date = datetime.date(today.year, 1, 1)
-    return start_date, today
 
 
 @router.get("")
@@ -53,7 +31,7 @@ async def get_benchmark_dashboard(
     Returns:
         Dict[str, Any]: 차트 시계열, 요약 카드 및 관심 종목 목록을 포함한 데이터
     """
-    start_date, end_date = get_date_range(period)
+    start_date, end_date = resolve_period_range(period)
     
     # 1. 벤치마크 누적 수익률 및 비교 테이블 데이터를 비동기 병렬로 동시 연산
     benchmark_svc = BenchmarkService(db)
@@ -157,7 +135,7 @@ async def get_watchlist_historical(
     Returns:
         Dict[str, Any]: labels 및 정규화 수익률 data
     """
-    start_date, end_date = get_date_range(period)
+    start_date, end_date = resolve_period_range(period)
     benchmark_svc = BenchmarkService(db)
     
     # 해당 종목의 정규화 수익률 조회

@@ -4,6 +4,7 @@ from ..models import Account, Asset, Transaction, ExchangeRate, AccountSnapshot,
 from ..market import MarketDataProvider, create_default_market_provider
 from .ledger_engine import LedgerEngine
 from .portfolio_valuation import PortfolioValuation
+from .timeseries_metrics import aggregate_snapshot_stats
 from typing import Dict, List, Any, Optional
 import datetime
 
@@ -22,103 +23,26 @@ class DashboardService:
 
     def get_yearly_stats(self) -> List[Dict[str, Any]]:
         """연도별 자산 현황 통계를 계산하여 최신순으로 반환합니다.
-        
+
         역사적 통계 데이터이므로 현재 계좌의 활성 여부와 관계없이 모든 데이터를 포함합니다.
         결과는 최신 연도가 가장 앞에 오도록(내림차순) 정렬되어 반환됩니다.
         순 추가액(Contribution)은 해당 연도의 모든 스냅샷에 기록된 period_deposit의 합계로 계산합니다.
         """
-        # 1. 모든 스냅샷 가져오기 및 연도별 합계 계산
         snapshots = (
             self.db.query(AccountSnapshot)
             .order_by(AccountSnapshot.snapshot_date.asc())
             .all()
         )
-        
-        if not snapshots:
-            return []
-
-        # 연도별 날짜별 평가액 및 추가액 합산
-        yearly_date_valuations = {} # year -> snapshot_date -> total_valuation
-        yearly_date_deposits = {} # year -> snapshot_date -> total_period_deposit
-        
-        for s in snapshots:
-            y = s.snapshot_date.year
-            d = s.snapshot_date
-            
-            if y not in yearly_date_valuations:
-                yearly_date_valuations[y] = {}
-                yearly_date_deposits[y] = {}
-            if d not in yearly_date_valuations[y]:
-                yearly_date_valuations[y][d] = 0.0
-                yearly_date_deposits[y][d] = 0.0
-            
-            yearly_date_valuations[y][d] += s.total_valuation
-            yearly_date_deposits[y][d] += s.period_deposit
-
-        # 연도별 기말 자산 및 연간 총 추가액 결정
-        yearly_assets = {} # year -> total_valuation
-        yearly_contributions = {} # year -> total_period_deposit
-        for y, date_vals in yearly_date_valuations.items():
-            if date_vals:
-                latest_date = max(date_vals.keys())
-                yearly_assets[y] = date_vals[latest_date]
-                yearly_contributions[y] = sum(yearly_date_deposits[y].values())
-
-        # 2. 종합 통계 계산
-        years = sorted(list(yearly_assets.keys()))
-        results = []
-        
-        prev_year_end_assets = 0.0
-        
-        for i, y in enumerate(years):
-            assets = yearly_assets[y]
-            contribution = yearly_contributions.get(y, 0.0)
-            
-            # 기초 자산(prev_assets) 결정
-            if i == 0:
-                # 최초 기록 연도인 경우
-                sorted_dates = sorted(yearly_date_valuations[y].keys())
-                if len(sorted_dates) > 1:
-                    # 기록이 여러 날짜에 걸쳐 있으면, 첫 날의 (평가액 - 입금액)을 기초 자산으로 간주
-                    # 이는 기록 시작 시점 이전에 이미 보유하고 있던 자산을 의미함
-                    first_date = sorted_dates[0]
-                    prev_assets = yearly_date_valuations[y][first_date] - yearly_date_deposits[y][first_date]
-                else:
-                    # 기록이 해당 연도에 하루뿐이면, 0원에서 시작하여 해당 금액을 모두 성과/입금으로 간주
-                    prev_assets = 0.0
-            else:
-                # 이후 연도는 전년도 기말 자산을 기초 자산으로 사용
-                prev_assets = prev_year_end_assets
-            
-            increase = assets - prev_assets
-            profit = increase - contribution
-            
-            # ROI = 수익 / (기초 자산 + 추가액)
-            base = prev_assets + contribution
-            roi = (profit / base * 100) if base != 0 else 0.0
-            
-            results.append({
-                "year": y,
-                "contribution": contribution,
-                "profit": profit,
-                "roi": round(roi, 2),
-                "assets": assets,
-                "increase": increase
-            })
-            
-            prev_year_end_assets = assets
-            
-        results.reverse()
-        return results
+        return aggregate_snapshot_stats(snapshots, "yearly")
 
     def get_monthly_stats(self) -> List[Dict[str, Any]]:
         """월별 자산 현황 통계를 계산하여 최신순으로 반환합니다.
-        
+
         역사적 통계 데이터이므로 현재 계좌의 활성 여부와 관계없이 모든 데이터를 포함합니다.
         결과는 최신 연월이 가장 앞에 오도록(내림차순) 정렬되어 반환됩니다.
         순 추가액(Contribution)은 해당 월의 모든 스냅샷에 기록된 period_deposit의 합계로 계산합니다.
         기초자산은 직전 월의 기말 자산(마지막 스냅샷 평가액)이며, 최초 기록 월은 첫 스냅샷의 (평가액 - 입금액)을 사용합니다.
-        
+
         Returns:
             List[Dict[str, Any]]: 연월별 통계 목록 (month, assets, contribution, increase, profit, roi)
         """
@@ -127,153 +51,29 @@ class DashboardService:
             .order_by(AccountSnapshot.snapshot_date.asc())
             .all()
         )
-        
-        if not snapshots:
-            return []
-
-        # 연월별 날짜별 평가액 및 추가액 합산
-        monthly_date_valuations = {}  # month ("YYYY-MM") -> snapshot_date -> total_valuation
-        monthly_date_deposits = {}  # month ("YYYY-MM") -> snapshot_date -> total_period_deposit
-        
-        for snapshot in snapshots:
-            month_str = snapshot.snapshot_date.strftime("%Y-%m")
-            snap_date = snapshot.snapshot_date
-            
-            if month_str not in monthly_date_valuations:
-                monthly_date_valuations[month_str] = {}
-                monthly_date_deposits[month_str] = {}
-            if snap_date not in monthly_date_valuations[month_str]:
-                monthly_date_valuations[month_str][snap_date] = 0.0
-                monthly_date_deposits[month_str][snap_date] = 0.0
-            
-            monthly_date_valuations[month_str][snap_date] += snapshot.total_valuation
-            monthly_date_deposits[month_str][snap_date] += snapshot.period_deposit
-
-        # 연월별 기말 자산 및 당월 총 추가액 결정
-        monthly_assets = {}  # month -> total_valuation
-        monthly_contributions = {}  # month -> total_period_deposit
-        for month_str, date_vals in monthly_date_valuations.items():
-            if date_vals:
-                latest_date = max(date_vals.keys())
-                monthly_assets[month_str] = date_vals[latest_date]
-                monthly_contributions[month_str] = sum(monthly_date_deposits[month_str].values())
-
-        # 종합 통계 계산
-        months = sorted(list(monthly_assets.keys()))
-        results = []
-        
-        prev_month_end_assets = 0.0
-        
-        for idx, month_str in enumerate(months):
-            assets = monthly_assets[month_str]
-            contribution = monthly_contributions.get(month_str, 0.0)
-            
-            # 기초 자산(prev_assets) 결정
-            if idx == 0:
-                # 최초 기록 월인 경우
-                sorted_dates = sorted(monthly_date_valuations[month_str].keys())
-                first_date = sorted_dates[0]
-                prev_assets = monthly_date_valuations[month_str][first_date] - monthly_date_deposits[month_str][first_date]
-            else:
-                # 직전 월 기말 자산
-                prev_assets = prev_month_end_assets
-            
-            increase = assets - prev_assets
-            profit = increase - contribution
-            
-            # ROI = 수익 / (기초 자산 + 추가액)
-            base = prev_assets + contribution
-            roi = (profit / base * 100) if base != 0 else 0.0
-            
-            results.append({
-                "month": month_str,
-                "contribution": contribution,
-                "profit": profit,
-                "roi": round(roi, 2),
-                "assets": assets,
-                "increase": increase
-            })
-            
-            prev_month_end_assets = assets
-            
-        results.reverse()
-        return results
+        return aggregate_snapshot_stats(snapshots, "monthly")
 
     def get_daily_stats(self, start_date: datetime.date | None = None, end_date: datetime.date | None = None, all_data: bool = False) -> List[Dict[str, Any]]:
         """일자별 자산 현황 통계를 계산하여 최신순으로 반환합니다.
-        
+
         역사적 통계 데이터이므로 현재 계좌의 활성 여부와 관계없이 모든 데이터를 포함합니다.
         결과는 최신 일자가 가장 앞에 오도록(내림차순) 정렬되어 반환됩니다.
         """
         query = self.db.query(AccountSnapshot)
-        
+
         if not all_data:
             if not end_date:
                 end_date = datetime.date.today()
             if not start_date:
                 start_date = end_date - datetime.timedelta(days=30)
-            
+
             query = query.filter(
                 AccountSnapshot.snapshot_date >= start_date,
                 AccountSnapshot.snapshot_date <= end_date
             )
-            
+
         snapshots = query.order_by(AccountSnapshot.snapshot_date.asc()).all()
-        
-        if not snapshots:
-            return []
-
-        # 날짜별 평가액 및 추가액 합산
-        date_valuations = {} # snapshot_date -> total_valuation
-        date_deposits = {} # snapshot_date -> total_period_deposit
-        
-        for s in snapshots:
-            d = s.snapshot_date
-            if d not in date_valuations:
-                date_valuations[d] = 0.0
-                date_deposits[d] = 0.0
-            
-            date_valuations[d] += s.total_valuation
-            date_deposits[d] += s.period_deposit
-
-        sorted_dates = sorted(list(date_valuations.keys()))
-        results = []
-        
-        prev_assets = 0.0
-        sorted_dates_assets = 0.0
-        
-        for i, d in enumerate(sorted_dates):
-            assets = date_valuations[d]
-            contribution = date_deposits.get(d, 0.0)
-            
-            # 기초 자산(prev_assets) 결정
-            if i == 0:
-                # 최초 기록 일자인 경우
-                prev_assets = assets - contribution
-            else:
-                # 이후 일자는 직전 스냅샷 일자의 자산 평가액을 기초 자산으로 사용
-                prev_assets = sorted_dates_assets
-                
-            increase = assets - prev_assets
-            profit = increase - contribution
-            
-            # ROI = 수익 / (기초 자산 + 추가액)
-            base = prev_assets + contribution
-            roi = (profit / base * 100) if base != 0 else 0.0
-            
-            results.append({
-                "date": d,
-                "contribution": contribution,
-                "profit": profit,
-                "roi": round(roi, 2),
-                "assets": assets,
-                "increase": increase
-            })
-            
-            sorted_dates_assets = assets
-            
-        results.reverse()
-        return results
+        return aggregate_snapshot_stats(snapshots, "daily")
 
     def get_holdings(self) -> List[Dict[str, Any]]:
         """모든 활성 계좌의 자산별 보유량을 계산합니다.

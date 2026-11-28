@@ -344,7 +344,7 @@ async def test_get_comparison_tables(benchmark_service, db_session):
     assert monthly[2]["month"] == "2025-05"
 
     assert monthly[0]["assets"] == 1500000.0
-    assert monthly[0]["kospi"] == 5.22
+    assert monthly[0]["kospi"] == 10.0  # 직전 기말 종가(2026-01-02: 2200.0) 기준 -> (2420 - 2200) / 2200 = 10.0%
 
     assert "daily" in result
     daily = result["daily"]

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.backend.market import MarketDataProvider
 from src.backend.models import Asset, ExchangeRate, HistoricalPrice, Stock, Watchlist
 from src.backend.services.portfolio_valuation import PortfolioValuation
+from src.backend.services.timeseries_metrics import compute_drawdown_series_from_returns
 
 logger = logging.getLogger(__name__)
 
@@ -57,34 +58,6 @@ def _compute_daily_returns(prices: List[Dict[str, Any]]) -> Dict[datetime.date, 
         if prev_price > 0.0:
             returns[curr_date] = (curr_price - prev_price) / prev_price
     return returns
-
-
-def _compute_drawdown_series(
-    dates: List[datetime.date],
-    return_series: List[float],
-) -> List[float]:
-    """일별 수익률 배열로부터 누적 낙폭(Drawdown, %) 시계열을 계산합니다.
-
-    Args:
-        dates: 정렬된 영업일 날짜 목록.
-        return_series: ``dates``와 길이가 같은 일별 단순 수익률(소수) 목록.
-
-    Returns:
-        각 날짜의 누적 낙폭(%) 목록 (0.0 이하).
-    """
-    if not dates:
-        return []
-
-    index_value = 100.0
-    peak_value = 100.0
-    drawdowns: List[float] = []
-    for ret in return_series:
-        index_value = index_value * (1.0 + ret)
-        if index_value > peak_value:
-            peak_value = index_value
-        dd_pct = ((index_value / peak_value) - 1.0) * 100.0 if peak_value > 0.0 else 0.0
-        drawdowns.append(round(dd_pct, 2))
-    return drawdowns
 
 
 def _project_to_psd(matrix: np.ndarray, cash_index: Optional[int] = 0) -> np.ndarray:
@@ -404,15 +377,15 @@ class RiskService:
                 bench_vol = 0.0
 
             own_dates = sorted(rets_map.keys())
-            own_dd = _compute_drawdown_series(own_dates, [rets_map[d] for d in own_dates])
+            own_dd = compute_drawdown_series_from_returns([rets_map[d] for d in own_dates])
             benchmarks_payload[key] = {
                 "ticker": meta["ticker"],
                 "name": meta["name"],
                 "annualized_volatility": round(bench_vol, 2),
                 "max_mdd": round(min(own_dd) if own_dd else 0.0, 2),
             }
-            bench_drawdowns[key] = _compute_drawdown_series(
-                all_bench_dates, [rets_map.get(d, 0.0) for d in all_bench_dates]
+            bench_drawdowns[key] = compute_drawdown_series_from_returns(
+                [rets_map.get(d, 0.0) for d in all_bench_dates]
             )
 
         asset_daily_returns: Dict[str, List[float]] = {}
@@ -434,7 +407,7 @@ class RiskService:
         drawdown_payload = {
             "dates": [d.isoformat() for d in all_bench_dates],
             "benchmarks": bench_drawdowns,
-            "portfolio_current": _compute_drawdown_series(all_bench_dates, portfolio_daily_returns),
+            "portfolio_current": compute_drawdown_series_from_returns(portfolio_daily_returns) if all_bench_dates else [],
             "asset_daily_returns": asset_daily_returns,
         }
         return benchmarks_payload, drawdown_payload

@@ -4,12 +4,17 @@
 import asyncio
 import datetime
 from typing import List, Dict, Any, Optional
-import pandas as pd
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from src.backend.models import ExchangeRate, HistoricalPrice
 from src.backend.services.benchmark_service import BenchmarkService
+from src.backend.services.timeseries_metrics import (
+    compute_drawdown_series,
+    compute_max_drawdown,
+    compute_period_return_from_prices,
+    downsample_weekly,
+)
 
 # 직전 기말 종가(전월/전년 말 종가) 확보를 위한 조회 시작일 여유 기간(일)
 LOOKBACK_BUFFER_DAYS = 10
@@ -76,45 +81,22 @@ class MarketAnalysisService:
                 last_known_vix = valid_vix[0].close_price
             aligned_vix.append(round(float(last_known_vix), 2))
 
-        # 2. 조회 기간 일수 계산
-        total_days = (end_date - start_date).days
-        
-        # 3. 3년(1095일) 초과인 경우 주간 다운샘플링 적용 (pandas 활용)
-        if total_days > 1095 and len(valid_prices) > 200:
-            df = pd.DataFrame([
-                {
-                    "date": p.price_date,
-                    "price": p.close_price,
-                    "vix": aligned_vix[i],
-                }
-                for i, p in enumerate(valid_prices)
-            ])
-            df["date"] = pd.to_datetime(df["date"])
-            df.set_index("date", inplace=True)
-            
-            # 주간(W-FRI: 금요일 기준 또는 그 주의 마지막 유효일) 단위로 리샘플링하여 종가 추출
-            df_resampled = df.resample("W").last().dropna()
-            
-            labels = [idx.date().isoformat() for idx in df_resampled.index]
-            prices_list = [float(val) for val in df_resampled["price"]]
-            vix_list = [float(val) for val in df_resampled["vix"]]
-        else:
-            # 3년 이하일 경우 일별 데이터 그대로 사용
-            labels = [p.price_date.isoformat() for p in valid_prices]
-            prices_list = [p.close_price for p in valid_prices]
-            vix_list = aligned_vix
+        # 2. 3년(1095일) 초과 및 200건 초과 시 주간 다운샘플링 적용
+        raw_rows = [
+            {
+                "date": p.price_date,
+                "price": p.close_price,
+                "vix": aligned_vix[i],
+            }
+            for i, p in enumerate(valid_prices)
+        ]
+        sampled_rows, _ = downsample_weekly(raw_rows, start_date=start_date, end_date=end_date)
+        labels = [r["date"].isoformat() for r in sampled_rows]
+        prices_list = [float(r["price"]) for r in sampled_rows]
+        vix_list = [float(r["vix"]) for r in sampled_rows]
 
         # 4. MDD 추이 계산 (고점 대비 낙폭)
-        mdd_series = []
-        peak = 0.0
-        for price in prices_list:
-            if price > peak:
-                peak = price
-            if peak > 0.0:
-                dd = ((price - peak) / peak) * 100
-            else:
-                dd = 0.0
-            mdd_series.append(round(dd, 2))
+        mdd_series = compute_drawdown_series(prices_list)
 
         return {
             "labels": labels,
@@ -158,6 +140,8 @@ class MarketAnalysisService:
                 yearly_groups.setdefault(dt.year, []).append(p)
                 monthly_groups.setdefault((dt.year, dt.month), []).append(p)
 
+        all_price_pairs = [(p.price_date, p.close_price) for p in valid_prices]
+
         # 2. 연도별 통계 계산
         yearly_stats = []
         sorted_years = sorted(yearly_groups.keys())
@@ -166,40 +150,20 @@ class MarketAnalysisService:
             if not year_data:
                 continue
             year_end_val = year_data[-1].close_price
-
-            # 직전 연도 마지막 영업일 종가 찾기
-            prev_year_end_val = None
-            # 전체 valid_prices 중 해당 연도 시작 직전의 종가 탐색
-            for p in reversed(valid_prices):
-                if p.price_date < year_data[0].price_date:
-                    prev_year_end_val = p.close_price
-                    break
-            
-            # 이전 데이터가 없다면 해당 연도의 첫 영업일 종가를 기준가로 삼음
-            base_val = prev_year_end_val if prev_year_end_val is not None else year_data[0].close_price
-            
-            # 연간 수익률
-            return_rate = 0.0
-            if base_val > 0.0:
-                return_rate = ((year_end_val - base_val) / base_val) * 100
+            return_rate = compute_period_return_from_prices(
+                all_price_pairs,
+                year_data[0].price_date,
+                year_data[-1].price_date,
+            )
 
             # 연간 MDD 계산 (당해 연도 고점 대비 낙폭)
-            y_peak = 0.0
-            y_mdd = 0.0
-            for p in year_data:
-                val = p.close_price
-                if val > y_peak:
-                    y_peak = val
-                if y_peak > 0.0:
-                    dd = ((val - y_peak) / y_peak) * 100
-                    if dd < y_mdd:
-                        y_mdd = dd
+            y_mdd = compute_max_drawdown([p.close_price for p in year_data])
 
             yearly_stats.append({
                 "year": year,
                 "close_price": round(year_end_val, 2),
-                "return_rate": round(return_rate, 2),
-                "mdd": round(y_mdd, 2)
+                "return_rate": return_rate,
+                "mdd": y_mdd
             })
 
         # 3. 월별 통계 계산
@@ -210,39 +174,21 @@ class MarketAnalysisService:
             if not month_data:
                 continue
             month_end_val = month_data[-1].close_price
-
-            # 직전 월 마지막 영업일 종가 찾기
-            prev_month_end_val = None
-            for p in reversed(valid_prices):
-                if p.price_date < month_data[0].price_date:
-                    prev_month_end_val = p.close_price
-                    break
-
-            base_val = prev_month_end_val if prev_month_end_val is not None else month_data[0].close_price
-
-            # 월간 수익률
-            return_rate = 0.0
-            if base_val > 0.0:
-                return_rate = ((month_end_val - base_val) / base_val) * 100
+            return_rate = compute_period_return_from_prices(
+                all_price_pairs,
+                month_data[0].price_date,
+                month_data[-1].price_date,
+            )
 
             # 월간 MDD 계산 (해당 월 고점 대비 낙폭)
-            m_peak = 0.0
-            m_mdd = 0.0
-            for p in month_data:
-                val = p.close_price
-                if val > m_peak:
-                    m_peak = val
-                if m_peak > 0.0:
-                    dd = ((val - m_peak) / m_peak) * 100
-                    if dd < m_mdd:
-                        m_mdd = dd
+            m_mdd = compute_max_drawdown([p.close_price for p in month_data])
 
             monthly_stats.append({
                 "year": year,
                 "month": month,
                 "close_price": round(month_end_val, 2),
-                "return_rate": round(return_rate, 2),
-                "mdd": round(m_mdd, 2)
+                "return_rate": return_rate,
+                "mdd": m_mdd
             })
 
         # 최신순(내림차순) 정렬하여 반환
@@ -307,30 +253,11 @@ class MarketAnalysisService:
 
             for ticker, name in ticker_mapping.items():
                 valid_prices = prices_by_ticker.get(ticker, [])
-                
-                # 해당 연도에 속하는 시세 필터링
-                curr_year_prices = [p for p in valid_prices if p.price_date.year == year]
-                
-                if not curr_year_prices:
-                    row[name] = 0.0
-                    continue
-
-                year_end_val = curr_year_prices[-1].close_price
-
-                # 직전 영업일 종가 찾기 (전체 valid_prices 중 당해 연도 첫 거래일 이전의 마지막 종가)
-                prev_year_end_val = None
-                for p in reversed(valid_prices):
-                    if p.price_date < curr_year_prices[0].price_date:
-                        prev_year_end_val = p.close_price
-                        break
-
-                base_val = prev_year_end_val if prev_year_end_val is not None else curr_year_prices[0].close_price
-                
-                return_rate = 0.0
-                if base_val > 0.0:
-                    return_rate = ((year_end_val - base_val) / base_val) * 100
-                
-                row[name] = round(return_rate, 2)
+                row[name] = compute_period_return_from_prices(
+                    [(p.price_date, p.close_price) for p in valid_prices],
+                    datetime.date(year, 1, 1),
+                    datetime.date(year, 12, 31),
+                )
 
             comparison_table.append(row)
 
@@ -511,27 +438,16 @@ class MarketAnalysisService:
         }
 
         # 5. 3년(1095일) 초과 및 200건 초과 시 주간 다운샘플링 적용
-        total_days = (end_date - start_date).days
-        is_weekly = False
-        if total_days > 1095 and len(daily_series) > 200:
-            is_weekly = True
-            df = pd.DataFrame(daily_series)
-            df["date"] = pd.to_datetime(df["date"])
-            df.set_index("date", inplace=True)
-            df_resampled = df.resample("W").last().dropna(subset=["rate"])
-
-            labels = [idx.date().isoformat() for idx in df_resampled.index]
-            rates = [round(float(val), 2) for val in df_resampled["rate"]]
-            dxy_list = [
-                round(float(val), 2) if pd.notna(val) else None
-                for val in df_resampled["dxy"]
-            ]
-            sources = [str(val) for val in df_resampled["source"]]
-        else:
-            labels = [item["date"].isoformat() for item in daily_series]
-            rates = [item["rate"] for item in daily_series]
-            dxy_list = [item["dxy"] for item in daily_series]
-            sources = [item["source"] for item in daily_series]
+        sampled_rows, is_weekly = downsample_weekly(
+            daily_series, start_date=start_date, end_date=end_date, dropna_col="rate"
+        )
+        labels = [item["date"].isoformat() for item in sampled_rows]
+        rates = [round(float(item["rate"]), 2) for item in sampled_rows]
+        dxy_list = [
+            round(float(item["dxy"]), 2) if item["dxy"] is not None else None
+            for item in sampled_rows
+        ]
+        sources = [str(item["source"]) for item in sampled_rows]
 
         return {
             "labels": labels,

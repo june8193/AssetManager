@@ -471,17 +471,9 @@ class BenchmarkService:
         Returns:
             float: 기간별 수익률 (%)
         """
-        today = datetime.date.today()
-        if period == "YTD":
-            start_date = datetime.date(today.year, 1, 1)
-        elif period == "1M":
-            start_date = today - datetime.timedelta(days=30)
-        elif period == "3M":
-            start_date = today - datetime.timedelta(days=90)
-        elif period == "1Y":
-            start_date = today - datetime.timedelta(days=365)
-        else:
-            start_date = datetime.date(today.year, 1, 1)
+        from .timeseries_metrics import resolve_period_range
+
+        start_date, today = resolve_period_range(period)
 
         prices = await self.get_historical_prices(ticker, start_date, today)
         valid_prices = [p for p in prices if p.close_price > 0.0]
@@ -503,6 +495,7 @@ class BenchmarkService:
         """
         import calendar
         from .dashboard_service import DashboardService
+        from .timeseries_metrics import compute_period_return_from_prices
         dash_svc = DashboardService(self.db)
 
         # 1. 포트폴리오의 연도별, 월별, 일자별 데이터 로딩
@@ -541,9 +534,10 @@ class BenchmarkService:
         if max_date > today:
             max_date = today
 
-        # 4대 지수 전체 구간 시세를 비동기 병렬(asyncio.gather)로 일괄 수집/캐싱 보장
+        # 4대 지수 전체 구간 시세를 비동기 병렬(asyncio.gather)로 일괄 수집/캐싱 보장 (직전 기말 종가 확보 위해 10일 여유)
+        fetch_start = min_date - datetime.timedelta(days=10)
         await asyncio.gather(*(
-            self.get_historical_prices(ticker, min_date, max_date)
+            self.get_historical_prices(ticker, fetch_start, max_date)
             for ticker in tickers
         ))
 
@@ -554,7 +548,7 @@ class BenchmarkService:
                 self.db.query(HistoricalPrice)
                 .filter(
                     HistoricalPrice.ticker == ticker,
-                    HistoricalPrice.price_date >= min_date - datetime.timedelta(days=10),
+                    HistoricalPrice.price_date >= fetch_start,
                     HistoricalPrice.price_date <= max_date,
                     HistoricalPrice.close_price > 0.0
                 )
@@ -634,17 +628,12 @@ class BenchmarkService:
 
                 for ticker in tickers:
                     plist = prices_cache.get(ticker, [])
-                    valid_prices = [p for p in plist if start_date <= p.price_date <= end_date and p.close_price > 0.0]
                     name = ticker_names[ticker]
-
-                    if len(valid_prices) >= 2:
-                        base_price = valid_prices[0].close_price
-                        last_price = valid_prices[-1].close_price
-                        if base_price > 0.0:
-                            ret = ((last_price - base_price) / base_price) * 100
-                            row[name] = round(ret, 2)
-                    else:
-                        row[name] = 0.0
+                    row[name] = compute_period_return_from_prices(
+                        [(p.price_date, p.close_price) for p in plist],
+                        start_date,
+                        end_date,
+                    )
 
                 monthly_comparison.append(row)
 
@@ -671,17 +660,12 @@ class BenchmarkService:
 
                 for ticker in tickers:
                     plist = prices_cache.get(ticker, [])
-                    valid_prices = [p for p in plist if start_date <= p.price_date <= end_date and p.close_price > 0.0]
                     name = ticker_names[ticker]
-
-                    if len(valid_prices) >= 2:
-                        base_price = valid_prices[0].close_price
-                        last_price = valid_prices[-1].close_price
-                        if base_price > 0.0:
-                            ret = ((last_price - base_price) / base_price) * 100
-                            row[name] = round(ret, 2)
-                    else:
-                        row[name] = 0.0
+                    row[name] = compute_period_return_from_prices(
+                        [(p.price_date, p.close_price) for p in plist],
+                        start_date,
+                        end_date,
+                    )
 
                 yearly_comparison.append(row)
 

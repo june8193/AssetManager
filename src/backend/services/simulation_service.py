@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from src.backend.models import HistoricalPrice
+from src.backend.services.timeseries_metrics import compute_max_drawdown
 
 
 
@@ -199,16 +200,7 @@ class SimulationService:
                 cagr = 0.0
 
             # MDD 계산 (최대 낙폭)
-            mdd = 0.0
-            peak = 0.0
-            for v in portfolio_values:
-                if v > peak:
-                    peak = v
-                if peak > 0:
-                    dd = (v - peak) / peak * 100
-                    if dd < mdd:
-                        mdd = dd
-            mdd = round(mdd, 2)
+            mdd = compute_max_drawdown(portfolio_values)
 
             summaries.append({
                 "name": name,
@@ -249,21 +241,13 @@ class SimulationService:
                 cum_return = ((year_end_val - 100.0) / 100.0) * 100
 
                 # 연간 MDD 계산 (해당 연도 내부의 고점 대비 최대 낙폭)
-                y_mdd = 0.0
-                y_peak = 0.0
-                for _, v in year_data:
-                    if v > y_peak:
-                        y_peak = v
-                    if y_peak > 0:
-                        dd = (v - y_peak) / y_peak * 100
-                        if dd < y_mdd:
-                            y_mdd = dd
+                y_mdd = compute_max_drawdown([v for _, v in year_data])
 
                 yearly_stats.append({
                     "year": year,
                     "year_return": round(year_return, 2),
                     "cumulative_return": round(cum_return, 2),
-                    "mdd": round(y_mdd, 2)
+                    "mdd": y_mdd
                 })
 
             yearly_stats.reverse()
@@ -293,22 +277,14 @@ class SimulationService:
                 cum_return = ((month_end_val - 100.0) / 100.0) * 100
 
                 # 월간 MDD 계산
-                m_mdd = 0.0
-                m_peak = 0.0
-                for _, v in month_data:
-                    if v > m_peak:
-                        m_peak = v
-                    if m_peak > 0:
-                        dd = (v - m_peak) / m_peak * 100
-                        if dd < m_mdd:
-                            m_mdd = dd
+                m_mdd = compute_max_drawdown([v for _, v in month_data])
 
                 monthly_stats.append({
                     "year": year,
                     "month": month,
                     "month_return": round(month_return, 2),
                     "cumulative_return": round(cum_return, 2),
-                    "mdd": round(m_mdd, 2)
+                    "mdd": m_mdd
                 })
 
             monthly_stats.reverse()
@@ -569,16 +545,7 @@ class SimulationService:
                 cagr = 0.0
 
             # MDD 계산
-            mdd = 0.0
-            peak = 0.0
-            for v in portfolio_values:
-                if v > peak:
-                    peak = v
-                if peak > 0:
-                    dd = (v - peak) / peak * 100
-                    if dd < mdd:
-                        mdd = dd
-            mdd = round(mdd, 2)
+            mdd = compute_max_drawdown(portfolio_values)
 
             summaries.append({
                 "name": name,
@@ -626,21 +593,13 @@ class SimulationService:
                 cum_interest = year_end_val - year_end_inv
                 cum_return = (cum_interest / year_end_inv) * 100 if year_end_inv > 0 else 0.0
 
-                y_mdd = 0.0
-                y_peak = 0.0
-                for _, v, _ in year_data:
-                    if v > y_peak:
-                        y_peak = v
-                    if y_peak > 0:
-                        dd = (v - y_peak) / y_peak * 100
-                        if dd < y_mdd:
-                            y_mdd = dd
+                y_mdd = compute_max_drawdown([v for _, v, _ in year_data])
 
                 yearly_stats.append({
                     "year": year,
                     "year_return": round(year_return, 2),
                     "cumulative_return": round(cum_return, 2),
-                    "mdd": round(y_mdd, 2),
+                    "mdd": y_mdd,
                     "valuation": round(year_end_val, 2),
                     "invested": round(year_end_inv, 2),
                     "interest": round(cum_interest, 2),
@@ -678,22 +637,14 @@ class SimulationService:
                 cum_interest = month_end_val - month_end_inv
                 cum_return = (cum_interest / month_end_inv) * 100 if month_end_inv > 0 else 0.0
 
-                m_mdd = 0.0
-                m_peak = 0.0
-                for _, v, _ in month_data:
-                    if v > m_peak:
-                        m_peak = v
-                    if m_peak > 0:
-                        dd = (v - m_peak) / m_peak * 100
-                        if dd < m_mdd:
-                            m_mdd = dd
+                m_mdd = compute_max_drawdown([v for _, v, _ in month_data])
 
                 monthly_stats.append({
                     "year": year,
                     "month": month,
                     "month_return": round(month_return, 2),
                     "cumulative_return": round(cum_return, 2),
-                    "mdd": round(m_mdd, 2),
+                    "mdd": m_mdd,
                     "valuation": round(month_end_val, 2),
                     "invested": round(month_end_inv, 2),
                     "interest": round(cum_interest, 2),
@@ -780,21 +731,13 @@ class SimulationService:
                 cum_interest = year_end_val - 100.0
                 cum_return = ((year_end_val - 100.0) / 100.0) * 100.0
 
-            y_mdd = 0.0
-            y_peak = 0.0
-            for _, v, _ in year_data:
-                if v > y_peak:
-                    y_peak = v
-                if y_peak > 0:
-                    dd = (v - y_peak) / y_peak * 100.0
-                    if dd < y_mdd:
-                        y_mdd = dd
+            y_mdd = compute_max_drawdown([v for _, v, _ in year_data])
 
             yearly_stats.append({
                 "year": year,
                 "year_return": round(year_return, 2),
                 "cumulative_return": round(cum_return, 2),
-                "mdd": round(y_mdd, 2),
+                "mdd": y_mdd,
                 "valuation": round(year_end_val, 2),
                 "invested": round(year_end_inv, 2),
                 "interest": round(cum_interest, 2),
@@ -837,22 +780,14 @@ class SimulationService:
                 cum_interest = month_end_val - 100.0
                 cum_return = ((month_end_val - 100.0) / 100.0) * 100.0
 
-            m_mdd = 0.0
-            m_peak = 0.0
-            for _, v, _ in month_data:
-                if v > m_peak:
-                    m_peak = v
-                if m_peak > 0:
-                    dd = (v - m_peak) / m_peak * 100.0
-                    if dd < m_mdd:
-                        m_mdd = dd
+            m_mdd = compute_max_drawdown([v for _, v, _ in month_data])
 
             monthly_stats.append({
                 "year": year,
                 "month": month,
                 "month_return": round(month_return, 2),
                 "cumulative_return": round(cum_return, 2),
-                "mdd": round(m_mdd, 2),
+                "mdd": m_mdd,
                 "valuation": round(month_end_val, 2),
                 "invested": round(month_end_inv, 2),
                 "interest": round(cum_interest, 2),
@@ -1153,16 +1088,7 @@ class SimulationService:
                 cagr = round(((final_val / 100.0) ** (365.25 / total_days) - 1.0) * 100, 2) if total_days > 0 and final_val > 0 else 0.0
 
             # MDD 계산
-            mdd = 0.0
-            peak = 0.0
-            for v in portfolio_values:
-                if v > peak:
-                    peak = v
-                if peak > 0:
-                    dd = (v - peak) / peak * 100.0
-                    if dd < mdd:
-                        mdd = dd
-            mdd = round(mdd, 2)
+            mdd = compute_max_drawdown(portfolio_values)
 
             # 일별 수익률 기반 연율화 변동성(Volatility) 계산
             daily_returns = []
