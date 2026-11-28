@@ -5,6 +5,48 @@
 
 ---
 
+## [2.9.0] - 2026-11-29
+
+### Added
+- **격리 DB 기반 공식 Playwright E2E 하네스 및 핵심 사용자 여정 7개 스펙 구축** ([상세 스펙](.backlog/done/official-isolated-e2e-harness/spec.md))
+  - 공유 개발 DB(`src/dev_assets.db`)를 건드리지 않는 격리 SQLite(`.e2e/e2e_assets.db`) + `FakeMarketAdapter` 기반 `@playwright/test` 하네스(`scripts/e2e_backend.py`, `src/frontend/playwright.config.js`) 신설
+  - 대시보드, 원장 거래 관리, 스냅샷 5단계 위저드, 지출 관리, 비중·리스크 진단, 모바일 5대 탭을 검증하는 공식 E2E 스펙 및 통합 테스트 러너(`uv run scripts/test.py --e2e`, `--e2e-only`) 연결
+- **관심종목·리스크·지출 백엔드 조회 응답 심화 및 단일 `AssetQueryPort` 정립** ([상세 스펙](.backlog/done/client-seam-and-expense-domain-deepening/spec.md))
+  - 관심종목 시세 응답에 `stock_name`, 리스크 변동성 응답에 `max_mdd`·`risk_weight_ratio`·`top_risk_contributors`, 지출 목록 조회에 `category_name` 필터 및 전체 매칭 건수(`total_count`) 추가
+  - 중립 패키지(`src/asset_query/`)에 `AssetQueryPort` 프로토콜과 단일 원격 HTTP 어댑터(`HttpAssetQueryAdapter`)·인프로세스 어댑터(`InProcessAssetQueryAdapter`) 도입
+- **도메인 시나리오 빌더, 계약 검증 Fake HTTP 하네스 및 `ADR-0001` 기록** ([테스트 하네스 스펙](.backlog/done/test-seam-alignment-and-harness/spec.md), [스킬·ADR 스펙](.backlog/done/agent-skills-cli-cleanup-and-adr/spec.md))
+  - 백엔드 선언적 시나리오 빌더(`tests/builders.py`)·`ASGITransport` 관통 테스트 픽스처 및 프론트엔드 계약 검증 `FakeFetch`·`renderWithProviders` 하네스(`src/frontend/src/test/`) 구축
+  - 스킬 정책 마크다운 및 로컬 배치 CLI 유지 원칙을 `docs/adr/0001-keep-skill-policies-in-markdown-and-local-batch-cli.md`로 문서화
+
+### Changed
+- **시장 시세·환율·영업일 프로바이더 단일화 및 비동기 키움 클라이언트 통합** ([상세 스펙](.backlog/done/market-data-provider-unification/spec.md))
+  - `MarketDataProvider`로 기준일 벌크 시세·환율 폴백·종목 검색·발행주식수·백그라운드 시세 갱신을 수렴하고, 단일 `AsyncKiwoomClient`(`src/kiwoom/client.py`)와 순수 `MarketCalendar`로 분리
+  - 대시보드·포트폴리오·종목·섹터·시장·관심종목 라우터에 `Depends(get_market_provider)` DI 적용 및 `settings.toml` 통합 설정 로더 단일화
+- **포트폴리오 원화 평가·시계열 수식·3중 백테스트 코어 심화** ([상세 스펙](.backlog/done/portfolio-valuation-and-timeseries-core/spec.md))
+  - 일괄 원화 평가 모듈(`PortfolioValuation`), 순수 시계열 수식 모듈(`timeseries_metrics.py`), 거치식·적립식·동적 리밸런싱 단일 백테스트 코어(`simulation_backtest.py`) 추출 및 6개 도메인 모듈 중복 루프 대체
+- **지출 도메인 모듈 추출 및 암호화 PDF 단일 복호화 파이프라인 구축** ([상세 스펙](.backlog/done/client-seam-and-expense-domain-deepening/spec.md))
+  - 1,363줄 지출 라우터의 비즈니스 로직을 HTTP 비의존 `expense_service.py`로 추출하고, 암호화 PDF 기관 판별·파싱 시 복호화 및 텍스트 추출을 1회로 통합
+  - 텔레그램 봇과 장마감 스케줄러의 자기 자신 HTTP 루프백을 제거하고 인프로세스 어댑터로 전환
+- **프론트엔드 통신 단일화, 상태 머신 심화 및 데스크톱·모바일 공유 도메인 통합** ([통신·상태 머신 스펙](.backlog/done/frontend-transport-and-state-machines/spec.md), [공유 도메인 스펙](.backlog/done/frontend-shared-domain-modules/spec.md))
+  - 19개 UI 모듈의 직접 `fetch()` 호출을 `apiClient`로 일원화하고, 원장 거래 행 순수 엔진(`ledgerTransactionEngine.js`) 및 스냅샷 5단계 위저드 상태 머신(`useSnapshotWizardEngine`) 심화
+  - 시장·VIX·벤치마크(`marketDomain.js`), 리스크(`riskDomain.js`), 지출(`expenseDomain.js`), 비중(`ratioDomain.js`), 자산 추이(`assetTrendDomain.js`) 공유 도메인 구축 및 모바일→데스크톱 역참조 제거
+- **정기 리포트 스킬 5종 정합화** ([상세 스펙](.backlog/done/agent-skills-cli-cleanup-and-adr/spec.md))
+  - 5개 정기 리포트 스킬의 텔레그램 발송을 보고서 파일 경로 전달 방식으로 통일하고, `asset-monthly-report` 기여도 산출을 `get_benchmark_attribution` MCP 도구로 연동
+
+### Fixed
+- **과거 스냅샷 거래 경고 가드 및 정산·시계열 불일치 수정**
+  - `TransactionsTab`이 실제 백엔드 응답 필드 `latest_date`를 읽도록 복구하여 과거 스냅샷 이전 거래 등록·수정·삭제 시 경고 모달이 정상 동작하도록 수정
+  - USD 입출금(`tx.exchange_rate` 우선) 및 `TRANSFER` 순입출금 공식을 스냅샷 미리보기·계산·과거 재계산(`recalculate`)·대시보드에 일관 적용하고, 시장분석과 벤치마크 간 기간 수익률 기준가 공식을 통일
+  - 스냅샷 위저드에서 연동 이체(`target_account_id`)·잔액 변경 시 영향 계좌 확정 상태를 원자적으로 무효화하고 예상 예수금 `EXCHANGE` 계산을 백엔드와 정렬
+- **모바일 화면 데이터 정합성 및 새로고침·과잉 페칭 개선**
+  - 모바일 지출 화면 초기 진입 시 상단 KPI·하단 거래 내역 기준월 동기화 및 `payment_method_alias` 계약 불일치 수정
+  - 모바일 시장·리스크 새로고침이 실제 비동기 완료/실패를 대기하도록 개선하고, `MobileAssetsPage`의 불필요한 성과 히스토리 과잉 페칭 제거
+
+### Removed
+- 고아 CLI 스크립트 4종(`query_asset.py`, `query_market.py`, `query_stock.py`, `resolve_url.py`), 미사용 유령 `SnapshotService`, 얕은 `PriceService` 싱글톤, 방치된 레거시 E2E 스크립트 34종, 미사용 프론트엔드 서비스 메서드 및 위저드 레거시 별칭 제거
+
+---
+
 ## [2.8.0] - 2026-11-22
 
 ### Added
