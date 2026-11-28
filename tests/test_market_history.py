@@ -2,7 +2,6 @@
 """시장 지수 통합 조회 API(history)에 대한 단위 테스트 모듈입니다."""
 
 import datetime
-from unittest.mock import patch, MagicMock
 import pytest
 from sqlalchemy.orm import Session
 
@@ -56,8 +55,13 @@ def test_get_market_history_success(db_session: Session, client):
     assert gspc_list[2] == {"date": "2026-06-03", "close_price": 5320.0}
 
 
-def test_get_market_history_with_realtime(db_session: Session, client):
-    """조회 범위에 오늘이 포함되고 DB에 캐시되지 않았을 때 yfinance 실시간 시세가 정상 병합되는지 검증합니다."""
+def test_get_market_history_with_realtime(
+    db_session: Session,
+    client,
+    asgi_app,
+    fake_market_adapter,
+):
+    """조회 범위에 오늘이 포함되고 DB에 캐시되지 않았을 때 FakeMarketAdapter 실시간 시세가 정상 병합되는지 검증합니다."""
     today = datetime.date.today()
     yesterday = today - datetime.timedelta(days=1)
 
@@ -65,35 +69,25 @@ def test_get_market_history_with_realtime(db_session: Session, client):
     db_session.add(HistoricalPrice(ticker="^KS11", price_date=yesterday, close_price=2700.0))
     db_session.commit()
 
-    # 2. yfinance Tickers 모킹
-    with patch("yfinance.Tickers") as mock_tickers_cls:
-        # 실시간 Tickers mock 인스턴스 설정
-        mock_instance = MagicMock()
-        mock_tickers_cls.return_value = mock_instance
+    # 2. FakeMarketAdapter 실시간 시세 설정 (asgi_app 픽스처가 DI 주입)
+    fake_market_adapter.set_current_price("^KS11", 2750.0, 1.85)
 
-        mock_ticker_obj = MagicMock()
-        mock_ticker_obj.fast_info = {
-            "last_price": 2750.0,
-            "previous_close": 2700.0
-        }
-        mock_instance.tickers = {"^KS11": mock_ticker_obj}
+    # 3. 오늘을 포함하여 API 호출
+    start_str = yesterday.strftime("%Y-%m-%d")
+    end_str = today.strftime("%Y-%m-%d")
 
-        # 3. 오늘을 포함하여 API 호출
-        start_str = yesterday.strftime("%Y-%m-%d")
-        end_str = today.strftime("%Y-%m-%d")
+    response = client.get(
+        f"/api/market/history?tickers=^KS11&start_date={start_str}&end_date={end_str}"
+    )
+    assert response.status_code == 200
 
-        response = client.get(
-            f"/api/market/history?tickers=^KS11&start_date={start_str}&end_date={end_str}"
-        )
-        assert response.status_code == 200
+    data = response.json()
+    assert "^KS11" in data
+    ks11_list = data["^KS11"]
 
-        data = response.json()
-        assert "^KS11" in data
-        ks11_list = data["^KS11"]
+    # 어제와 오늘 데이터 두 개가 와야 함
+    assert len(ks11_list) == 2
+    assert ks11_list[0] == {"date": yesterday.strftime("%Y-%m-%d"), "close_price": 2700.0}
 
-        # 어제와 오늘 데이터 두 개가 와야 함
-        assert len(ks11_list) == 2
-        assert ks11_list[0] == {"date": yesterday.strftime("%Y-%m-%d"), "close_price": 2700.0}
-
-        # 오늘 날짜에 실시간 조회한 2750.0이 들어와야 함
-        assert ks11_list[1] == {"date": today.strftime("%Y-%m-%d"), "close_price": 2750.0}
+    # 오늘 날짜에 실시간 조회한 2750.0이 들어와야 함
+    assert ks11_list[1] == {"date": today.strftime("%Y-%m-%d"), "close_price": 2750.0}

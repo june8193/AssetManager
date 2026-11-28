@@ -1,11 +1,12 @@
 import pytest
 import datetime
-from unittest.mock import AsyncMock
 from src.backend.models import User, Account, Asset, Transaction, ExchangeRate
 from src.backend.services.dashboard_service import DashboardService
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_includes_category_info(db_session, fake_market_provider):
+async def test_get_dashboard_summary_includes_category_info(
+    db_session, fake_market_adapter, fake_market_provider
+):
     """대시보드 요약 API 응답에 자산의 카테고리 정보가 포함되는지 검증합니다."""
     # 1. 테스트 데이터 설정
     user = User(name="Test User")
@@ -48,9 +49,9 @@ async def test_get_dashboard_summary_includes_category_info(db_session, fake_mar
     db_session.add(ex_rate)
     db_session.commit()
 
-    # 2. 서비스 호출 (가격을 170.0으로 모킹)
+    # 2. 서비스 호출 (FakeMarketAdapter에 가격 170.0 주입)
+    fake_market_adapter.set_current_price("AAPL", 170.0)
     service = DashboardService(db_session, provider=fake_market_provider)
-    service.get_current_prices = AsyncMock(return_value={"AAPL": 170.0})
 
     summary = await service.get_dashboard_summary()
 
@@ -70,7 +71,9 @@ async def test_get_dashboard_summary_includes_category_info(db_session, fake_mar
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_assets_sorted_by_valuation_desc(db_session, fake_market_provider):
+async def test_get_dashboard_summary_assets_sorted_by_valuation_desc(
+    db_session, fake_market_adapter, fake_market_provider
+):
     """대시보드 요약 API 응답에서 각 계좌의 assets 리스트가 평가금액(KRW) 내림차순으로 정렬되는지 검증합니다."""
     user = User(name="Sort Test User")
     db_session.add(user)
@@ -104,13 +107,13 @@ async def test_get_dashboard_summary_assets_sorted_by_valuation_desc(db_session,
     db_session.add(ex_rate)
     db_session.commit()
 
-    service = DashboardService(db_session, provider=fake_market_provider)
-    service.get_current_prices = AsyncMock(return_value={
+    fake_market_adapter.set_current_prices({
         "KRW": 1.0,
         "USD": 1.0,
         "005930": 70000.0,
-        "TSLA": 400.0
+        "TSLA": 400.0,
     })
+    service = DashboardService(db_session, provider=fake_market_provider)
 
     summary = await service.get_dashboard_summary()
 
@@ -123,7 +126,9 @@ async def test_get_dashboard_summary_assets_sorted_by_valuation_desc(db_session,
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_assets_tiebreaker_by_name_asc(db_session, fake_market_provider):
+async def test_get_dashboard_summary_assets_tiebreaker_by_name_asc(
+    db_session, fake_market_adapter, fake_market_provider
+):
     """대시보드 요약 API 응답에서 평가금액이 동일한 자산 간에 종목명 가나다/알파벳 오름차순으로 정렬되는지 검증합니다."""
     user = User(name="Tiebreaker User")
     db_session.add(user)
@@ -155,14 +160,14 @@ async def test_get_dashboard_summary_assets_tiebreaker_by_name_asc(db_session, f
     db_session.add(ex_rate)
     db_session.commit()
 
-    service = DashboardService(db_session, provider=fake_market_provider)
-    service.get_current_prices = AsyncMock(return_value={
+    fake_market_adapter.set_current_prices({
         "035720": 100000.0,
         "035420": 100000.0,
         "005930": 100000.0,
         "352820": 0.0,
-        "GOOGL": 0.0
+        "GOOGL": 0.0,
     })
+    service = DashboardService(db_session, provider=fake_market_provider)
 
     summary = await service.get_dashboard_summary()
 
@@ -177,7 +182,9 @@ async def test_get_dashboard_summary_assets_tiebreaker_by_name_asc(db_session, f
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_summary_multi_accounts_sorted_independently(db_session, fake_market_provider):
+async def test_get_dashboard_summary_multi_accounts_sorted_independently(
+    db_session, fake_market_adapter, fake_market_provider
+):
     """대시보드 요약 API 응답에서 여러 계좌가 존재할 때 각 계좌의 assets가 독립적으로 정렬되는지 검증합니다."""
     user = User(name="Multi Acc User")
     db_session.add(user)
@@ -204,12 +211,12 @@ async def test_get_dashboard_summary_multi_accounts_sorted_independently(db_sess
     db_session.add_all([tx1_a, tx1_c, tx2_b, tx2_c])
     db_session.commit()
 
-    service = DashboardService(db_session, provider=fake_market_provider)
-    service.get_current_prices = AsyncMock(return_value={
+    fake_market_adapter.set_current_prices({
         "005930": 70000.0,
         "000660": 150000.0,
-        "035420": 200000.0
+        "035420": 200000.0,
     })
+    service = DashboardService(db_session, provider=fake_market_provider)
 
     summary = await service.get_dashboard_summary()
 

@@ -157,12 +157,14 @@ class BackgroundTaskManager:
         self,
         db: Session,
         today: datetime.date | None = None,
+        provider: MarketDataProvider | None = None,
     ) -> bool:
         """1일 1회 주요 시장 지표(^VIX, DX-Y.NYB)의 일봉 데이터를 동기화하여 DB에 적재합니다.
 
         Args:
             db (Session): 데이터베이스 세션
             today (datetime.date | None): 기준 일자 (생략 시 오늘 날짜)
+            provider (MarketDataProvider | None): 마켓 데이터 프로바이더 (테스트 주입용)
 
         Returns:
             bool: 동기화 수행 여부 (당일 이미 완료되어 스킵되면 False)
@@ -177,7 +179,7 @@ class BackgroundTaskManager:
         from .services.benchmark_service import BenchmarkService
 
         try:
-            service = BenchmarkService(db)
+            service = BenchmarkService(db, provider=provider)
             for ticker in ("^VIX", "DX-Y.NYB"):
                 row = (
                     db.query(

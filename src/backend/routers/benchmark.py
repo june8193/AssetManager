@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from typing import Dict, Any, Optional
 
 from ..database import get_db
+from ..market import MarketDataProvider, get_market_provider
 from ..models import Watchlist, AccountSnapshot
 from ..services.benchmark_service import BenchmarkService
 from ..services.timeseries_metrics import resolve_period_range
@@ -19,7 +20,8 @@ router = APIRouter(
 async def get_benchmark_dashboard(
     period: str = Query("YTD", pattern="^(YTD|1M|3M|1Y)$"),
     force_update: bool = Query(False, description="캐시 무시 및 강제 갱신 여부"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ) -> Dict[str, Any]:
     """벤치마크 비교 대시보드 조회를 위한 통합 데이터를 반환합니다.
 
@@ -27,6 +29,7 @@ async def get_benchmark_dashboard(
         period (str): 조회 기간
         force_update (bool): 캐시 무시 및 강제 갱신 여부
         db (Session): 데이터베이스 세션
+        provider (MarketDataProvider): 마켓 데이터 프로바이더
 
     Returns:
         Dict[str, Any]: 차트 시계열, 요약 카드 및 관심 종목 목록을 포함한 데이터
@@ -34,7 +37,7 @@ async def get_benchmark_dashboard(
     start_date, end_date = resolve_period_range(period)
     
     # 1. 벤치마크 누적 수익률 및 비교 테이블 데이터를 비동기 병렬로 동시 연산
-    benchmark_svc = BenchmarkService(db)
+    benchmark_svc = BenchmarkService(db, provider=provider)
     tickers = BenchmarkService.BENCHMARK_TICKERS
 
     chart_data, comparison_tables = await asyncio.gather(
@@ -123,7 +126,8 @@ async def get_benchmark_dashboard(
 async def get_watchlist_historical(
     ticker: str = Query(..., description="조회할 주식/지수 티커"),
     period: str = Query("YTD", pattern="^(YTD|1M|3M|1Y)$"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ) -> Dict[str, Any]:
     """특정 관심 종목의 기간별 정규화된 수익률 시계열을 반환합니다. (차트 비교용 Lazy Loading)
 
@@ -131,12 +135,13 @@ async def get_watchlist_historical(
         ticker (str): 자산 티커
         period (str): 조회 기간
         db (Session): 데이터베이스 세션
+        provider (MarketDataProvider): 마켓 데이터 프로바이더
 
     Returns:
         Dict[str, Any]: labels 및 정규화 수익률 data
     """
     start_date, end_date = resolve_period_range(period)
-    benchmark_svc = BenchmarkService(db)
+    benchmark_svc = BenchmarkService(db, provider=provider)
     
     # 해당 종목의 정규화 수익률 조회
     try:
@@ -156,18 +161,20 @@ async def get_benchmark_attribution(
         description="조회 기준일 (YYYY-MM-DD)",
         pattern=r"^\d{4}-\d{2}-\d{2}$"
     ),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ) -> Dict[str, Any]:
     """포트폴리오의 4개 기간 벤치마크 성과, Alpha 및 종목별 손익 기여도(Attribution) 요약을 반환합니다.
 
     Args:
         as_of_date (Optional[str]): 조회 기준일 (생략 시 오늘)
         db (Session): 데이터베이스 세션
+        provider (MarketDataProvider): 마켓 데이터 프로바이더
 
     Returns:
         Dict[str, Any]: 벤치마크 및 종목별 기여도 데이터
     """
-    benchmark_svc = BenchmarkService(db)
+    benchmark_svc = BenchmarkService(db, provider=provider)
     try:
         return await benchmark_svc.get_attribution_summary(as_of_date=as_of_date)
     except Exception as e:

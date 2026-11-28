@@ -3,18 +3,14 @@
 
 import pytest
 import datetime
-from unittest.mock import patch
 
 from src.backend.models import Watchlist, AccountSnapshot, HistoricalPrice, User, Account, Asset, Transaction
 
 
-
 @pytest.fixture(autouse=True)
-def mock_external_market_adapters():
-    """테스트 실행 중 외부 yfinance/키움 통신을 방지하기 위해 어댑터를 모킹합니다."""
-    with patch("src.backend.market.adapters.yfinance.YahooFinanceAdapter.get_historical_prices", return_value=[]), \
-         patch("src.backend.market.adapters.kiwoom.KiwoomAdapter.get_historical_prices", return_value=[]):
-        yield
+def override_market_provider(asgi_app):
+    """테스트 실행 중 외부 통신을 방지하기 위해 FakeMarketAdapter 기반 프로바이더를 주입합니다."""
+    yield
 
 
 @pytest.fixture

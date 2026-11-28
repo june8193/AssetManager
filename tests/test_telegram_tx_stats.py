@@ -5,9 +5,10 @@ asset_client REST API 연동, MessageRenderer 마크다운 서식화,
 CLI 명령어 파라미터 파싱, Typing 액션 및 에러 처리를 검증합니다.
 """
 
+import datetime
 import httpx
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 from src.asset_query import (
     AssetQueryError as AssetClientError,
@@ -41,61 +42,45 @@ from src.backend.config import TelegramConfig
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_asset_client_get_transactions_success():
-    """get_transactions가 백엔드 API 응답 리스트를 올바른 TransactionsResponse 모델로 변환하는지 검증합니다."""
-    mock_payload = [
-        {
-            "id": 1,
-            "account_id": 10,
-            "asset_id": 101,
-            "transaction_date": "2026-09-10",
-            "type": "BUY",
-            "quantity": 10.0,
-            "price": 70000.0,
-            "total_amount": 700000.0,
-            "currency": "KRW",
-            "exchange_rate": None,
-            "memo": "정기 매수",
-            "asset_name": "삼성전자",
-            "asset_ticker": "005930",
-            "account_display_name": "키움 위탁계좌",
-        },
-        {
-            "id": 2,
-            "account_id": 20,
-            "asset_id": 102,
-            "transaction_date": "2026-09-11",
-            "type": "BUY",
-            "quantity": 2.0,
-            "price": 150.0,
-            "total_amount": 300.0,
-            "currency": "USD",
-            "exchange_rate": 1350.0,
-            "memo": None,
-            "asset_name": "Apple Inc.",
-            "asset_ticker": "AAPL",
-            "account_display_name": "토스 해외계좌",
-        },
-    ]
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("GET", "http://localhost:8000/api/db/transactions"),
+async def test_asset_client_get_transactions_success(asgi_query_adapter, db_session, portfolio_builder):
+    """get_transactions가 실제 /api/db/transactions 응답 리스트를 올바른 TransactionsResponse 모델로 변환하는지 검증합니다."""
+    acc1 = portfolio_builder.with_account(name="키움 위탁계좌", provider="키움증권")
+    acc2 = portfolio_builder.with_account(name="토스 해외계좌", provider="토스증권")
+    samsung = portfolio_builder.with_asset(ticker="005930", name="삼성전자", country="KR")
+    aapl = portfolio_builder.with_asset(ticker="AAPL", name="Apple Inc.", country="US")
+    portfolio_builder.with_transaction(
+        account=acc1,
+        asset=samsung,
+        tx_type="BUY",
+        quantity=10.0,
+        price=70000.0,
+        total_amount=700000.0,
+        currency="KRW",
+        transaction_date=datetime.date(2026, 9, 10),
+        memo="정기 매수",
     )
+    portfolio_builder.with_transaction(
+        account=acc2,
+        asset=aapl,
+        tx_type="BUY",
+        quantity=2.0,
+        price=150.0,
+        total_amount=300.0,
+        currency="USD",
+        exchange_rate=1350.0,
+        transaction_date=datetime.date(2026, 9, 11),
+    )
+    db_session.commit()
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        resp = await adapter.get_transactions()
-        await adapter.aclose()
+    resp = await asgi_query_adapter.get_transactions()
 
-        assert isinstance(resp, TransactionsResponse)
-        assert len(resp.transactions) == 2
-        assert resp.transactions[0].asset_name == "삼성전자"
-        assert resp.transactions[0].total_amount == 700000.0
-        assert resp.transactions[1].currency == "USD"
-        assert resp.transactions[1].exchange_rate == 1350.0
+    assert isinstance(resp, TransactionsResponse)
+    assert len(resp.transactions) == 2
+    by_ticker = {t.asset_ticker: t for t in resp.transactions}
+    assert by_ticker["005930"].asset_name == "삼성전자"
+    assert by_ticker["005930"].total_amount == 700000.0
+    assert by_ticker["AAPL"].currency == "USD"
+    assert by_ticker["AAPL"].exchange_rate == 1350.0
 
 
 @pytest.mark.asyncio
@@ -117,139 +102,97 @@ async def test_asset_client_get_transactions_dict_payload():
             }
         ]
     }
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("GET", "http://localhost:8000/api/db/transactions"),
+    adapter = HttpAssetQueryAdapter(
+        base_url="http://testserver",
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=mock_payload)),
     )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
+    try:
         resp = await adapter.get_transactions()
-        await adapter.aclose()
-
         assert isinstance(resp, TransactionsResponse)
         assert len(resp.transactions) == 1
         assert resp.transactions[0].type == "DIVIDEND"
         assert resp.transactions[0].asset_name == "맥쿼리인프라"
+    finally:
+        await adapter.aclose()
 
 
 @pytest.mark.asyncio
-async def test_asset_client_get_yearly_stats_success():
-    """get_yearly_stats가 연도별 통계 응답을 올바른 YearlyStatsResponse 모델로 변환하는지 검증합니다."""
-    mock_payload = [
-        {
-            "year": 2025,
-            "contribution": 12000000.0,
-            "profit": 15000000.0,
-            "roi": 15.5,
-            "assets": 110000000.0,
-            "increase": 27000000.0,
-        },
-        {
-            "year": 2026,
-            "contribution": 8000000.0,
-            "profit": 20000000.0,
-            "roi": 18.2,
-            "assets": 138000000.0,
-            "increase": 28000000.0,
-        },
-    ]
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("GET", "http://localhost:8000/api/dashboard/yearly"),
+async def test_asset_client_get_yearly_stats_success(asgi_query_adapter, db_session, portfolio_builder):
+    """get_yearly_stats가 실제 /api/dashboard/yearly 응답을 YearlyStatsResponse 모델로 변환하는지 검증합니다."""
+    acc = portfolio_builder.with_account(name="연간계좌", provider="키움증권")
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=datetime.date(2025, 12, 30),
+        period_deposit=100000000.0,
+        total_valuation=110000000.0,
+        total_profit=10000000.0,
     )
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=datetime.date(2026, 9, 10),
+        period_deposit=8000000.0,
+        total_valuation=138000000.0,
+        total_profit=20000000.0,
+    )
+    db_session.commit()
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        resp = await adapter.get_yearly_stats()
-        await adapter.aclose()
+    resp = await asgi_query_adapter.get_yearly_stats()
 
-        assert isinstance(resp, YearlyStatsResponse)
-        assert len(resp.stats) == 2
-        assert resp.stats[0].year == 2025
-        assert resp.stats[1].profit == 20000000.0
-        assert resp.stats[1].roi == 18.2
+    assert isinstance(resp, YearlyStatsResponse)
+    assert len(resp.stats) >= 2
+    by_year = {s.year: s for s in resp.stats}
+    assert 2025 in by_year
+    assert 2026 in by_year
+    assert by_year[2026].assets == 138000000.0
 
 
 @pytest.mark.asyncio
-async def test_asset_client_get_daily_stats_success():
-    """get_daily_stats가 일별 통계 응답을 올바른 DailyStatsResponse 모델로 변환하는지 검증합니다."""
-    mock_payload = [
-        {
-            "date": "2026-09-10",
-            "contribution": 0.0,
-            "profit": 1200000.0,
-            "roi": 0.85,
-            "assets": 135000000.0,
-            "increase": 1200000.0,
-        },
-        {
-            "date": "2026-09-11",
-            "contribution": 1000000.0,
-            "profit": -500000.0,
-            "roi": -0.35,
-            "assets": 135500000.0,
-            "increase": 500000.0,
-        },
-    ]
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("GET", "http://localhost:8000/api/dashboard/daily"),
+async def test_asset_client_get_daily_stats_success(asgi_query_adapter, db_session, portfolio_builder):
+    """get_daily_stats가 실제 /api/dashboard/daily 응답을 DailyStatsResponse 모델로 변환하는지 검증합니다."""
+    acc = portfolio_builder.with_account(name="일별계좌", provider="키움증권")
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=datetime.date(2026, 9, 10),
+        period_deposit=0.0,
+        total_valuation=135000000.0,
+        total_profit=1200000.0,
     )
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=datetime.date(2026, 9, 11),
+        period_deposit=1000000.0,
+        total_valuation=135500000.0,
+        total_profit=-500000.0,
+    )
+    db_session.commit()
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        resp = await adapter.get_daily_stats(all_data=True)
-        await adapter.aclose()
+    resp = await asgi_query_adapter.get_daily_stats(all_data=True)
 
-        assert isinstance(resp, DailyStatsResponse)
-        assert len(resp.stats) == 2
-        assert resp.stats[0].date == "2026-09-10"
-        assert resp.stats[1].profit == -500000.0
-        # params에 all=true 전달 확인
-        mock_get.assert_awaited_once()
-        assert mock_get.await_args[1]["params"]["all"] == "true"
+    assert isinstance(resp, DailyStatsResponse)
+    assert len(resp.stats) == 2
+    dates = {s.date for s in resp.stats}
+    assert {"2026-09-10", "2026-09-11"}.issubset(dates)
 
 
 @pytest.mark.asyncio
-async def test_asset_client_get_snapshots_success():
-    """get_snapshots가 스냅샷 목록 응답을 올바른 SnapshotsResponse 모델로 변환하는지 검증합니다."""
-    mock_payload = [
-        {
-            "id": 1,
-            "account_id": 10,
-            "snapshot_date": "2026-09-11",
-            "period_deposit": 1000000.0,
-            "total_valuation": 50000000.0,
-            "total_profit": 5000000.0,
-        }
-    ]
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("GET", "http://localhost:8000/api/db/snapshots"),
+async def test_asset_client_get_snapshots_success(asgi_query_adapter, db_session, portfolio_builder):
+    """get_account_snapshots가 실제 /api/db/snapshots 응답을 SnapshotsResponse 모델로 변환하는지 검증합니다."""
+    acc = portfolio_builder.with_account(name="스냅샷계좌", provider="키움증권")
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=datetime.date(2026, 9, 11),
+        period_deposit=1000000.0,
+        total_valuation=50000000.0,
+        total_profit=5000000.0,
     )
+    db_session.commit()
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        resp = await adapter.get_account_snapshots()
-        await adapter.aclose()
+    resp = await asgi_query_adapter.get_account_snapshots()
 
-        assert isinstance(resp, SnapshotsResponse)
-        assert len(resp.snapshots) == 1
-        assert resp.snapshots[0].snapshot_date == "2026-09-11"
-        assert resp.snapshots[0].total_valuation == 50000000.0
+    assert isinstance(resp, SnapshotsResponse)
+    assert len(resp.snapshots) == 1
+    assert resp.snapshots[0].snapshot_date == "2026-09-11"
+    assert resp.snapshots[0].total_valuation == 50000000.0
 
 
 # ============================================================================

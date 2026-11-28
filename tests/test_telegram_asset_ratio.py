@@ -5,9 +5,10 @@ asset_client REST API 통신, MessageRenderer 마크다운 서식화,
 CLI 명령어 핸들러의 Typing 액션 및 에러 처리를 검증합니다.
 """
 
+import datetime
 import httpx
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 from src.asset_query import (
     AssetQueryError as AssetClientError,
@@ -16,6 +17,7 @@ from src.asset_query import (
     AssetSummaryResponse,
     HttpAssetQueryAdapter,
 )
+from src.backend.models import TargetRatio
 from src.backend.telegram.renderer import (
     MessageRenderer,
     render_asset_ratios,
@@ -34,132 +36,147 @@ from src.backend.config import TelegramConfig
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_asset_client_get_asset_summary_success():
-    """get_asset_summary가 백엔드 API 응답을 올바른 Pydantic 모델로 변환하는지 검증합니다."""
-    mock_payload = {
-        "total_valuation_krw": 150000000.0,
-        "total_contribution": 30000000.0,
-        "initial_base_asset": 70000000.0,
-        "total_profit": 50000000.0,
-        "cumulative_roi": 50.0,
-        "contribution_ratio": 66.7,
-        "profit_ratio": 33.3,
-        "exchange_rate": {"rate": 1350.5, "date": "2026-09-11"},
-        "latest_price_date": "2026-09-11",
-    }
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("GET", "http://localhost:8000/api/dashboard/summary"),
+async def test_asset_client_get_asset_summary_success(
+    asgi_query_adapter, db_session, portfolio_builder, fake_market_adapter
+):
+    """get_asset_summary가 실제 /api/dashboard/summary 응답을 올바른 Pydantic 모델로 변환하는지 검증합니다."""
+    today = datetime.date.today()
+    acc = portfolio_builder.with_account(name="테스트계좌", provider="키움증권")
+    krw = portfolio_builder.with_cash_asset("KRW")
+    samsung = portfolio_builder.with_asset(ticker="005930", name="삼성전자", country="KR")
+    portfolio_builder.with_exchange_rate(1350.5, currency="USD", rate_date=today)
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=krw,
+        tx_type="INITIAL_BALANCE",
+        quantity=100000000.0,
+        price=1.0,
+        total_amount=100000000.0,
+        currency="KRW",
+        transaction_date=today - datetime.timedelta(days=10),
     )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=samsung,
+        tx_type="BUY",
+        quantity=100.0,
+        price=70000.0,
+        total_amount=7000000.0,
+        currency="KRW",
+        transaction_date=today - datetime.timedelta(days=5),
+    )
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=today - datetime.timedelta(days=10),
+        period_deposit=100000000.0,
+        total_valuation=100000000.0,
+        total_profit=0.0,
+    )
+    db_session.commit()
+    fake_market_adapter.set_current_price("005930", 80000.0, 2.0)
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        summary = await adapter.get_asset_summary()
-        await adapter.aclose()
+    summary = await asgi_query_adapter.get_asset_summary()
 
-        assert isinstance(summary, AssetSummaryResponse)
-        assert summary.total_valuation_krw == 150000000.0
-        assert summary.total_principal == 100000000.0  # 70000000 + 30000000
-        assert summary.total_profit == 50000000.0
-        assert summary.cumulative_roi == 50.0
-        assert summary.exchange_rate["rate"] == 1350.5
-        assert summary.latest_price_date == "2026-09-11"
+    assert isinstance(summary, AssetSummaryResponse)
+    # 현금(93,000,000) + 삼성전자(100 * 80,000 = 8,000,000) = 101,000,000
+    assert summary.total_valuation_krw == 101000000.0
+    assert summary.total_principal == 100000000.0
+    assert summary.total_profit == 1000000.0
+    assert summary.cumulative_roi == 1.0
+    assert summary.exchange_rate["rate"] == 1350.5
 
 
 @pytest.mark.asyncio
-async def test_asset_client_get_asset_ratios_success():
-    """get_asset_ratios가 백엔드 API 응답을 올바른 Pydantic 모델로 변환하는지 검증합니다."""
-    mock_payload = {
-        "total_valuation": 100000000.0,
-        "total_target": 100000000.0,
-        "additional_cash": 0.0,
-        "major_results": [
-            {
-                "category": "주식",
-                "current_amt": 60000000.0,
-                "current_ratio": 60.0,
-                "target_percentage": 50.0,
-                "target_amt": 50000000.0,
-                "diff_amt": 10000000.0,
-            },
-            {
-                "category": "채권",
-                "current_amt": 40000000.0,
-                "current_ratio": 40.0,
-                "target_percentage": 50.0,
-                "target_amt": 50000000.0,
-                "diff_amt": -10000000.0,
-            },
-        ],
-        "sub_results": [
-            {
-                "category": "국내주식",
-                "parent_category": "주식",
-                "current_amt": 30000000.0,
-                "current_ratio": 30.0,
-                "target_percentage": 25.0,
-                "target_amt": 25000000.0,
-                "diff_amt": 5000000.0,
-            }
-        ],
-    }
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("GET", "http://localhost:8000/api/ratios/rebalancing"),
+async def test_asset_client_get_asset_ratios_success(
+    asgi_query_adapter, db_session, portfolio_builder, fake_market_adapter
+):
+    """get_asset_ratios가 실제 /api/ratios/rebalancing 응답을 올바른 Pydantic 모델로 변환하는지 검증합니다."""
+    today = datetime.date.today()
+    acc = portfolio_builder.with_account(name="비중계좌", provider="키움증권")
+    krw = portfolio_builder.with_cash_asset("KRW")
+    samsung = portfolio_builder.with_asset(
+        ticker="005930",
+        name="삼성전자",
+        country="KR",
+        major_category="주식",
+        sub_category="코어(지수)",
     )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=krw,
+        tx_type="INITIAL_BALANCE",
+        quantity=10000000.0,
+        price=1.0,
+        total_amount=10000000.0,
+        currency="KRW",
+        transaction_date=today - datetime.timedelta(days=5),
+    )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=samsung,
+        tx_type="BUY",
+        quantity=100.0,
+        price=60000.0,
+        total_amount=6000000.0,
+        currency="KRW",
+        transaction_date=today - datetime.timedelta(days=3),
+    )
+    db_session.add_all([
+        TargetRatio(category_name="주식", category_type="major", target_percentage=50.0),
+        TargetRatio(category_name="현금", category_type="major", target_percentage=50.0),
+        TargetRatio(
+            category_name="코어(지수)",
+            category_type="sub",
+            parent_category="주식",
+            target_percentage=50.0,
+        ),
+    ])
+    db_session.commit()
+    fake_market_adapter.set_current_price("005930", 60000.0, 0.0)
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        ratios = await adapter.get_asset_ratios()
-        await adapter.aclose()
+    ratios = await asgi_query_adapter.get_asset_ratios()
 
-        assert isinstance(ratios, AssetRatiosResponse)
-        assert ratios.total_valuation == 100000000.0
-        assert len(ratios.major_results) == 2
-        assert ratios.major_results[0].category == "주식"
-        assert ratios.major_results[0].diff_amt == 10000000.0
-        assert len(ratios.sub_results) == 1
-        assert ratios.sub_results[0].parent_category == "주식"
+    assert isinstance(ratios, AssetRatiosResponse)
+    assert ratios.total_valuation == 10000000.0
+    assert len(ratios.major_results) == 2
+    stock_major = next(r for r in ratios.major_results if r.category == "주식")
+    assert stock_major.current_amt == 6000000.0
+    assert stock_major.diff_amt == -1000000.0
+    assert len(ratios.sub_results) == 1
+    assert ratios.sub_results[0].parent_category == "주식"
 
 
 @pytest.mark.asyncio
 async def test_asset_client_http_error_handling():
     """백엔드 API 서버 오류(HTTP 500) 시 AssetClientError가 발생하는지 검증합니다."""
-    mock_resp = httpx.Response(
-        status_code=500,
-        text="Internal Server Error",
-        request=httpx.Request("GET", "http://localhost:8000/api/dashboard/summary"),
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(status_code=500, text="Internal Server Error")
     )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.side_effect = httpx.HTTPStatusError(
-            "Internal Server Error", request=mock_resp.request, response=mock_resp
-        )
-        adapter = HttpAssetQueryAdapter()
+    adapter = HttpAssetQueryAdapter(base_url="http://testserver", transport=transport)
+    try:
         with pytest.raises(AssetClientError) as exc_info:
             await adapter.get_asset_summary()
-        await adapter.aclose()
-
         assert "AssetManager API 호출 실패 (HTTP 오류 코드: 500)" in str(exc_info.value)
+    finally:
+        await adapter.aclose()
 
 
 @pytest.mark.asyncio
 async def test_asset_client_network_error_handling():
     """백엔드 API 서버 연결 실패 시 AssetClientError가 발생하는지 검증합니다."""
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.side_effect = httpx.ConnectError("Connection refused")
-        adapter = HttpAssetQueryAdapter()
+    def _raise(_req):
+        raise httpx.ConnectError("Connection refused")
+
+    adapter = HttpAssetQueryAdapter(
+        base_url="http://testserver",
+        transport=httpx.MockTransport(_raise),
+    )
+    try:
         with pytest.raises(AssetClientError) as exc_info:
             await adapter.get_asset_summary()
-        await adapter.aclose()
-
         assert "연결 네트워크 오류" in str(exc_info.value)
+    finally:
+        await adapter.aclose()
 
 
 # ============================================================================

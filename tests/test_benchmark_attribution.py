@@ -3,7 +3,6 @@
 
 import datetime
 import pytest
-from unittest.mock import patch
 from sqlalchemy.orm import Session
 
 from src.backend.models import (
@@ -19,13 +18,10 @@ from src.backend.market import MarketDataProvider, MarketCalendar, FakeMarketAda
 from src.backend.services.benchmark_service import BenchmarkService
 
 
-
 @pytest.fixture(autouse=True)
-def mock_external_market_adapters():
-    """테스트 실행 중 외부 통신을 방지하기 위해 어댑터를 모킹합니다."""
-    with patch("src.backend.market.adapters.yfinance.YahooFinanceAdapter.get_historical_prices", return_value=[]), \
-         patch("src.backend.market.adapters.kiwoom.KiwoomAdapter.get_historical_prices", return_value=[]):
-        yield
+def override_market_provider(asgi_app):
+    """테스트 실행 중 외부 통신을 방지하기 위해 FakeMarketAdapter 기반 프로바이더를 주입합니다."""
+    yield
 
 
 @pytest.fixture

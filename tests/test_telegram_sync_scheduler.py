@@ -38,96 +38,78 @@ from src.backend.telegram.scheduler import MarketCloseScheduler
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_asset_client_sync_kiwoom_transactions_success():
-    """sync_kiwoom_transactions가 백엔드 API 응답을 KiwoomSyncResponse 모델로 올바르게 변환하는지 검증합니다."""
-    mock_payload = {
-        "status": "success",
-        "success_count": 2,
-        "pending_count": 1,
-        "synced_transactions": [
-            {
-                "type": "BUY",
-                "asset_name": "삼성전자",
-                "quantity": 10.0,
-                "price": 70000.0,
-                "total_amount": 700000.0,
-                "currency": "KRW",
-                "is_manual_matched": False,
-                "traded_at": "2026-09-12 14:30",
-            },
-            {
-                "type": "INTEREST",
-                "asset_name": "Apple Inc.",
-                "quantity": 0.0,
-                "price": 50.22,
-                "total_amount": 50.22,
-                "currency": "USD",
-                "is_manual_matched": True,
-                "traded_at": "2026-09-11 23:15",
-            },
-        ],
-        "unregistered_assets": [
-            {
-                "ticker": "000660",
-                "name": "SK하이닉스",
-                "type": "BUY",
-                "quantity": 5.0,
-                "price": 180000.0,
-                "total_amount": 900000.0,
-                "currency": "KRW",
-                "traded_at": "2026-09-12 11:20",
-            }
-        ],
-        "failed_accounts": [
-            {"account_name": "연금저축계좌", "error": "계좌 비밀번호 오류"}
-        ],
-    }
+async def test_asset_client_sync_kiwoom_transactions_success(asgi_query_adapter, monkeypatch):
+    """sync_kiwoom_transactions가 실제 POST /api/kiwoom/sync-transactions를 통과해 KiwoomSyncResponse로 변환되는지 검증합니다."""
+    async def _fake_sync(_self, _db, days=7):
+        assert days == 7
+        return {
+            "status": "success",
+            "success_count": 2,
+            "pending_count": 1,
+            "synced_transactions": [
+                {
+                    "type": "BUY",
+                    "asset_name": "삼성전자",
+                    "quantity": 10.0,
+                    "price": 70000.0,
+                    "total_amount": 700000.0,
+                    "currency": "KRW",
+                    "is_manual_matched": False,
+                    "traded_at": "2026-09-12 14:30",
+                },
+                {
+                    "type": "INTEREST",
+                    "asset_name": "Apple Inc.",
+                    "quantity": 0.0,
+                    "price": 50.22,
+                    "total_amount": 50.22,
+                    "currency": "USD",
+                    "is_manual_matched": True,
+                    "traded_at": "2026-09-11 23:15",
+                },
+            ],
+            "unregistered_assets": [
+                {
+                    "ticker": "000660",
+                    "name": "SK하이닉스",
+                    "type": "BUY",
+                    "quantity": 5.0,
+                    "price": 180000.0,
+                    "total_amount": 900000.0,
+                    "currency": "KRW",
+                    "traded_at": "2026-09-12 11:20",
+                }
+            ],
+            "failed_accounts": [
+                {"account_name": "연금저축계좌", "error": "계좌 비밀번호 오류"}
+            ],
+        }
 
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=mock_payload,
-        request=httpx.Request("POST", "http://localhost:8000/api/kiwoom/sync-transactions"),
+    monkeypatch.setattr(
+        "src.backend.routers.kiwoom.KiwoomTransactionService.sync_transactions",
+        _fake_sync,
     )
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
-        mock_post.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        resp = await adapter.sync_kiwoom_transactions(days=7)
-        await adapter.aclose()
+    resp = await asgi_query_adapter.sync_kiwoom_transactions(days=7)
 
-        assert isinstance(resp, KiwoomSyncResponse)
-        assert resp.status == "success"
-        assert resp.success_count == 2
-        assert resp.pending_count == 1
-        assert len(resp.synced_transactions) == 2
-        assert resp.synced_transactions[0].asset_name == "삼성전자"
-        assert resp.synced_transactions[0].traded_at == "2026-09-12 14:30"
-        assert len(resp.unregistered_assets) == 1
-        assert resp.unregistered_assets[0].ticker == "000660"
-        assert len(resp.failed_accounts) == 1
-        assert resp.failed_accounts[0].account_name == "연금저축계좌"
-
-        # Query params 검증
-        mock_post.assert_called_once()
-        call_kwargs = mock_post.call_args.kwargs
-        assert call_kwargs.get("params") == {"days": 7}
+    assert isinstance(resp, KiwoomSyncResponse)
+    assert resp.status == "success"
+    assert resp.success_count == 2
+    assert resp.pending_count == 1
+    assert len(resp.synced_transactions) == 2
+    assert resp.synced_transactions[0].asset_name == "삼성전자"
+    assert resp.synced_transactions[0].traded_at == "2026-09-12 14:30"
+    assert len(resp.unregistered_assets) == 1
+    assert resp.unregistered_assets[0].ticker == "000660"
+    assert len(resp.failed_accounts) == 1
+    assert resp.failed_accounts[0].account_name == "연금저축계좌"
 
 
 @pytest.mark.asyncio
-async def test_asset_client_sync_kiwoom_transactions_error():
-    """백엔드 오류 시 AssetClientError가 발생하는지 검증합니다."""
-    mock_resp = httpx.Response(
-        status_code=500,
-        text="Internal Server Error",
-        request=httpx.Request("POST", "http://localhost:8000/api/kiwoom/sync-transactions"),
-    )
-
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
-        mock_post.return_value = mock_resp
-        adapter = HttpAssetQueryAdapter()
-        with pytest.raises(AssetClientError):
-            await adapter.sync_kiwoom_transactions(days=3)
-        await adapter.aclose()
+async def test_asset_client_sync_kiwoom_transactions_error(asgi_query_adapter):
+    """유효하지 않은 파라미터(days=0 -> 400)로 실제 백엔드 오류 발생 시 AssetClientError가 발생하는지 검증합니다."""
+    with pytest.raises(AssetClientError):
+        await asgi_query_adapter.sync_kiwoom_transactions(days=0)
 
 
 # ============================================================================

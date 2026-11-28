@@ -7,6 +7,7 @@ from typing import List, Dict, Any, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from src.backend.market import MarketDataProvider
 from src.backend.models import ExchangeRate, HistoricalPrice
 from src.backend.services.benchmark_service import BenchmarkService
 from src.backend.services.timeseries_metrics import (
@@ -25,14 +26,15 @@ DXY_TICKER = "DX-Y.NYB"
 class MarketAnalysisService:
     """주요 시장 지수(^GSPC, ^IXIC, ^KS11, ^KQ11)의 데이터 분석 서비스를 제공합니다."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, provider: Optional[MarketDataProvider] = None):
         """MarketAnalysisService를 초기화합니다.
 
         Args:
             db (Session): 데이터베이스 세션 객체
+            provider (Optional[MarketDataProvider]): 마켓 데이터 프로바이더 인스턴스
         """
         self.db = db
-        self.benchmark_service = BenchmarkService(db)
+        self.benchmark_service = BenchmarkService(db, provider=provider)
 
     async def get_historical_data(
         self, ticker: str, start_date: datetime.date, end_date: datetime.date

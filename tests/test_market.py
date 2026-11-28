@@ -1,67 +1,28 @@
 # -*- coding: utf-8 -*-
 """시장 지수 및 휴장일 조회 API의 단위 테스트 모듈입니다."""
 
+import datetime
 import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch
+
+from src.backend.main import app
+from src.backend.market import FakeMarketAdapter, MarketDataProvider, get_market_provider
 
 
 @pytest.fixture
-def mock_yfinance():
-    """yfinance.Tickers 호출을 모킹하기 위한 픽스처입니다."""
-    with patch("yfinance.Tickers") as mock_tickers_cls:
-        # Mock Tickers 인스턴스
-        mock_instance = MagicMock()
-        mock_tickers_cls.return_value = mock_instance
-        
-        # KOSPI (^KS11) mock
-        mock_kospi = MagicMock()
-        mock_kospi.fast_info = {
-            "last_price": 2700.50,
-            "previous_close": 2667.16  # (2700.50 / 2667.16 - 1) * 100 = 1.25%
-        }
-        
-        # KOSDAQ (^KQ11) mock
-        mock_kosdaq = MagicMock()
-        mock_kosdaq.fast_info = {
-            "last_price": 850.20,
-            "previous_close": 854.04  # (850.20 / 854.04 - 1) * 100 = -0.45%
-        }
+def market_client(client, asgi_app):
+    """FakeMarketAdapter 기반 MarketDataProvider가 주입된 TestClient를 제공합니다."""
+    return client
 
-        # S&P 500 (^GSPC) mock
-        mock_sp500 = MagicMock()
-        mock_sp500.fast_info = {
-            "last_price": 5000.00,
-            "previous_close": 4950.00  # (5000 / 4950 - 1) * 100 = 1.01%
-        }
 
-        # NASDAQ (^IXIC) mock
-        mock_nasdaq = MagicMock()
-        mock_nasdaq.fast_info = {
-            "last_price": 16000.00,
-            "previous_close": 16100.00  # (16000 / 16100 - 1) * 100 = -0.62%
-        }
+def test_get_market_indices_kr_success(market_client, fake_market_adapter):
+    """한국 지수가 FakeMarketAdapter에 설정된 값을 기준으로 정상적으로 반환되는지 확인합니다."""
+    fake_market_adapter.set_market_indices([
+        {"index_name": "KOSPI", "current_price": 2700.50, "change_rate": 1.25},
+        {"index_name": "KOSDAQ", "current_price": 850.20, "change_rate": -0.45},
+    ], country="KR")
 
-        # DOW JONES (^DJI) mock
-        mock_dow = MagicMock()
-        mock_dow.fast_info = {
-            "last_price": 39000.00,
-            "previous_close": 39000.00  # (39000 / 39000 - 1) * 100 = 0.0%
-        }
-        
-        # Tickers 인스턴스의 tickers 딕셔너리 모킹
-        mock_instance.tickers = {
-            "^KS11": mock_kospi,
-            "^KQ11": mock_kosdaq,
-            "^GSPC": mock_sp500,
-            "^IXIC": mock_nasdaq,
-            "^DJI": mock_dow
-        }
-        
-        yield mock_instance
-
-def test_get_market_indices_kr_success(mock_yfinance, client):
-    """한국 지수가 모킹된 값을 기준으로 정상적으로 반환되는지 확인합니다."""
-    response = client.get("/api/market/indices")
+    response = market_client.get("/api/market/indices")
     assert response.status_code == 200
     
     data = response.json()
@@ -77,9 +38,16 @@ def test_get_market_indices_kr_success(mock_yfinance, client):
     assert data[1]["current_price"] == 850.20
     assert data[1]["change_rate"] == -0.45
 
-def test_get_market_indices_us_success(mock_yfinance, client):
-    """미국 지수가 모킹된 값을 기준으로 정상적으로 반환되는지 확인합니다."""
-    response = client.get("/api/market/indices?country=US")
+
+def test_get_market_indices_us_success(market_client, fake_market_adapter):
+    """미국 지수가 FakeMarketAdapter에 설정된 값을 기준으로 정상적으로 반환되는지 확인합니다."""
+    fake_market_adapter.set_market_indices([
+        {"index_name": "S&P 500", "current_price": 5000.00, "change_rate": 1.01},
+        {"index_name": "NASDAQ", "current_price": 16000.00, "change_rate": -0.62},
+        {"index_name": "DOW JONES", "current_price": 39000.00, "change_rate": 0.0},
+    ], country="US")
+
+    response = market_client.get("/api/market/indices?country=US")
     assert response.status_code == 200
     
     data = response.json()
@@ -100,9 +68,20 @@ def test_get_market_indices_us_success(mock_yfinance, client):
     assert data[2]["current_price"] == 39000.00
     assert data[2]["change_rate"] == 0.0
 
-def test_get_market_indices_failure_kr(client):
+
+class _FailingIndicesAdapter(FakeMarketAdapter):
+    """지수 조회 시 예외를 발생시키는 테스트용 어댑터입니다."""
+
+    async def get_market_indices(self, country: str = "KR"):
+        raise RuntimeError("API Error")
+
+
+def test_get_market_indices_failure_kr(client, db_session):
     """KR 지수 호출 실패 시 KOSPI/KOSDAQ 기본값이 정상적으로 반환되는지 확인합니다."""
-    with patch("yfinance.Tickers", side_effect=Exception("API Error")):
+    failing = _FailingIndicesAdapter()
+    provider = MarketDataProvider(db=db_session, kr_adapter=failing, us_adapter=failing)
+    app.dependency_overrides[get_market_provider] = lambda: provider
+    try:
         response = client.get("/api/market/indices?country=KR")
         assert response.status_code == 200
         
@@ -114,10 +93,16 @@ def test_get_market_indices_failure_kr(client):
         assert data[1]["index_name"] == "KOSDAQ"
         assert data[1]["current_price"] == 0.0
         assert data[1]["change_rate"] == 0.0
+    finally:
+        app.dependency_overrides.pop(get_market_provider, None)
 
-def test_get_market_indices_failure_us(client):
+
+def test_get_market_indices_failure_us(client, db_session):
     """US 지수 호출 실패 시 미국 3대 지수 기본값이 정상적으로 반환되는지 확인합니다."""
-    with patch("yfinance.Tickers", side_effect=Exception("API Error")):
+    failing = _FailingIndicesAdapter()
+    provider = MarketDataProvider(db=db_session, kr_adapter=failing, us_adapter=failing)
+    app.dependency_overrides[get_market_provider] = lambda: provider
+    try:
         response = client.get("/api/market/indices?country=US")
         assert response.status_code == 200
         
@@ -132,6 +117,8 @@ def test_get_market_indices_failure_us(client):
         assert data[2]["index_name"] == "DOW JONES"
         assert data[2]["current_price"] == 0.0
         assert data[2]["change_rate"] == 0.0
+    finally:
+        app.dependency_overrides.pop(get_market_provider, None)
 
 def test_get_market_indices_invalid_country(client):
     """지원하지 않는 국가 코드가 입력된 경우 400 에러를 반환하는지 확인합니다."""
@@ -232,52 +219,27 @@ def test_check_market_holiday_no_date_timezone(client):
         assert data_kr["description"] == "영업일"
 
 
-def test_get_market_history_success_multi_tickers_with_vix(client):
+def test_get_market_history_success_multi_tickers_with_vix(market_client, fake_market_adapter):
     """/api/market/history가 다중 티커 및 ^VIX 조회를 정상 처리하는지 검증합니다."""
-    import datetime
-    from collections import namedtuple
+    d1 = datetime.date(2026, 7, 16)
+    d2 = datetime.date(2026, 7, 17)
+    fake_market_adapter.set_historical_prices("^VIX", {d1: 15.5, d2: 14.8})
+    fake_market_adapter.set_historical_prices("^GSPC", {d1: 5500.0, d2: 5550.0})
+    fake_market_adapter.set_historical_prices("^IXIC", {d1: 18000.0, d2: 18200.0})
+    fake_market_adapter.set_historical_prices("^DJI", {d1: 40000.0, d2: 40200.0})
 
-    FakePrice = namedtuple("FakePrice", ["price_date", "close_price"])
-
-    async def mock_get_historical_prices(self, ticker, s_date, e_date):
-        if ticker == "^VIX":
-            return [
-                FakePrice(price_date=datetime.date(2026, 7, 17), close_price=15.5),
-                FakePrice(price_date=datetime.date(2026, 7, 18), close_price=14.8),
-            ]
-        elif ticker == "^GSPC":
-            return [
-                FakePrice(price_date=datetime.date(2026, 7, 17), close_price=5500.0),
-                FakePrice(price_date=datetime.date(2026, 7, 18), close_price=5550.0),
-            ]
-        elif ticker == "^IXIC":
-            return [
-                FakePrice(price_date=datetime.date(2026, 7, 17), close_price=18000.0),
-                FakePrice(price_date=datetime.date(2026, 7, 18), close_price=18200.0),
-            ]
-        elif ticker == "^DJI":
-            return [
-                FakePrice(price_date=datetime.date(2026, 7, 17), close_price=40000.0),
-                FakePrice(price_date=datetime.date(2026, 7, 18), close_price=40200.0),
-            ]
-        return []
-
-    with patch(
-        "src.backend.services.benchmark_service.BenchmarkService.get_historical_prices",
-        new=mock_get_historical_prices,
-    ):
-        response = client.get(
-            "/api/market/history?tickers=^GSPC,^IXIC,^DJI,^VIX&start_date=2026-07-14&end_date=2026-07-18"
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert "^GSPC" in data
-        assert "^IXIC" in data
-        assert "^DJI" in data
-        assert "^VIX" in data
-        assert len(data["^VIX"]) == 2
-        assert data["^VIX"][-1]["close_price"] == 14.8
-        assert data["^GSPC"][-1]["close_price"] == 5550.0
+    response = market_client.get(
+        "/api/market/history?tickers=^GSPC,^IXIC,^DJI,^VIX&start_date=2026-07-14&end_date=2026-07-17"
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert "^GSPC" in data
+    assert "^IXIC" in data
+    assert "^DJI" in data
+    assert "^VIX" in data
+    assert len(data["^VIX"]) == 2
+    assert data["^VIX"][-1]["close_price"] == 14.8
+    assert data["^GSPC"][-1]["close_price"] == 5550.0
 
 
 def test_get_market_history_invalid_date(client):

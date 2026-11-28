@@ -1,8 +1,11 @@
 import pytest
+import pytest_asyncio
+import httpx
 import os
 from fastapi.testclient import TestClient
 from src.backend.database import Base, engine, SessionLocal, get_db
 from src.backend.main import app
+from src.backend.market import get_market_provider
 
 @pytest.fixture
 def client():
@@ -128,5 +131,48 @@ def seeded_expense_categories(db_session):
     from tests.builders import seed_expense_categories
 
     return seed_expense_categories(db_session)
+
+
+@pytest.fixture
+def asgi_app(fake_market_provider):
+    """FakeMarketAdapter 기반 프로바이더가 주입된 FastAPI 앱 인스턴스를 제공합니다."""
+    app.dependency_overrides[get_market_provider] = lambda: fake_market_provider
+    try:
+        yield app
+    finally:
+        app.dependency_overrides.pop(get_market_provider, None)
+
+
+@pytest_asyncio.fixture
+async def asgi_query_adapter(asgi_app):
+    """실제 FastAPI 앱 + 인메모리 SQLite를 ASGITransport로 관통하는 HttpAssetQueryAdapter를 제공합니다."""
+    from src.asset_query import HttpAssetQueryAdapter
+
+    adapter = HttpAssetQueryAdapter(
+        base_url="http://testserver",
+        transport=httpx.ASGITransport(app=asgi_app),
+    )
+    try:
+        yield adapter
+    finally:
+        await adapter.aclose()
+
+
+@pytest_asyncio.fixture
+async def asgi_mcp_client(asgi_app):
+    """MCP 공용 싱글톤 query_adapter를 인메모리 ASGITransport 어댑터로 전환합니다."""
+    from src.mcp.client import query_adapter
+
+    orig_base_url = query_adapter._base_url
+    orig_transport = query_adapter._transport
+    await query_adapter.aclose()
+    query_adapter._base_url = "http://testserver"
+    query_adapter._transport = httpx.ASGITransport(app=asgi_app)
+    try:
+        yield query_adapter
+    finally:
+        await query_adapter.aclose()
+        query_adapter._base_url = orig_base_url
+        query_adapter._transport = orig_transport
 
 

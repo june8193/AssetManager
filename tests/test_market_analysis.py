@@ -2,8 +2,6 @@
 """지표분석 서비스 및 API 엔드포인트에 대한 TDD 테스트 모듈입니다."""
 
 import datetime
-from unittest.mock import AsyncMock, patch
-import pandas as pd
 import pytest
 from sqlalchemy.orm import Session
 
@@ -11,13 +9,10 @@ from src.backend.models import HistoricalPrice
 from src.backend.services.market_analysis_service import MarketAnalysisService
 
 
-
 @pytest.fixture(autouse=True)
-def mock_external_market_adapters():
-    """테스트 실행 중 외부 yfinance/키움 통신을 방지하기 위해 어댑터를 모킹합니다."""
-    with patch("src.backend.market.adapters.yfinance.YahooFinanceAdapter.get_historical_prices", return_value=[]), \
-         patch("src.backend.market.adapters.kiwoom.KiwoomAdapter.get_historical_prices", return_value=[]):
-        yield
+def override_market_provider(asgi_app):
+    """테스트 실행 중 외부 통신을 방지하기 위해 FakeMarketAdapter 기반 프로바이더를 주입합니다."""
+    yield
 
 
 def create_dummy_prices(db: Session, ticker: str, start_date: datetime.date, end_date: datetime.date, base_price: float, daily_change: float = 0.0):
@@ -44,11 +39,9 @@ def create_dummy_prices(db: Session, ticker: str, start_date: datetime.date, end
     return prices
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_historical_data_sampling(mock_download, db_session: Session):
+async def test_market_analysis_service_historical_data_sampling(db_session: Session, fake_market_provider):
     """3년 이하와 3년 초과 조회 시 각각 일별 및 주간 다운샘플링이 적절히 적용되는지 검증합니다."""
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
     ticker = "^GSPC"
     
     # 1. 2년치 데이터 생성 (3년 이하)
@@ -86,14 +79,12 @@ async def test_market_analysis_service_historical_data_sampling(mock_download, d
     assert len(res_4yr["labels"]) > 180
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_monthly_yearly_stats(mock_download, db_session: Session):
+async def test_market_analysis_service_monthly_yearly_stats(db_session: Session, fake_market_provider):
     """지수의 연도별 및 월별 상세 성과 통계가 독립 계산식 기준을 충족하는지 검증합니다.
     - 수익률: 기말 종가 / 전기(전월/전년) 기말 종가 - 1
     - MDD: 당기 내에서의 최대 낙폭
     """
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
     ticker = "^KS11"
     
     # 1월 데이터
@@ -136,11 +127,9 @@ async def test_market_analysis_service_monthly_yearly_stats(mock_download, db_se
     assert m_3["return_rate"] > 0
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_comparison_table(mock_download, db_session: Session):
+async def test_market_analysis_service_comparison_table(db_session: Session, fake_market_provider):
     """4대 지수의 연도별 수익률 비교 테이블 가공이 정상적으로 가동되는지 확인합니다."""
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
     
     tickers = ["^KS11", "^KQ11", "^GSPC", "^IXIC"]
     for t in tickers:
@@ -162,14 +151,12 @@ async def test_market_analysis_service_comparison_table(mock_download, db_sessio
 
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_comparison_table_batch_call_count_and_accuracy(mock_download, db_session: Session):
+async def test_market_analysis_service_comparison_table_batch_call_count_and_accuracy(db_session: Session, fake_market_provider):
     """get_index_comparison_table 호출 시 4대 지수 시세를 지수당 1회씩(총 4회)만 일괄 병렬 조회하고
 
     수익률 계산 및 내림차순 정렬이 정확한지 검증합니다.
     """
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
 
     # 기존 데이터 삭제
     db_session.query(HistoricalPrice).delete()
@@ -199,7 +186,7 @@ async def test_market_analysis_service_comparison_table_batch_call_count_and_acc
         spy_calls.append((ticker, start_date, end_date))
         return await original_get_historical_prices(ticker, start_date, end_date)
 
-    service.benchmark_service.get_historical_prices = AsyncMock(side_effect=spy_get_historical_prices)
+    service.benchmark_service.get_historical_prices = spy_get_historical_prices
 
     comp_table = await service.get_index_comparison_table()
 
@@ -234,11 +221,9 @@ async def test_market_analysis_service_comparison_table_batch_call_count_and_acc
 
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_dynamic_start_year(mock_download, db_session: Session):
+async def test_market_analysis_service_dynamic_start_year(db_session: Session, fake_market_provider):
     """4대 지수의 데이터가 존재하는 최초 연도 중 가장 최신 연도가 테이블의 시작 연도로 설정되는지 검증합니다."""
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
 
     # 기존 데이터 삭제
     db_session.query(HistoricalPrice).delete()
@@ -271,10 +256,8 @@ async def test_market_analysis_service_dynamic_start_year(mock_download, db_sess
     assert min(years) == 2019
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_endpoints(mock_download, db_session: Session, client):
+async def test_market_analysis_endpoints(db_session: Session, client):
     """지표분석 라우터 엔드포인트들이 성공적으로 응답을 반환하는지 통합 테스트합니다."""
-    mock_download.return_value = pd.DataFrame()
     ticker = "^GSPC"
     start_date = datetime.date(2025, 1, 1)
     end_date = datetime.date(2025, 3, 31)
@@ -313,11 +296,9 @@ async def test_market_analysis_endpoints(mock_download, db_session: Session, cli
 
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_historical_data_with_vix(mock_download, db_session: Session):
+async def test_market_analysis_service_historical_data_with_vix(db_session: Session, fake_market_provider):
     """지수 분석 historical 데이터에 날짜 1:1 매핑된 VIX 수치 배열이 포함되는지 검증합니다."""
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
     ticker = "^GSPC"
     start_date = datetime.date(2025, 1, 6)
     end_date = datetime.date(2025, 1, 10)
@@ -336,11 +317,9 @@ async def test_market_analysis_service_historical_data_with_vix(mock_download, d
 
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_vix_forward_fill_on_us_holiday(mock_download, db_session: Session):
+async def test_market_analysis_service_vix_forward_fill_on_us_holiday(db_session: Session, fake_market_provider):
     """한국 지수 조회 시 미국 휴장일(VIX 결측) 구간이 직전 유효 종가로 Forward-fill 보정되는지 검증합니다."""
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
     ticker = "^KS11"
     
     # 2025-07-01 (화) ~ 2025-07-08 (화) 평일 생성
@@ -373,11 +352,9 @@ async def test_market_analysis_service_vix_forward_fill_on_us_holiday(mock_downl
 
 
 @pytest.mark.asyncio
-@patch('yfinance.download')
-async def test_market_analysis_service_vix_weekly_downsampling(mock_download, db_session: Session):
+async def test_market_analysis_service_vix_weekly_downsampling(db_session: Session, fake_market_provider):
     """3년 초과 기간 조회 시 지수와 동일한 주간(Weekly) 다운샘플링이 VIX에도 적용되는지 검증합니다."""
-    mock_download.return_value = pd.DataFrame()
-    service = MarketAnalysisService(db_session)
+    service = MarketAnalysisService(db_session, provider=fake_market_provider)
     ticker = "^GSPC"
     start_4yr = datetime.date(2022, 1, 1)
     end_4yr = datetime.date(2025, 12, 31)

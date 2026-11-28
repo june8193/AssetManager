@@ -167,7 +167,8 @@ async def get_market_analysis_historical(
     ticker: str = Query(..., description="조회할 지수 티커"),
     start_date: Optional[str] = Query(None, description="시작일 (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="종료일 (YYYY-MM-DD)"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """특정 지수의 역사적 시계열 데이터 및 MDD 추이를 조회합니다."""
     try:
@@ -175,7 +176,7 @@ async def get_market_analysis_historical(
         s_date = datetime.datetime.strptime(start_date, "%Y-%m-%d").date() if start_date else datetime.date(2020, 1, 1)
         e_date = datetime.datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else today
         
-        service = MarketAnalysisService(db)
+        service = MarketAnalysisService(db, provider=provider)
         return await service.get_historical_data(ticker, s_date, e_date)
     except ValueError:
         raise HTTPException(status_code=400, detail="날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요.")
@@ -188,7 +189,8 @@ async def get_market_analysis_stats(
     ticker: str = Query(..., description="조회할 지수 티커"),
     start_date: Optional[str] = Query(None, description="시작일 (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="종료일 (YYYY-MM-DD)"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """특정 지수의 연도별/월별 성과 통계(수익률, 지수, MDD)를 조회합니다."""
     try:
@@ -196,7 +198,7 @@ async def get_market_analysis_stats(
         s_date = datetime.datetime.strptime(start_date, "%Y-%m-%d").date() if start_date else datetime.date(2020, 1, 1)
         e_date = datetime.datetime.strptime(end_date, "%Y-%m-%d").date() if end_date else today
         
-        service = MarketAnalysisService(db)
+        service = MarketAnalysisService(db, provider=provider)
         return await service.get_monthly_and_yearly_stats(ticker, s_date, e_date)
     except ValueError:
         raise HTTPException(status_code=400, detail="날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요.")
@@ -206,11 +208,12 @@ async def get_market_analysis_stats(
 
 @router.get("/analysis/comparison")
 async def get_market_analysis_comparison(
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """4대 지수의 연도별 수익률 비교 데이터를 조회합니다."""
     try:
-        service = MarketAnalysisService(db)
+        service = MarketAnalysisService(db, provider=provider)
         return await service.get_index_comparison_table()
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"지수 비교 테이블 조회 중 오류가 발생했습니다: {str(e)}")
@@ -220,7 +223,8 @@ async def get_market_analysis_comparison(
 async def get_market_analysis_exchange_rate(
     start_date: Optional[str] = Query(None, description="시작일 (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="종료일 (YYYY-MM-DD)"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """원/달러(USD/KRW) 환율 및 달러인덱스(DXY) 시계열과 고점/저점 대비 통계를 조회합니다."""
     try:
@@ -234,7 +238,7 @@ async def get_market_analysis_exchange_rate(
             except ValueError:
                 s_date = e_date - datetime.timedelta(days=365 * 3)
 
-        service = MarketAnalysisService(db)
+        service = MarketAnalysisService(db, provider=provider)
         return await service.get_exchange_rate_analysis(s_date, e_date)
     except ValueError:
         raise HTTPException(status_code=400, detail="날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요.")
@@ -247,7 +251,8 @@ async def get_market_history(
     tickers: str = Query(..., description="조회할 지수 티커 (콤마로 구분, 예: ^KS11,^GSPC)"),
     start_date: Optional[str] = Query(None, description="시작일 (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="종료일 (YYYY-MM-DD)"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """지정된 지수 티커들의 기간별 역사적 가격 및 실시간 현재가를 통합하여 조회합니다.
 
@@ -256,6 +261,7 @@ async def get_market_history(
         start_date (str, optional): 조회 시작일 (YYYY-MM-DD). 지정하지 않으면 30일 전.
         end_date (str, optional): 조회 종료일 (YYYY-MM-DD). 지정하지 않으면 오늘.
         db (Session): 데이터베이스 세션.
+        provider (MarketDataProvider): 마켓 데이터 프로바이더.
 
     Returns:
         Dict[str, List[MarketHistoryItem]]: 티커별 일자별 지수 데이터 매핑.
@@ -276,7 +282,7 @@ async def get_market_history(
     if not ticker_list:
         raise HTTPException(status_code=400, detail="유효한 티커가 입력되지 않았습니다.")
 
-    benchmark_service = BenchmarkService(db)
+    benchmark_service = BenchmarkService(db, provider=provider)
     results = {}
 
     # 3. 각 티커별 데이터 조회 및 병합
