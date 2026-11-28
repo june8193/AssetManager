@@ -66,17 +66,17 @@ description: 자산/포트폴리오 월간 종합 보고서(주간 시장 요약
    - **자산 비중 및 배분 현황 조회 (`get_asset_ratios`)**:
      - `get_asset_ratios` MCP 도구 호출
      - 주식, 현금 등 자산군별/소분류별 비중 및 리밸런싱 가이드 정보 추출
-3. **주요 보유 종목별 월간 성과 및 추정 기여도 산출 (MCP 도구 호출)**:
-   - 보유 종목별 `get_stock_history` MCP 도구 호출:
-     - 인자: `ticker="[종목코드/티커]"`, `start_date="[시작일]"`, `end_date="[종료일]"`
-     - 월초 대비 월말 주가 변동률 수집
-   - 종목별 추정 기여도(%p) = 비중(%) $\times$ 기간 수익률(%)
-   - Top 기여 종목 및 Bottom 부진 종목 도출
+3. **주요 보유 종목별 월간 성과 및 기여도 산출 (MCP 도구 호출)**:
+   - `get_benchmark_attribution` MCP 도구 호출:
+     - 인자: `as_of_date="[종료일]"` (예: `2026-07-31`)
+     - 단일 원장 엔진(LedgerEngine)의 실제 발생 손익(Actual P&L) 기반으로 산출된 `top_contributors_1m` 및 `top_detractors_1m` (필요 시 `holdings_attribution`의 `1M` 항목 포함) 데이터를 사용합니다.
+     - 기간 중 전량 매도된 종목(`status: "CLOSED"`, `weight: 0.0`)도 당월 손익이 발생한 경우 기여도 분석에 포함됩니다.
+   - Top 기여 종목 및 Bottom 부진 종목 도출 (`return` 및 `contribution` %p 활용)
 - **완료 검증 조건 (Completion Criterion)**:
   - [ ] `get_market_history` MCP 도구를 통해 주요 지수 및 `^VIX` 월간 시계열 데이터 수집 완료
   - [ ] 주요 지수 월간 변동률, VIX 월말 수치 및 변동폭(pt), High-Low Range 및 변동성 스파이크 이력 분석 완료
   - [ ] `get_daily_stats`, `get_portfolio_status`, `get_asset_ratios` MCP 도구를 통한 포트폴리오 월간 성과, 기말 상태, 자산 비중 조회 완료
-  - [ ] `get_stock_history` MCP 도구를 통한 주요 보유 종목 성과 및 추정 기여도 산출 완료
+  - [ ] `get_benchmark_attribution` MCP 도구를 통한 주요 보유 종목 1M 성과 및 실제 기여도 산출 완료
 
 ---
 
@@ -161,7 +161,8 @@ description: 자산/포트폴리오 월간 종합 보고서(주간 시장 요약
 
 ### 6단계: 텔레그램 발송 (Telegram Notification)
 1. **텔레그램 알림 전송**:
-   - `uv run python scripts/send_telegram.py "[마크다운보고서전문 + 생성파일경로]"` 실행
+   - 멀티라인 문자열 인자 전달 시 PowerShell 특수문자·줄바꿈 깨짐이 발생할 수 있으므로, 5단계에서 생성한 마크다운 보고서 파일 경로를 첫 번째 인자로 전달합니다 (`send_telegram.py`가 파일을 UTF-8로 읽어 발송함).
+   - `uv run python scripts/send_telegram.py "STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md"` 실행 (`STORAGE_DIR`은 2단계에서 획득한 실제 경로로 치환)
    - 로그 `"Telegram message sent successfully..."` 확인
 - **완료 검증 조건 (Completion Criterion)**:
   - [ ] 텔레그램 전송 성공 로그 확인 완료

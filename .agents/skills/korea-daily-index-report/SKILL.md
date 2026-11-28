@@ -53,7 +53,8 @@ description: 국내(KOSPI/KOSDAQ) 일일 지수 마감 보고서 작성 및 텔�
   - [ ] 지정된 경로에 마크다운 파일 생성이 완료되었는가?
 
 ### 3단계: 텔레그램 알림 전송 (Telegram Notification)
-- `uv run python scripts/send_telegram.py "[마크다운보고서전문 + 생성파일경로]"` 실행
+- 멀티라인 문자열 인자 전달 시 PowerShell 특수문자·줄바꿈 깨짐이 발생할 수 있으므로, 2단계에서 생성한 마크다운 보고서 파일 경로를 첫 번째 인자로 전달합니다 (`send_telegram.py`가 파일을 UTF-8로 읽어 발송함).
+- `uv run python scripts/send_telegram.py "STORAGE_DIR/reports/korea_market/daily/Korea_market_daily_report_YYYYMMDD.md"` 실행 (`STORAGE_DIR`은 2단계에서 획득한 실제 경로로 치환)
 - 로그 `"Telegram message sent successfully..."` 검증 후 종료
 - **완료 검증 조건 (Completion Criterion)**:
   - [ ] 텔레그램 전송 성공 로그가 확인되었는가?

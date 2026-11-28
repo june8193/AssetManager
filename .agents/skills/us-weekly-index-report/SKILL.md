@@ -83,7 +83,8 @@ description: 미국(S&P500/NASDAQ/DOW/VIX) 주간 지수 현황 보고서 작성
   - [ ] 표(Table) 서식 없이 독립 VIX 섹션(High-Low 변동 범위 및 공포/안정 추세 진단 포함)이 반영된 주간 마크다운 보고서 저장 완료
 
 ### 5단계: 텔레그램 전송 (Telegram Notification)
-- `uv run python scripts/send_telegram.py "[전문 + 파일경로]"` 실행
+- 멀티라인 문자열 인자 전달 시 PowerShell 특수문자·줄바꿈 깨짐이 발생할 수 있으므로, 4단계에서 생성한 마크다운 보고서 파일 경로를 첫 번째 인자로 전달합니다 (`send_telegram.py`가 파일을 UTF-8로 읽어 발송함).
+- `uv run python scripts/send_telegram.py "STORAGE_DIR/reports/us_market/weekly/US_market_weekly_report_YYYYMMDD.md"` 실행 (`STORAGE_DIR`은 2단계에서 획득한 실제 경로로 치환)
 - 로그 `"Telegram message sent successfully..."` 검증 후 종료
 - **완료 검증 조건 (Completion Criterion)**:
   - [ ] 텔레그램 전송 성공 로그 확인 완료
