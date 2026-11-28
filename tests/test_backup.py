@@ -1,11 +1,8 @@
 import pytest
-import json
-import tomllib
 import os
-import shutil
 import datetime
 from pathlib import Path
-from unittest.mock import patch, MagicMock, mock_open
+from src.backend.config import BackupConfig, DatabaseConfig, Settings
 from src.backend.services.backup_service import BackupService
 
 @pytest.fixture
@@ -24,21 +21,16 @@ def mock_db_file(tmp_path):
 
 @pytest.fixture
 def backup_service(temp_backup_dir, mock_db_file):
-    """테스트용 설정을 가진 BackupService 인스턴스를 생성합니다."""
-    settings = {
-        "backup": {
-            "interval_hours": 24,
-            "path": str(temp_backup_dir),
-            "max_files": 3
-        }
-    }
-    
-    with patch("builtins.open", mock_open()), \
-         patch("tomllib.load", return_value=settings):
-        service = BackupService()
-        # 테스트를 위해 DB 경로를 임시 경로로 변경
-        service.db_path = str(mock_db_file)
-        return service
+    """테스트용 설정을 주입한 BackupService 인스턴스를 생성합니다."""
+    settings = Settings(
+        database=DatabaseConfig(url=f"sqlite:///{mock_db_file}"),
+        backup=BackupConfig(
+            interval_hours=24,
+            path=str(temp_backup_dir),
+            max_files=3,
+        ),
+    )
+    return BackupService(settings=settings)
 
 def test_should_backup_initially(backup_service, temp_backup_dir):
     """백업이 하나도 없을 때 백업을 수행해야 함을 확인합니다."""
@@ -130,3 +122,45 @@ def test_backup_database_file_raises_if_file_not_found(tmp_path):
     non_existent = tmp_path / "not_found.db"
     with pytest.raises(FileNotFoundError):
         backup_database_file(non_existent)
+
+
+def test_backup_service_respects_settings_path_and_database_url(tmp_path, monkeypatch):
+    """BackupService가 SETTINGS_PATH 환경변수와 database.url을 존중하는지 검증합니다."""
+    custom_db = tmp_path / "custom_dir" / "my_assets.db"
+    custom_db.parent.mkdir(parents=True)
+    custom_db.write_text("custom db")
+    custom_backups = tmp_path / "custom_backups"
+
+    settings_file = tmp_path / "custom_settings.toml"
+    settings_file.write_text(
+        f'[database]\nurl = "sqlite:///{custom_db.as_posix()}"\n'
+        f'[backup]\ninterval_hours = 12\npath = "{custom_backups.as_posix()}"\nmax_files = 5\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SETTINGS_PATH", str(settings_file))
+
+    service = BackupService()
+    assert Path(service.db_path) == custom_db
+    assert service.backup_dir == custom_backups
+    assert service.interval_hours == 12
+    assert service.max_files == 5
+
+
+def test_backup_database_file_accepts_injected_settings_without_toml(tmp_path, monkeypatch):
+    """settings.toml 파일이 없어도 backup_database_file이 주입된 Settings로 동작하는지 검증합니다."""
+    from src.backend.services.backup_service import backup_database_file
+
+    monkeypatch.setenv("SETTINGS_PATH", str(tmp_path / "missing.toml"))
+    db_file = tmp_path / "injected.db"
+    db_file.write_text("injected db data")
+    backup_dir = tmp_path / "injected_backups"
+
+    injected = Settings(
+        database=DatabaseConfig(url=f"sqlite:///{db_file}"),
+        backup=BackupConfig(path=str(backup_dir)),
+    )
+    backup_path = backup_database_file(db_file, settings=injected)
+
+    assert backup_path.exists()
+    assert backup_path.parent == backup_dir
+    assert backup_path.read_text() == "injected db data"

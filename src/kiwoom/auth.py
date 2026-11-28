@@ -1,12 +1,9 @@
 import asyncio
-import os
-import json
-import tomllib
 import httpx
 import logging
 from datetime import datetime, timedelta
 from typing import Optional, Dict
-from pathlib import Path
+from src.backend.config import Settings, get_settings
 from src.utils import format_exception
 
 
@@ -16,26 +13,29 @@ class KiwoomAuthError(Exception):
 
 class KiwoomAuthManager:
     """키움증권 API 인증 및 모든 설정을 관리하는 싱글톤 클래스입니다.
-    
-    인증 정보 및 접속 URL 등 모든 설정은 프로젝트 루트의 settings.toml 파일에서 로드합니다.
+
+    통합 설정 모델(Settings)을 통해 인증 정보 및 접속 URL을 관리하며,
+    생성자 시점의 파일 I/O 없이 지연 로딩 또는 명시적 설정 주입을 지원합니다.
     """
-    
+
     _instance: Optional['KiwoomAuthManager'] = None
 
     @classmethod
     def reset(cls) -> None:
         """싱글톤 인스턴스를 초기화합니다."""
         cls._instance = None
-    
-    def __new__(cls):
+
+    def __new__(cls, settings: Optional[Settings] = None):
         if cls._instance is None:
             cls._instance = super(KiwoomAuthManager, cls).__new__(cls)
-            cls._init_manager(cls._instance)
+            cls._init_manager(cls._instance, settings=settings)
+        elif settings is not None:
+            cls._instance._apply_settings(settings)
         return cls._instance
 
     @staticmethod
-    def _init_manager(instance: 'KiwoomAuthManager'):
-        """인스턴스 초기화 로직 (한 번만 실행됨)"""
+    def _init_manager(instance: 'KiwoomAuthManager', settings: Optional[Settings] = None):
+        """인스턴스 초기화 로직 (파일 I/O 없이 상태만 초기화)"""
         instance.logger = logging.getLogger("KiwoomAuthManager")
         if not instance.logger.handlers:
             handler = logging.StreamHandler()
@@ -43,56 +43,61 @@ class KiwoomAuthManager:
             handler.setFormatter(formatter)
             instance.logger.addHandler(handler)
             instance.logger.setLevel(logging.INFO)
-            
+
         # 계좌별 토큰 캐싱 딕셔너리: {account_name: {"token": token, "expired_at": expired_at}}
         instance._tokens: Dict[str, Dict] = {}
-        
-        # URL 초기화 (settings.toml에서 로드 필수)
-        instance.base_url = None
-        instance.accounts_config = {}
-        
-        # settings.toml 로드
-        instance._load_credentials()
+        instance._settings: Optional[Settings] = None
+        instance._base_url: Optional[str] = None
+        instance._accounts_config: Dict[str, Dict] = {}
+        instance._loaded: bool = False
 
-    def _load_credentials(self):
-        """settings.toml 파일로부터 모든 인증 및 설정 정보를 로드합니다."""
-        project_root = Path(__file__).parent.parent.parent
-        env_path = os.getenv("SETTINGS_PATH")
-        settings_path = Path(env_path) if env_path else (project_root / "settings.toml")
-        
-        if not settings_path.exists():
-            self.logger.error(f"설정 파일({settings_path})을 찾을 수 없습니다.")
-            raise FileNotFoundError("settings.toml 파일이 필요합니다.")
-            
-        try:
-            with open(settings_path, "rb") as f:
-                settings = tomllib.load(f)
-                
-            self.base_url = settings.get("base_url")
-            
-            if not self.base_url:
-                raise ValueError("settings.toml에 필수 설정 정보(base_url)가 누락되었습니다.")
+        if settings is not None:
+            instance._apply_settings(settings)
 
-            accounts = settings.get("accounts", [])
-            
-            if not accounts:
-                raise ValueError("settings.toml에 계정 정보(accounts)가 없습니다.")
-                
-            # 전체 계정 정보 로드 및 맵 구성
-            self.accounts_config = {}
-            for acc in accounts:
-                acc_name = acc.get("account")
-                if acc_name:
-                    self.accounts_config[acc_name] = {
-                        "app_key": acc.get("app_key"),
-                        "secret_key": acc.get("secret_key")
-                    }
-            
-            self.logger.info("모든 설정을 settings.toml에서 성공적으로 로드했습니다.")
-            
-        except Exception as e:
-            self.logger.error(f"설정 로드 중 오류 발생: {str(e)}")
-            raise
+    def _apply_settings(self, settings: Settings) -> None:
+        """주입되거나 로드된 Settings 객체를 내부 인증 설정에 반영합니다."""
+        self._settings = settings
+        self._base_url = settings.base_url
+        accounts_map: Dict[str, Dict] = {}
+        for acc in settings.accounts:
+            if acc.account:
+                accounts_map[acc.account] = {
+                    "app_key": acc.app_key,
+                    "secret_key": acc.secret_key,
+                }
+        self._accounts_config = accounts_map
+        self._loaded = True
+
+    def _ensure_loaded(self) -> None:
+        """설정이 아직 로드되지 않은 경우 통합 설정 로더에서 지연 로드합니다."""
+        if not self._loaded:
+            self._apply_settings(get_settings())
+
+    @property
+    def base_url(self) -> str:
+        """키움 API 기본 URL을 반환합니다."""
+        self._ensure_loaded()
+        if not self._base_url:
+            raise ValueError("settings.toml에 필수 설정 정보(base_url)가 누락되었습니다.")
+        return self._base_url
+
+    @base_url.setter
+    def base_url(self, value: Optional[str]) -> None:
+        """키움 API 기본 URL을 설정합니다."""
+        self._base_url = value
+        self._loaded = True
+
+    @property
+    def accounts_config(self) -> Dict[str, Dict]:
+        """계좌별 인증 정보 맵을 반환합니다."""
+        self._ensure_loaded()
+        return self._accounts_config
+
+    @accounts_config.setter
+    def accounts_config(self, value: Dict[str, Dict]) -> None:
+        """계좌별 인증 정보 맵을 설정합니다."""
+        self._accounts_config = value
+        self._loaded = True
 
     async def get_valid_token(self, account_name: Optional[str] = None) -> str:
         """유효한 토큰을 반환합니다. 만료되었거나 없을 경우 재발급합니다.

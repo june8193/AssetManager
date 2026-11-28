@@ -1,44 +1,24 @@
 import os
-import json
-import tomllib
 import shutil
 import datetime
 import glob
 from pathlib import Path
-from src.kiwoom.api import KiwoomAPI
+from typing import Optional
 
-# 프로젝트 루트 경로 (src/backend/services/backup_service.py 기준 상위 4단계)
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _load_backup_settings(settings_path: str | Path = "settings.toml") -> dict:
-    """settings.toml에서 백업 설정 섹션을 안전하게 로드합니다.
-
-    Args:
-        settings_path (str | Path, optional): 설정 파일 경로. Defaults to "settings.toml".
-
-    Returns:
-        dict: [backup] 설정 딕셔너리.
-    """
-    try:
-        with open(settings_path, "rb") as f:
-            full_settings = tomllib.load(f)
-    except Exception:
-        full_settings = {}
-
-    return full_settings.get("backup", {
-        "interval_hours": 24,
-        "path": "./backups",
-        "max_files": 7
-    })
+from ..config import PROJECT_ROOT, Settings, resolve_settings
 
 
-def backup_database_file(db_path: str | Path, settings_path: str | Path = "settings.toml") -> Path:
+def backup_database_file(
+    db_path: str | Path,
+    settings_path: Optional[str | Path] = None,
+    settings: Optional[Settings] = None,
+) -> Path:
     """지정된 SQLite DB 파일을 설정된 백업 디렉토리에 assets_YYYYMMDD_HHMMSS.db 형식으로 복사 백업합니다.
 
     Args:
         db_path (str | Path): 백업 대상 SQLite DB 파일 경로.
-        settings_path (str | Path, optional): 설정 파일 경로. 기본값은 "settings.toml".
+        settings_path (Optional[str | Path]): 설정 파일 경로 (생략 시 통합 설정 로더 사용).
+        settings (Optional[Settings]): 주입할 통합 설정 객체.
 
     Returns:
         Path: 생성된 백업 파일 경로.
@@ -50,9 +30,8 @@ def backup_database_file(db_path: str | Path, settings_path: str | Path = "setti
     if not src_file.exists() or not src_file.is_file():
         raise FileNotFoundError(f"백업 대상 DB 파일을 찾을 수 없습니다: {db_path}")
 
-    backup_settings = _load_backup_settings(settings_path)
-    backup_dir_str = backup_settings.get("path", "./backups")
-    backup_dir = Path(backup_dir_str)
+    backup_config = resolve_settings(settings=settings, settings_path=settings_path).backup
+    backup_dir = Path(backup_config.path)
     backup_dir.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -65,25 +44,67 @@ def backup_database_file(db_path: str | Path, settings_path: str | Path = "setti
 class BackupService:
     """데이터베이스 파일의 주기적인 백업을 관리하는 서비스 클래스입니다."""
 
-    def __init__(self, settings_path="settings.toml"):
-        """BackupService를 초기화하고 설정을 로드합니다.
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        settings_path: Optional[str | Path] = None,
+        db_path: Optional[str | Path] = None,
+    ):
+        """BackupService를 초기화합니다 (생성자에서 파일 I/O를 수행하지 않습니다).
 
         Args:
-            settings_path (str): 설정 파일 경로.
+            settings: 주입할 통합 설정 객체 (생략 시 지연 로드).
+            settings_path: 명시적 설정 파일 경로 (생략 시 통합 설정 로더 사용).
+            db_path: 명시적 DB 파일 경로 (생략 시 settings.database.url에서 해석).
         """
-        self.settings = _load_backup_settings(settings_path)
+        self._settings: Optional[Settings] = settings
+        self._settings_path: Optional[str | Path] = settings_path
+        self._db_path_override: Optional[str] = str(db_path) if db_path is not None else None
 
-        # 실제 DB 경로 설정 (src/assets.db)
-        self.db_path = str(PROJECT_ROOT / "src" / "assets.db")
+    def _get_settings(self) -> Settings:
+        """통합 설정(Settings) 객체를 반환합니다."""
+        if self._settings is None:
+            self._settings = resolve_settings(settings_path=self._settings_path)
+        return self._settings
 
-        self.backup_dir = Path(self.settings.get("path", "./backups"))
-        self.interval_hours = self.settings.get("interval_hours", 24)
-        self.max_files = self.settings.get("max_files", 7)
+    @property
+    def db_path(self) -> str:
+        """백업 대상 SQLite DB 파일 경로를 반환합니다."""
+        if self._db_path_override is not None:
+            return self._db_path_override
+        resolved = self._get_settings().database.get_sqlite_path()
+        if resolved is not None:
+            return str(resolved)
+        return str(PROJECT_ROOT / "src" / "assets.db")
+
+    @db_path.setter
+    def db_path(self, value: str | Path) -> None:
+        """백업 대상 DB 파일 경로를 명시적으로 설정합니다."""
+        self._db_path_override = str(value)
+
+    @property
+    def backup_dir(self) -> Path:
+        """백업 저장 디렉토리 경로를 반환합니다."""
+        return Path(self._get_settings().backup.path)
+
+    @property
+    def interval_hours(self) -> int:
+        """백업 주기(시간)를 반환합니다."""
+        return self._get_settings().backup.interval_hours
+
+    @property
+    def max_files(self) -> int:
+        """보관할 최대 백업 파일 개수를 반환합니다."""
+        return self._get_settings().backup.max_files
 
     @staticmethod
-    def backup_database_file(db_path: str | Path, settings_path: str | Path = "settings.toml") -> Path:
+    def backup_database_file(
+        db_path: str | Path,
+        settings_path: Optional[str | Path] = None,
+        settings: Optional[Settings] = None,
+    ) -> Path:
         """지정된 SQLite DB 파일을 즉시 백업합니다."""
-        return backup_database_file(db_path, settings_path=settings_path)
+        return backup_database_file(db_path, settings_path=settings_path, settings=settings)
 
     def check_and_backup(self):
         """백업 주기를 확인하고 필요한 경우 백업을 수행합니다."""

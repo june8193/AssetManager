@@ -27,6 +27,7 @@ class AsyncKiwoomClient:
         auth_manager: Optional[Any] = None,
         http_client: Optional[httpx.AsyncClient] = None,
         base_url: Optional[str] = None,
+        settings: Optional[Any] = None,
     ) -> None:
         """AsyncKiwoomClient를 초기화합니다.
 
@@ -34,18 +35,20 @@ class AsyncKiwoomClient:
             auth_manager (Optional[Any]): 키움 인증 관리자 (미지정 시 KiwoomAuthManager 지연 로드).
             http_client (Optional[httpx.AsyncClient]): 재사용할 비동기 HTTP 클라이언트.
             base_url (Optional[str]): API 기본 URL (미지정 시 인증 관리자 설정 또는 기본 URL 사용).
+            settings (Optional[Any]): 주입할 통합 설정(Settings) 객체.
         """
         self._auth_manager = auth_manager
         self._http_client = http_client
         self._owns_client = http_client is None
         self._base_url = base_url
+        self._settings = settings
 
     def _get_auth_manager(self) -> Any:
         """인증 관리자 인스턴스를 지연 로드하여 반환합니다."""
         if self._auth_manager is None:
             from src.kiwoom.auth import KiwoomAuthManager
 
-            self._auth_manager = KiwoomAuthManager()
+            self._auth_manager = KiwoomAuthManager(settings=self._settings)
         return self._auth_manager
 
     @property
@@ -53,6 +56,8 @@ class AsyncKiwoomClient:
         """API 기본 URL을 반환합니다."""
         if self._base_url:
             return self._base_url
+        if self._settings is not None and getattr(self._settings, "base_url", None):
+            return self._settings.base_url
         auth = self._get_auth_manager()
         return getattr(auth, "base_url", None) or self.DEFAULT_BASE_URL
 

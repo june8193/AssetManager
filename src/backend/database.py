@@ -2,19 +2,18 @@ from sqlalchemy import create_engine, MetaData
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.pool import StaticPool
 import os
-import json
-import tomllib
 import sys
 from pathlib import Path
 
-# 프로젝트 루트 디렉토리 및 설정 파일 경로 계산
+from .config import Settings
+
+# 프로젝트 루트 디렉토리 계산
 BASE_DIR = Path(__file__).parent.parent.parent
-SETTINGS_PATH = BASE_DIR / "settings.toml"
 
 IS_TESTING = "pytest" in sys.modules
 
 def load_database_url():
-    """settings.toml 파일에서 데이터베이스 URL을 로드합니다."""
+    """통합 설정(Settings)에서 데이터베이스 URL을 로드합니다."""
     # 1. 테스트 환경(pytest)인 경우 워커별 격리된 In-memory DB 사용
     if IS_TESTING:
         worker_id = os.getenv("PYTEST_XDIST_WORKER", "master")
@@ -30,14 +29,10 @@ def load_database_url():
     # 3. 기본값 설정 (운영용 DB)
     default_db_path = BASE_DIR / "src" / "assets.db"
     default_url = f"sqlite:///{default_db_path}"
-    
-    if not SETTINGS_PATH.exists():
-        return default_url
-        
+
     try:
-        with open(SETTINGS_PATH, "rb") as f:
-            settings = tomllib.load(f)
-            return settings.get("database", {}).get("url", default_url)
+        settings = Settings.load_from_toml()
+        return settings.database.url or default_url
     except Exception as e:
         print(f"⚠️ 설정 파일 로드 중 오류 발생, 기본 DB 사용: {e}")
         return default_url

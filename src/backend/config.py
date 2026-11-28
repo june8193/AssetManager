@@ -11,6 +11,26 @@ import tomllib
 from typing import Any
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_settings_path(filepath: str | Path | None = None) -> Path:
+    """활성화된 settings.toml 파일 경로를 해석합니다.
+
+    Args:
+        filepath: 명시적 설정 파일 경로. 생략 시 SETTINGS_PATH 환경변수 또는 프로젝트 루트 settings.toml 사용
+
+    Returns:
+        해석된 설정 파일 Path 객체
+    """
+    if filepath is not None:
+        return Path(filepath)
+    env_path = os.getenv("SETTINGS_PATH")
+    if env_path:
+        return Path(env_path)
+    return PROJECT_ROOT / "settings.toml"
+
+
 @dataclass
 class TelegramConfig:
     """텔레그램 봇 설정 정보를 저장하는 데이터 클래스입니다."""
@@ -66,10 +86,40 @@ class ExpensesConfig:
 
 
 @dataclass
+class AccountConfig:
+    """증권사 계좌 연동 설정 정보를 저장하는 데이터 클래스입니다."""
+
+    broker: str = ""
+    account: str = ""
+    app_key: str = ""
+    secret_key: str = ""
+
+
+@dataclass
 class DatabaseConfig:
     """데이터베이스 연결 설정 데이터 클래스입니다."""
 
     url: str = "sqlite:///./src/assets.db"
+
+    def get_sqlite_path(self, project_root: Path | None = None) -> Path | None:
+        """SQLite 파일 기반 URL에서 실제 파일 경로를 추출합니다.
+
+        Args:
+            project_root: 상대 경로 해석 기준 루트 디렉토리 (생략 시 PROJECT_ROOT 사용)
+
+        Returns:
+            파일 기반 SQLite 경로(Path). 메모리 DB이거나 SQLite가 아니면 None
+        """
+        if not self.url or not self.url.startswith("sqlite:///"):
+            return None
+        raw_path = self.url[len("sqlite:///"):]
+        if not raw_path or raw_path == ":memory:" or raw_path.startswith("file:") or "mode=memory" in raw_path:
+            return None
+        parsed = Path(raw_path)
+        if parsed.is_absolute():
+            return parsed
+        root = project_root or PROJECT_ROOT
+        return (root / parsed).resolve()
 
 
 @dataclass
@@ -88,26 +138,25 @@ class Settings:
     base_url: str = "https://api.kiwoom.com"
     ws_url: str = ""
     database: DatabaseConfig = field(default_factory=DatabaseConfig)
+    accounts: list[AccountConfig] = field(default_factory=list)
     backup: BackupConfig = field(default_factory=BackupConfig)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     naver: NaverConfig = field(default_factory=NaverConfig)
     expenses: ExpensesConfig = field(default_factory=ExpensesConfig)
 
     @classmethod
-    def load_from_toml(cls, filepath: str | None = None) -> "Settings":
+    def load_from_toml(cls, filepath: str | Path | None = None) -> "Settings":
         """TOML 파일 및 환경 변수로부터 설정을 로드하여 Settings 객체를 반환합니다.
 
         Args:
-            filepath: 설정 파일 경로. 생략 시 SETTINGS_PATH 환경변수 또는 ./settings.toml 사용
+            filepath: 설정 파일 경로. 생략 시 SETTINGS_PATH 환경변수 또는 프로젝트 루트 settings.toml 사용
 
         Returns:
             로드 및 환경변수 오버라이드가 완료된 Settings 객체
         """
-        if filepath is None:
-            filepath = os.getenv("SETTINGS_PATH", "./settings.toml")
+        path_obj = resolve_settings_path(filepath)
 
         data: dict[str, Any] = {}
-        path_obj = Path(filepath)
         if path_obj.exists():
             with open(path_obj, "rb") as f:
                 data = tomllib.load(f)
@@ -121,6 +170,21 @@ class Settings:
         db_config = DatabaseConfig(
             url=db_dict.get("url", "sqlite:///./src/assets.db")
         )
+
+        # 2-1. Accounts
+        accounts_raw = data.get("accounts", [])
+        accounts_config: list[AccountConfig] = []
+        if isinstance(accounts_raw, list):
+            for acc in accounts_raw:
+                if isinstance(acc, dict):
+                    accounts_config.append(
+                        AccountConfig(
+                            broker=acc.get("broker", ""),
+                            account=acc.get("account", ""),
+                            app_key=acc.get("app_key", ""),
+                            secret_key=acc.get("secret_key", ""),
+                        )
+                    )
 
         # 3. Backup
         backup_dict = data.get("backup", {})
@@ -195,6 +259,7 @@ class Settings:
             base_url=base_url,
             ws_url=ws_url,
             database=db_config,
+            accounts=accounts_config,
             backup=backup_config,
             telegram=tg_config,
             naver=naver_config,
@@ -203,9 +268,10 @@ class Settings:
 
 
 _settings_instance: Settings | None = None
+_settings_filepath: Path | None = None
 
 
-def get_settings(filepath: str | None = None, reload: bool = False) -> Settings:
+def get_settings(filepath: str | Path | None = None, reload: bool = False) -> Settings:
     """전역 캐시된 Settings 인스턴스를 반환합니다.
 
     Args:
@@ -215,7 +281,29 @@ def get_settings(filepath: str | None = None, reload: bool = False) -> Settings:
     Returns:
         Settings 인스턴스
     """
-    global _settings_instance
-    if _settings_instance is None or reload or filepath is not None:
-        _settings_instance = Settings.load_from_toml(filepath)
+    global _settings_instance, _settings_filepath
+    resolved = resolve_settings_path(filepath)
+    if _settings_instance is None or reload or filepath is not None or _settings_filepath != resolved:
+        _settings_instance = Settings.load_from_toml(resolved)
+        _settings_filepath = resolved
     return _settings_instance
+
+
+def resolve_settings(
+    settings: Settings | None = None,
+    settings_path: str | Path | None = None,
+) -> Settings:
+    """주입된 설정, 명시적 경로, 전역 캐시 순으로 Settings 객체를 해석합니다.
+
+    Args:
+        settings: 명시적으로 주입된 Settings 객체
+        settings_path: 명시적 settings.toml 파일 경로
+
+    Returns:
+        해석된 Settings 인스턴스
+    """
+    if settings is not None:
+        return settings
+    if settings_path is not None:
+        return Settings.load_from_toml(settings_path)
+    return get_settings()

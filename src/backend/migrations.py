@@ -64,7 +64,7 @@ def _get_alembic_config(engine: Engine) -> Config:
     return cfg
 
 
-def _maybe_backup_database(engine: Engine, settings_path: str | Path = "settings.toml") -> None:
+def _maybe_backup_database(engine: Engine, settings_path: str | Path | None = None) -> None:
     """엔진이 디스크에 존재하는 파일 기반 SQLite 데이터베이스인 경우 사전 백업을 수행합니다.
 
     Args:

@@ -1,7 +1,10 @@
-import os
 import json
-import tomllib
+from pathlib import Path
+from typing import Optional
 import httpx
+
+from src.backend.config import Settings, resolve_settings
+
 
 class KiwoomAPI:
     """키움증권 Open API (REST) 연동 클래스
@@ -10,30 +13,34 @@ class KiwoomAPI:
     기본적인 API 연동 기능을 제공합니다.
     """
 
-    def __init__(self, settings_path="settings.toml"):
-        """KiwoomAPI 초기화
+    def __init__(
+        self,
+        settings: Optional[Settings] = None,
+        settings_path: Optional[str | Path] = None,
+    ):
+        """KiwoomAPI 초기화 (생성자에서 파일 I/O를 수행하지 않습니다).
 
         Args:
-            settings_path (str): 계정 정보가 담긴 settings.json 파일 경로.
+            settings: 주입할 통합 설정 객체 (생략 시 지연 로드)
+            settings_path: 명시적 settings.toml 파일 경로 (생략 시 통합 설정 로더 사용)
         """
-        self.settings = self._load_settings(settings_path)
-        self.base_url = self.settings.get("base_url")
-        if not self.base_url:
-            raise ValueError(f"'{settings_path}'에 'base_url' 설정이 누락되었습니다.")
+        self._settings: Optional[Settings] = settings
+        self._settings_path: Optional[str | Path] = settings_path
 
-    def _load_settings(self, path):
-        """settings.json 파일을 로드합니다.
+    @property
+    def settings(self) -> Settings:
+        """통합 설정(Settings) 객체를 반환합니다."""
+        if self._settings is None:
+            self._settings = resolve_settings(settings_path=self._settings_path)
+        return self._settings
 
-        Args:
-            path (str): 파일 경로.
-
-        Returns:
-            dict: 로드된 계정 정보.
-        """
-        if not os.path.exists(path):
-            raise FileNotFoundError(f"{path} 파일을 찾을 수 없습니다.")
-        with open(path, "rb") as f:
-            return tomllib.load(f)
+    @property
+    def base_url(self) -> str:
+        """키움 REST API 기본 URL을 반환합니다."""
+        url = self.settings.base_url
+        if not url:
+            raise ValueError("settings.toml에 'base_url' 설정이 누락되었습니다.")
+        return url
 
     def get_access_token(self, app_key, secret_key):
         """접근 토큰을 발급받습니다 (au10001).
@@ -226,14 +233,14 @@ class KiwoomAPI:
         Returns:
             list: 각 계정의 연결 테스트 결과가 담긴 딕셔너리 리스트.
         """
-        accounts = self.settings.get("accounts", [])
+        accounts = self.settings.accounts
         results = []
 
         for acc in accounts:
-            broker = acc.get("broker")
-            acc_name = acc.get("account")
-            app_key = acc.get("app_key")
-            secret_key = acc.get("secret_key")
+            broker = acc.broker
+            acc_name = acc.account
+            app_key = acc.app_key
+            secret_key = acc.secret_key
 
             result = {
                 "broker": broker,
