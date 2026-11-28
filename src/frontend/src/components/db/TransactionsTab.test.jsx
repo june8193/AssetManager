@@ -626,7 +626,7 @@ describe('TransactionsTab', () => {
     let postCalled = false;
     vi.stubGlobal('fetch', vi.fn((url, options) => {
       if (url.endsWith('/snapshots/latest')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_snapshot_date: '2026-08-01' }) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_date: '2026-08-01' }) });
       }
       if (url.endsWith('/transactions/bulk')) {
         if (options && options.method === 'POST') {
@@ -681,7 +681,7 @@ describe('TransactionsTab', () => {
 
     vi.stubGlobal('fetch', vi.fn((url, options) => {
       if (url.endsWith('/snapshots/latest')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_snapshot_date: '2026-08-01' }) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_date: '2026-08-01' }) });
       }
       if (url.endsWith('/transactions/77') && options?.method === 'DELETE') {
         deleteCalled = true;
@@ -1324,7 +1324,7 @@ describe('TransactionsTab', () => {
         if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(inlineMockTransactions) });
         if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(inlineMockAccounts) });
         if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(inlineMockAssets) });
-        if (url.endsWith('/snapshots/latest')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_snapshot_date: '2026-04-25' }) });
+        if (url.endsWith('/snapshots/latest')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_date: '2026-04-25' }) });
         return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
       }));
 
@@ -1661,7 +1661,7 @@ describe('TransactionsTab', () => {
       let bulkCalled = false;
       vi.stubGlobal('fetch', vi.fn((url, options) => {
         if (url.endsWith('/snapshots/latest')) {
-          return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_snapshot_date: '2026-05-01' }) });
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ latest_date: '2026-05-01' }) });
         }
         if (url.endsWith('/transactions/bulk') && options?.method === 'POST') {
           bulkCalled = true;

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Save, AlertCircle, Loader2 } from 'lucide-react';
+import { marketService } from '../services/marketService';
 
 /**
  * 환율 입력 및 최근 내역 조회 폼 컴포넌트입니다.
@@ -24,11 +25,8 @@ export default function ExchangeRateForm() {
   // 최근 환율 목록 가져오기
   const fetchRates = async () => {
     try {
-      const response = await fetch('/api/exchange/rates?limit=10');
-      if (response.ok) {
-        const data = await response.json();
-        setRates(data);
-      }
+      const data = await marketService.getExchangeRates(10);
+      setRates(data);
     } catch (err) {
       console.error('환율 목록 로드 실패:', err);
     }
@@ -49,57 +47,35 @@ export default function ExchangeRateForm() {
     setError('');
     setMessage('');
 
-    try {
-      const response = await fetch(`/api/exchange/rates?force=${force}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          date: formData.date,
-          currency: formData.currency,
-          rate: parseFloat(formData.rate)
-        })
-      });
+    const payload = {
+      date: formData.date,
+      currency: formData.currency,
+      rate: parseFloat(formData.rate),
+    };
 
-      if (response.status === 409) {
+    const applySaveSuccess = (msg) => {
+      setMessage(msg);
+      setFormData((prev) => ({ ...prev, rate: '' }));
+      fetchRates();
+    };
+
+    try {
+      await marketService.saveExchangeRate(payload, force);
+      applySaveSuccess('환율이 성공적으로 저장되었습니다.');
+    } catch (err) {
+      if (err?.status === 409) {
         const confirmUpdate = window.confirm('해당 날짜에 이미 환율이 존재합니다. 새로운 값으로 덮어쓰시겠습니까?');
         if (confirmUpdate) {
-          // force=true로 재요청
-          setLoading(true);
-          const forceResponse = await fetch(`/api/exchange/rates?force=true`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              date: formData.date,
-              currency: formData.currency,
-              rate: parseFloat(formData.rate)
-            })
-          });
-          
-          if (forceResponse.ok) {
-            setMessage('환율이 성공적으로 업데이트되었습니다.');
-            setFormData({ ...formData, rate: '' });
-            fetchRates();
-          } else {
-            const errorData = await forceResponse.json();
-            throw new Error(errorData.detail || '업데이트 중 오류가 발생했습니다.');
+          try {
+            await marketService.saveExchangeRate(payload, true);
+            applySaveSuccess('환율이 성공적으로 업데이트되었습니다.');
+          } catch (forceErr) {
+            setError(forceErr.message || '업데이트 중 오류가 발생했습니다.');
           }
-          return;
-        } else {
-          setLoading(false);
-          return;
         }
+        return;
       }
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || '저장 중 오류가 발생했습니다.');
-      }
-
-      setMessage('환율이 성공적으로 저장되었습니다.');
-      setFormData({ ...formData, rate: '' });
-      fetchRates();
-    } catch (err) {
-      setError(err.message);
+      setError(err.message || '저장 중 오류가 발생했습니다.');
     } finally {
       setLoading(false);
     }

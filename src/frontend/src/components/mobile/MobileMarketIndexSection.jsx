@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import MobileMarketExtremeStatsCards from './MobileMarketExtremeStatsCards';
+import { marketService } from '../../services/marketService';
 
 // 4대 대표 시장 지수 정의
 export const INDICES = [
@@ -254,14 +255,15 @@ export default function MobileMarketIndexSection() {
   const fetchIndicesPrices = useCallback(async () => {
     try {
       const [krResult, usResult] = await Promise.allSettled([
-        fetch('/api/market/indices?country=KR'),
-        fetch('/api/market/indices?country=US'),
+        marketService.getMarketIndices({ country: 'KR' }),
+        marketService.getMarketIndices({ country: 'US' }),
       ]);
 
       const priceMap = {};
-      if (krResult.status === 'fulfilled' && krResult.value?.ok) {
-        const krData = await krResult.value.json();
-        (Array.isArray(krData) ? krData : []).forEach((item) => {
+      [krResult, usResult].forEach((result) => {
+        if (result.status !== 'fulfilled') return;
+        const list = Array.isArray(result.value) ? result.value : [];
+        list.forEach((item) => {
           if (item && item.index_name) {
             priceMap[item.index_name] = {
               current_price: item.current_price,
@@ -269,19 +271,7 @@ export default function MobileMarketIndexSection() {
             };
           }
         });
-      }
-
-      if (usResult.status === 'fulfilled' && usResult.value?.ok) {
-        const usData = await usResult.value.json();
-        (Array.isArray(usData) ? usData : []).forEach((item) => {
-          if (item && item.index_name) {
-            priceMap[item.index_name] = {
-              current_price: item.current_price,
-              change_rate: item.change_rate,
-            };
-          }
-        });
-      }
+      });
 
       setIndicesPrices(priceMap);
     } catch (err) {
@@ -294,15 +284,11 @@ export default function MobileMarketIndexSection() {
     setError(null);
     try {
       const { start_date, end_date } = calculateDateRange(selectedPeriod);
-      const res = await fetch(
-        `/api/market/analysis/historical?ticker=${encodeURIComponent(selectedTicker)}&start_date=${start_date}&end_date=${end_date}`
-      );
-
-      if (!res.ok) {
-        throw new Error('지수 시계열 데이터를 가져오는데 실패했습니다.');
-      }
-
-      const data = await res.json();
+      const data = await marketService.getMarketAnalysisHistorical({
+        ticker: selectedTicker,
+        start_date,
+        end_date,
+      });
       if (!isCancelledCheck()) {
         setHistoricalData(data);
       }

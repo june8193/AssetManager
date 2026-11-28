@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { DB_API_BASE } from '../../config';
+import { dbService } from '../../services/dbService';
 import { Camera, Calendar, Clock, Trash2, RefreshCw } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
@@ -27,14 +27,11 @@ const SnapshotsTab = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [snapRes, accRes, latestRes] = await Promise.all([
-        fetch(`${DB_API_BASE}/snapshots`),
-        fetch(`${DB_API_BASE}/accounts`),
-        fetch(`${DB_API_BASE}/snapshots/latest`)
+      const [snapData, accData, latestData] = await Promise.all([
+        dbService.getSnapshots(),
+        dbService.getAccounts(),
+        dbService.getLatestSnapshotDate(),
       ]);
-      const snapData = await snapRes.json();
-      const accData = await accRes.json();
-      const latestData = await latestRes.json();
       
       setSnapshots(snapData);
       setAccounts(accData);
@@ -55,14 +52,7 @@ const SnapshotsTab = () => {
 
     try {
       setLoading(true);
-      const response = await fetch(`${DB_API_BASE}/snapshots/${snapshotDate}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || '삭제에 실패했습니다.');
-      }
+      await dbService.deleteSnapshotByDate(snapshotDate);
 
       alert(`${snapshotDate} 날짜의 스냅샷이 정상적으로 삭제되었습니다.`);
       await fetchData();
@@ -88,18 +78,7 @@ const SnapshotsTab = () => {
 
     try {
       setLoading(true);
-      const response = await fetch(`${DB_API_BASE}/snapshots/batch`, {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ dates: targetDates }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || '일괄 삭제에 실패했습니다.');
-      }
+      await dbService.deleteSnapshotsBatch(targetDates);
 
       alert(`${targetDates.length}개 일자의 스냅샷이 정상적으로 삭제되었습니다.`);
       await fetchData();

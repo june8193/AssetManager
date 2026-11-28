@@ -4,6 +4,7 @@ import {
   ArrowUpRight, ArrowDownRight, ChevronRight, ChevronDown, Users, ChevronUp
 } from 'lucide-react';
 import { useMasking } from '../contexts/MaskingContext';
+import { apiClient, getApiErrorMessage } from '../services/apiClient';
 
 const SectorPage = () => {
   const { isMasked } = useMasking();
@@ -42,21 +43,20 @@ const SectorPage = () => {
     setIsLoading(true);
     setError(null);
     try {
-      let url = `/api/sector/dashboard?country=${country}&period=${period}&compare_index=${encodeURIComponent(compareIndex)}`;
-      
+      const params = {
+        country,
+        period,
+        compare_index: compareIndex,
+      };
       if (period === 'Custom') {
-        if (startDate) url += `&start_date=${startDate}`;
-        if (endDate) url += `&end_date=${endDate}`;
+        if (startDate) params.start_date = startDate;
+        if (endDate) params.end_date = endDate;
       }
-      
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error('대시보드 데이터를 가져오는 데 실패했습니다.');
-      }
-      const data = await response.json();
+
+      const data = await apiClient.get('/api/sector/dashboard', params);
       setDashboardData(data);
     } catch (err) {
-      setError(err.message);
+      setError(getApiErrorMessage(err, '대시보드 데이터를 가져오는 데 실패했습니다.'));
     } finally {
       setIsLoading(false);
     }

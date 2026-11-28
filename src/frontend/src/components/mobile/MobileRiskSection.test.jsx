@@ -118,7 +118,7 @@ describe('MobileRiskSection', () => {
       expect(screen.getByText('14.82%')).toBeInTheDocument();
     });
 
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=1Y'));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=1Y'), expect.any(Object));
     expect(screen.getByText('시장 유사')).toBeInTheDocument();
     expect(screen.getByText('±0.93%')).toBeInTheDocument();
     expect(screen.getByText(/930,000/)).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe('MobileRiskSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '1개월' }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=1M'));
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=1M'), expect.any(Object));
       expect(screen.getByText('18.40%')).toBeInTheDocument();
       expect(screen.getByText('공격적 (시장 상회)')).toBeInTheDocument();
     });
@@ -150,7 +150,7 @@ describe('MobileRiskSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '3개월' }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=3M'));
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=3M'), expect.any(Object));
     });
   });
 

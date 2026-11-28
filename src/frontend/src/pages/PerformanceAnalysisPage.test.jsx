@@ -214,7 +214,7 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     fireEvent.click(screen.getByRole('button', { name: '1개월' }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=1M'));
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/v1/risk/volatility?period=1M'), expect.any(Object));
       expect(screen.getByText('18.40%')).toBeInTheDocument();
       expect(screen.getByText(/S&P 500의 1\.35배/)).toBeInTheDocument();
       expect(screen.getByText('공격적 (시장 상회)')).toBeInTheDocument();
@@ -383,7 +383,7 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     fireEvent.click(screen.getByRole('button', { name: /Apple Inc\./ }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('extra_tickers=AAPL'));
+      expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('extra_tickers=AAPL'), expect.any(Object));
       expect(screen.getByTestId('sim-row-AAPL')).toBeInTheDocument();
     });
 

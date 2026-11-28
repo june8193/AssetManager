@@ -28,6 +28,18 @@ export class ApiError extends Error {
 }
 
 /**
+ * API 에러 객체에서 사용자에게 표시할 에러 메시지를 추출합니다.
+ * 서버 응답 데이터(`err.data`)가 있을 때는 `err.message`를 반환하고,
+ * 네트워크·타임아웃 오류 등 응답 데이터가 없을 때는 기본 메시지를 반환합니다.
+ * @param {any} err - 발생한 에러 객체
+ * @param {string} fallback - 기본 폴백 메시지
+ * @returns {string}
+ */
+export function getApiErrorMessage(err, fallback) {
+  return (err?.data && err.message) || fallback;
+}
+
+/**
  * URL 경로와 쿼리 파라미터를 정규화하여 완전한 요청 URL을 생성합니다.
  * @param {string} path - API 엔드포인트 경로 또는 완전한 URL
  * @param {Record<string, any>} [params] - 쿼리 파라미터 객체
@@ -66,6 +78,29 @@ function buildUrl(path, params) {
   }
 
   return fullUrl;
+}
+
+/**
+ * Response 본문을 안전하게 파싱합니다 (text() 우선, 테스트 목의 json() 폴백 지원).
+ * @param {Response} response - fetch 응답 객체
+ * @returns {Promise<any>}
+ */
+async function readResponsePayload(response) {
+  if (typeof response.text === 'function') {
+    const text = await response.text();
+    if (!text) {
+      return null;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+  if (typeof response.json === 'function') {
+    return response.json();
+  }
+  return null;
 }
 
 /**
@@ -115,12 +150,7 @@ async function request(path, options = {}) {
     if (!response.ok) {
       let parsed = null;
       try {
-        const text = await response.text();
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          parsed = text;
-        }
+        parsed = await readResponsePayload(response);
       } catch {
         parsed = null;
       }
@@ -140,16 +170,7 @@ async function request(path, options = {}) {
       return null;
     }
 
-    const text = await response.text();
-    if (!text) {
-      return null;
-    }
-
-    try {
-      return JSON.parse(text);
-    } catch {
-      return text;
-    }
+    return await readResponsePayload(response);
   } finally {
     if (timeoutId) {
       clearTimeout(timeoutId);

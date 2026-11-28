@@ -3,6 +3,7 @@ import { RefreshCw, Flame, Shield } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
 import { MobileErrorCard } from './MobileStatusFeedback';
 import MobileRiskChartsCard from './MobileRiskChartsCard';
+import { apiClient } from '../../services/apiClient';
 
 const PERIODS = [
   { value: '1M', label: '1개월' },
@@ -59,11 +60,7 @@ export default function MobileRiskSection({ refreshTrigger = 0 }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/risk/volatility?period=${encodeURIComponent(period)}`);
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const json = await res.json();
+      const json = await apiClient.get('/api/v1/risk/volatility', { period });
       setData(json);
     } catch {
       setError('포트폴리오 내재 변동성 데이터를 불러오는 데 실패했습니다.');

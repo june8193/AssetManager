@@ -8,7 +8,6 @@ vi.mock('../services/expenseService', () => ({
   expenseService: {
     getPaymentMethods: vi.fn(),
     getCategories: vi.fn(),
-    getSubCategories: vi.fn(),
     uploadPreview: vi.fn(),
     commitExpenses: vi.fn(),
   },
@@ -58,7 +57,6 @@ describe('ExpenseUploadModal 컴포넌트 테스트', () => {
     vi.clearAllMocks();
     expenseService.getPaymentMethods.mockResolvedValue(mockPaymentMethods);
     expenseService.getCategories.mockResolvedValue(mockCategories);
-    expenseService.getSubCategories.mockResolvedValue([]);
     expenseService.uploadPreview.mockResolvedValue(mockPreviewResponse);
     expenseService.commitExpenses.mockResolvedValue({ status: 'success', count: 2 });
   });

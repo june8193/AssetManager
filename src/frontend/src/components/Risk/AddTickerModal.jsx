@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Search, Star, Plus } from 'lucide-react';
+import { apiClient } from '../../services/apiClient';
 
 /**
  * 미보유/관심종목 편입 테스트를 위한 종목 선택 모달 컴포넌트입니다.
@@ -31,8 +32,8 @@ export default function AddTickerModal({
       if (!active) return;
       setLoadingWatchlist(true);
       Promise.all([
-        fetch('/api/watchlist?country=KR').then((r) => (r.ok ? r.json() : [])),
-        fetch('/api/watchlist?country=US').then((r) => (r.ok ? r.json() : [])),
+        apiClient.get('/api/watchlist', { country: 'KR' }).catch(() => []),
+        apiClient.get('/api/watchlist', { country: 'US' }).catch(() => []),
       ])
         .then(([krList, usList]) => {
           if (!active) return;
@@ -63,15 +64,8 @@ export default function AddTickerModal({
     if (!trimmed) return;
     setSearching(true);
     try {
-      const res = await fetch(
-        `/api/stocks/search?q=${encodeURIComponent(trimmed)}&country=${country}`
-      );
-      if (res.ok) {
-        const rows = await res.json();
-        setSearchResults(Array.isArray(rows) ? rows : []);
-      } else {
-        setSearchResults([]);
-      }
+      const rows = await apiClient.get('/api/stocks/search', { q: trimmed, country });
+      setSearchResults(Array.isArray(rows) ? rows : []);
     } catch {
       setSearchResults([]);
     } finally {

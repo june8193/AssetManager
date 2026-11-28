@@ -33,6 +33,16 @@ export const marketService = {
   },
 
   /**
+   * 환율을 저장하거나 덮어씁니다.
+   * @param {{ date: string, currency: string, rate: number }} data - 환율 데이터
+   * @param {boolean} [force=false] - 기존 환율 덮어쓰기 여부
+   * @returns {Promise<any>}
+   */
+  saveExchangeRate(data, force = false) {
+    return apiClient.post('/api/exchange/rates', data, { params: { force } });
+  },
+
+  /**
    * 종목의 과거 시세 및 MDD 시계열 데이터를 조회합니다.
    * @param {{ ticker: string, period?: string, start_date?: string, end_date?: string }} params - 조회 파라미터
    * @returns {Promise<any>}
@@ -70,9 +80,10 @@ export const marketService = {
 
   /**
    * 주요 시장 지수 목록을 조회합니다.
+   * @param {{ country?: string }} [params] - 국가 필터 등 조회 파라미터
    * @returns {Promise<any[]>}
    */
-  getMarketIndices() {
-    return apiClient.get('/api/market/indices');
+  getMarketIndices(params) {
+    return apiClient.get('/api/market/indices', params);
   },
 };

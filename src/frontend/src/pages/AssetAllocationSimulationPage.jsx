@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useMasking } from '../contexts/MaskingContext';
 import { formatWithCommas } from '../utils/formatters';
-import { API_BASE_URL } from '../config';
+import { apiClient } from '../services/apiClient';
 import DynamicSimulationDetailSection, { STRATEGY_NAMES } from '../components/simulation/DynamicSimulationDetailSection';
 import DynamicTierEditor from '../components/simulation/DynamicTierEditor';
 import DynamicPresetToolbar from '../components/simulation/DynamicPresetToolbar';
@@ -92,22 +92,19 @@ const AssetAllocationSimulationPage = () => {
   // 프리셋 목록 로드
   const fetchPresets = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/simulation/presets`);
-      if (response.ok) {
-        const data = await response.json();
-        if (Array.isArray(data)) {
-          setPresets(data);
-          if (data.length > 0 && !selectedPresetId) {
-            const defaultPreset = data.find((p) => p.is_default) || data[0];
-            setSelectedPresetId(defaultPreset.id);
-            setDynamicBaseStockRatio(defaultPreset.base_stock_ratio);
-            setPeriod(defaultPreset.period);
-            setRebalancing(defaultPreset.rebalancing_period);
-            setDynamicMode(defaultPreset.investment_mode);
-            setDynamicAnnualDeposit(defaultPreset.annual_deposit);
-            if (defaultPreset.tiers && Array.isArray(defaultPreset.tiers)) {
-              setDynamicTiers(defaultPreset.tiers);
-            }
+      const data = await apiClient.get('/api/simulation/presets');
+      if (Array.isArray(data)) {
+        setPresets(data);
+        if (data.length > 0 && !selectedPresetId) {
+          const defaultPreset = data.find((p) => p.is_default) || data[0];
+          setSelectedPresetId(defaultPreset.id);
+          setDynamicBaseStockRatio(defaultPreset.base_stock_ratio);
+          setPeriod(defaultPreset.period);
+          setRebalancing(defaultPreset.rebalancing_period);
+          setDynamicMode(defaultPreset.investment_mode);
+          setDynamicAnnualDeposit(defaultPreset.annual_deposit);
+          if (defaultPreset.tiers && Array.isArray(defaultPreset.tiers)) {
+            setDynamicTiers(defaultPreset.tiers);
           }
         }
       }
@@ -152,16 +149,7 @@ const AssetAllocationSimulationPage = () => {
     setPresetLoading(true);
     try {
       const payload = getCurrentPresetPayload(name, description);
-      const response = await fetch(`${API_BASE_URL}/simulation/presets`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || `저장 실패 (상태: ${response.status})`);
-      }
-      const created = await response.json();
+      const created = await apiClient.post('/api/simulation/presets', payload);
       setPresets((prev) => [...prev, created]);
       setSelectedPresetId(created.id);
     } finally {
@@ -174,16 +162,7 @@ const AssetAllocationSimulationPage = () => {
     setPresetLoading(true);
     try {
       const payload = getCurrentPresetPayload(name, description);
-      const response = await fetch(`${API_BASE_URL}/simulation/presets/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || `수정 실패 (상태: ${response.status})`);
-      }
-      const updated = await response.json();
+      const updated = await apiClient.put(`/api/simulation/presets/${id}`, payload);
       setPresets((prev) => prev.map((p) => (p.id === id ? updated : p)));
     } finally {
       setPresetLoading(false);
@@ -195,13 +174,7 @@ const AssetAllocationSimulationPage = () => {
   const handleDeletePreset = async (id) => {
     setPresetLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/simulation/presets/${id}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || `삭제 실패 (상태: ${response.status})`);
-      }
+      await apiClient.delete(`/api/simulation/presets/${id}`);
       const remaining = presets.filter((p) => p.id !== id);
       setPresets(remaining);
       if (remaining.length > 0) {
@@ -251,19 +224,7 @@ const AssetAllocationSimulationPage = () => {
         }
       }
 
-      const response = await fetch(`${API_BASE_URL}/simulation/${endpoint}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(bodyPayload),
-      });
-
-      if (!response.ok) {
-        throw new Error(`서버 응답 오류 (상태코드: ${response.status})`);
-      }
-
-      const data = await response.json();
+      const data = await apiClient.post(`/api/simulation/${endpoint}`, bodyPayload);
       setApiData(data);
 
       if (activeTab === 'dynamic') {

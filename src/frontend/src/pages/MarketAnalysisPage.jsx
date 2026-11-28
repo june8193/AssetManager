@@ -8,6 +8,8 @@ import {
   ChevronRight, LayoutGrid, Info 
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { marketService } from '../services/marketService';
+import { getApiErrorMessage } from '../services/apiClient';
 
 // 지수 정보 정의
 const INDICES = [
@@ -202,23 +204,24 @@ export default function MarketAnalysisPage() {
     try {
       const { start_date, end_date } = dateRange;
       
-      const [histRes, statsRes] = await Promise.all([
-        fetch(`/api/market/analysis/historical?ticker=${encodeURIComponent(selectedTicker)}&start_date=${start_date}&end_date=${end_date}`),
-        fetch(`/api/market/analysis/stats?ticker=${encodeURIComponent(selectedTicker)}&start_date=${start_date}&end_date=${end_date}`)
+      const [histData, statsData] = await Promise.all([
+        marketService.getMarketAnalysisHistorical({
+          ticker: selectedTicker,
+          start_date,
+          end_date,
+        }),
+        marketService.getMarketAnalysisStats({
+          ticker: selectedTicker,
+          start_date,
+          end_date,
+        }),
       ]);
-
-      if (!histRes.ok || !statsRes.ok) {
-        throw new Error('데이터를 가져오는데 실패했습니다.');
-      }
-
-      const histData = await histRes.json();
-      const statsData = await statsRes.json();
 
       setHistoricalData(histData);
       setStatsData(statsData);
     } catch (err) {
       console.error(err);
-      setError(err.message || '데이터 로딩 오류');
+      setError(getApiErrorMessage(err, '데이터를 가져오는데 실패했습니다.'));
     } finally {
       setLoading(false);
     }
@@ -229,13 +232,11 @@ export default function MarketAnalysisPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/market/analysis/comparison');
-      if (!res.ok) throw new Error('비교 테이블 데이터를 가져오는데 실패했습니다.');
-      const data = await res.json();
+      const data = await marketService.getComparison();
       setComparisonData(data);
     } catch (err) {
       console.error(err);
-      setError(err.message || '비교 테이블 데이터를 가져오는데 실패했습니다.');
+      setError(getApiErrorMessage(err, '비교 테이블 데이터를 가져오는데 실패했습니다.'));
     } finally {
       setLoading(false);
     }

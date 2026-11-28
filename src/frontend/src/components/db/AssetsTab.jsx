@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Check } from 'lucide-react';
-import { DB_API_BASE } from '../../config';
+import { dbService } from '../../services/dbService';
 
 /**
  * 자산 마스터 관리 탭 컴포넌트입니다.
@@ -32,8 +32,7 @@ const AssetsTab = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const res = await fetch(`${DB_API_BASE}/assets`);
-      const data = await res.json();
+      const data = await dbService.getAssets();
       setAssets(data);
     } catch (error) {
       console.error('자산 데이터 로딩 오류:', error);
@@ -47,11 +46,8 @@ const AssetsTab = () => {
    */
   const fetchCategories = async () => {
     try {
-      const res = await fetch(`${DB_API_BASE}/assets/categories`);
-      if (res.ok) {
-        const data = await res.json();
-        setCategories(data);
-      }
+      const data = await dbService.getCategories();
+      setCategories(data);
     } catch (error) {
       console.error('카테고리 데이터 로딩 오류:', error);
     }
@@ -109,25 +105,21 @@ const AssetsTab = () => {
     setIsVerified(false);
 
     try {
-      const query = new URLSearchParams({
+      const data = await dbService.verifyAsset({
         ticker: formData.ticker,
         country: formData.country,
-        major_category: formData.major_category
-      }).toString();
-
-      const response = await fetch(`${DB_API_BASE}/assets/verify?${query}`);
-      if (response.ok) {
-        const data = await response.json();
-        setFormData(prev => ({ ...prev, name: data.name }));
-        setIsVerified(true);
-      } else {
-        const err = await response.json();
-        setVerificationError(err.detail || '존재하지 않는 종목입니다. 티커와 국가를 확인해 주세요.');
-        setFormData(prev => ({ ...prev, name: '' }));
-      }
+        major_category: formData.major_category,
+      });
+      setFormData(prev => ({ ...prev, name: data.name }));
+      setIsVerified(true);
     } catch (error) {
       console.error('자산 검증 통신 오류:', error);
-      setVerificationError('서버와 통신 중 오류가 발생했습니다.');
+      const isServerRejection = Boolean(error?.status);
+      setVerificationError(
+        isServerRejection
+          ? (error?.detail || '존재하지 않는 종목입니다. 티커와 국가를 확인해 주세요.')
+          : '서버와 통신 중 오류가 발생했습니다.'
+      );
       setFormData(prev => ({ ...prev, name: '' }));
     } finally {
       setIsVerifying(false);
@@ -141,20 +133,14 @@ const AssetsTab = () => {
     e.preventDefault();
     if (!isVerified) return;
 
-    const url = editingId ? `${DB_API_BASE}/assets/${editingId}` : `${DB_API_BASE}/assets`;
-    const method = editingId ? 'PUT' : 'POST';
-
     try {
-      const response = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
-      });
-
-      if (response.ok) {
-        fetchData();
-        resetForm();
+      if (editingId) {
+        await dbService.updateAsset(editingId, formData);
+      } else {
+        await dbService.createAsset(formData);
       }
+      fetchData();
+      resetForm();
     } catch (error) {
       console.error('자산 저장 오류:', error);
     }
@@ -183,8 +169,8 @@ const AssetsTab = () => {
   const handleDelete = async (id) => {
     if (!window.confirm('정말 삭제하시겠습니까?')) return;
     try {
-      const response = await fetch(`${DB_API_BASE}/assets/${id}`, { method: 'DELETE' });
-      if (response.ok) fetchData();
+      await dbService.deleteAsset(id);
+      fetchData();
     } catch (error) {
       console.error('자산 삭제 오류:', error);
     }

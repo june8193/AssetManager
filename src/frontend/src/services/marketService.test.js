@@ -85,4 +85,24 @@ describe('marketService', () => {
     });
     expect(result).toEqual(mockHist);
   });
+
+  it('saveExchangeRate: 환율을 저장하거나 force 옵션으로 덮어쓴다', async () => {
+    const payload = { date: '2026-08-17', currency: 'USD', rate: 1350 };
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce({ status: 'ok' });
+
+    const result = await marketService.saveExchangeRate(payload, true);
+
+    expect(postSpy).toHaveBeenCalledWith('/api/exchange/rates', payload, { params: { force: true } });
+    expect(result).toEqual({ status: 'ok' });
+  });
+
+  it('getMarketIndices: 국가 필터 파라미터와 함께 지수 목록을 조회한다', async () => {
+    const mockIndices = [{ index_name: 'KOSPI', current_price: 2600 }];
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce(mockIndices);
+
+    const result = await marketService.getMarketIndices({ country: 'KR' });
+
+    expect(getSpy).toHaveBeenCalledWith('/api/market/indices', { country: 'KR' });
+    expect(result).toEqual(mockIndices);
+  });
 });

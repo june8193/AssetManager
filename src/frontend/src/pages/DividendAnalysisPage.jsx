@@ -7,6 +7,7 @@ import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, 
   Tooltip, Legend, CartesianGrid 
 } from 'recharts';
+import { apiClient, getApiErrorMessage } from '../services/apiClient';
 
 /**
  * 배당 분석 메인 대시보드 페이지 (Variant A 대시보드 구조)
@@ -24,23 +25,16 @@ const DividendAnalysisPage = () => {
     setLoading(true);
     setError(null);
     try {
-      const [sumRes, stockRes] = await Promise.all([
-        fetch('/api/dividend/summary'),
-        fetch('/api/dividend/stocks')
+      const [sumData, stockData] = await Promise.all([
+        apiClient.get('/api/dividend/summary'),
+        apiClient.get('/api/dividend/stocks'),
       ]);
-
-      if (!sumRes.ok || !stockRes.ok) {
-        throw new Error('배당 데이터를 가져오는 데 실패했습니다.');
-      }
-
-      const sumData = await sumRes.json();
-      const stockData = await stockRes.json();
 
       setSummary(sumData);
       setStocks(stockData);
     } catch (err) {
       console.error(err);
-      setError(err.message);
+      setError(getApiErrorMessage(err, '배당 데이터를 가져오는 데 실패했습니다.'));
     } finally {
       setLoading(false);
     }

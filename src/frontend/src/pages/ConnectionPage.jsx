@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { RefreshCw, CheckCircle2, XCircle, AlertCircle, Server, Database } from 'lucide-react';
+import { apiClient } from '../services/apiClient';
 
 const ConnectionPage = () => {
   const [results, setResults] = useState(null);
@@ -11,15 +12,14 @@ const ConnectionPage = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/connection/test');
-      const data = await response.json();
-      if (response.ok) {
-        setResults(data.data);
-      } else {
-        setError(data.detail || 'API 연결 테스트 중 알 수 없는 오류가 발생했습니다.');
-      }
+      const data = await apiClient.get('/api/connection/test');
+      setResults(data?.data);
     } catch (err) {
-      setError('백엔드 서버에 연결할 수 없습니다. 서버가 실행 중인지 확인해 주세요. (기본 포트: 8000)');
+      if (err?.status) {
+        setError(err.detail || 'API 연결 테스트 중 알 수 없는 오류가 발생했습니다.');
+      } else {
+        setError('백엔드 서버에 연결할 수 없습니다. 서버가 실행 중인지 확인해 주세요. (기본 포트: 8000)');
+      }
     } finally {
       setLoading(false);
     }

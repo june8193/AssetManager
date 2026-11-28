@@ -12,6 +12,7 @@ import { useFormatters } from '../hooks/useFormatters';
 import RiskChartsSection from '../components/Risk/RiskChartsSection';
 import AddTickerModal from '../components/Risk/AddTickerModal';
 import { computeSimulatedRisk } from '../utils/riskSimulator';
+import { apiClient } from '../services/apiClient';
 
 const PERIODS = [
   { value: '1M', label: '1개월' },
@@ -145,15 +146,11 @@ export default function PerformanceAnalysisPage() {
       setLoading(true);
       setError(null);
       try {
-        const query = new URLSearchParams({ period });
+        const params = { period };
         if (extras.length > 0) {
-          query.set('extra_tickers', extras.join(','));
+          params.extra_tickers = extras.join(',');
         }
-        const res = await fetch(`/api/v1/risk/volatility?${query.toString()}`);
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const json = await res.json();
+        const json = await apiClient.get('/api/v1/risk/volatility', params);
         setData(json);
         setSimValuations((prev) => {
           const nextVals = {};

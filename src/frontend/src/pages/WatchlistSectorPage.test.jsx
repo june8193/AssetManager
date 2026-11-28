@@ -87,7 +87,7 @@ describe('WatchlistSectorPage', () => {
 
     await waitFor(() => {
       // country=US로 새롭게 요청되는지 확인
-      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('country=US'));
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('country=US'), expect.any(Object));
     });
   });
 

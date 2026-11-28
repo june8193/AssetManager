@@ -138,24 +138,14 @@ describe('dbService', () => {
       expect(result).toEqual(mockTx);
     });
 
-    it('createTransaction: 거래를 생성한다', async () => {
-      const newTx = { type: 'BUY', amount: 100000 };
-      const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(newTx);
-
-      const result = await dbService.createTransaction(newTx);
-
-      expect(postSpy).toHaveBeenCalledWith('/api/db/transactions', newTx);
-      expect(result).toEqual(newTx);
-    });
-
-    it('transfer: 계좌 간 이체를 등록한다', async () => {
-      const transferReq = { from_account_id: 1, to_account_id: 2, amount: 50000 };
-      const mockResult = [{ id: 10 }, { id: 11 }];
+    it('bulkCreateTransactions: 다중 거래 내역을 일괄 등록한다', async () => {
+      const bulkReq = { transactions: [{ type: 'BUY', amount: 100000 }] };
+      const mockResult = [{ id: 10 }];
       const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(mockResult);
 
-      const result = await dbService.transfer(transferReq);
+      const result = await dbService.bulkCreateTransactions(bulkReq);
 
-      expect(postSpy).toHaveBeenCalledWith('/api/db/transactions/transfer', transferReq);
+      expect(postSpy).toHaveBeenCalledWith('/api/db/transactions/bulk', bulkReq);
       expect(result).toEqual(mockResult);
     });
 
@@ -218,6 +208,17 @@ describe('dbService', () => {
       expect(delSpy).toHaveBeenCalledWith('/api/db/snapshots/batch', {
         body: { dates: ['2026-08-17', '2026-08-18'] },
       });
+      expect(result).toEqual(mockRes);
+    });
+
+    it('recalculateSnapshots: 스냅샷 일괄 재계산을 요청한다', async () => {
+      const payload = { from_date: '2026-08-01', account_id: null, dry_run: true };
+      const mockRes = { diffs: [], summary_message: '완료' };
+      const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(mockRes);
+
+      const result = await dbService.recalculateSnapshots(payload);
+
+      expect(postSpy).toHaveBeenCalledWith('/api/db/snapshots/recalculate', payload);
       expect(result).toEqual(mockRes);
     });
   });

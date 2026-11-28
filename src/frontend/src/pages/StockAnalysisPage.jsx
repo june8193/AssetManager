@@ -8,6 +8,8 @@ import {
   ChevronDown, ChevronUp, Info, Check, Search
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { apiClient, getApiErrorMessage } from '../services/apiClient';
+import { marketService } from '../services/marketService';
 
 // 국가별 대표 지수 티커
 const INDEX_OPTIONS = {
@@ -66,21 +68,19 @@ export default function StockAnalysisPage() {
   // 1. 관심종목 및 커스텀 섹터 목록 가져오기
   const fetchLists = async () => {
     try {
-      const [watchlistRes, sectorRes] = await Promise.all([
-        fetch(`/api/watchlist?country=${selectedCountry}`),
-        fetch(`/api/sector/custom?country=${selectedCountry}`)
+      const [watchlistData, sectorData] = await Promise.all([
+        apiClient.get('/api/watchlist', { country: selectedCountry }).catch(() => null),
+        apiClient.get('/api/sector/custom', { country: selectedCountry }).catch(() => null),
       ]);
-      
-      if (watchlistRes.ok) {
-        const data = await watchlistRes.json();
-        setWatchlist(data);
+
+      if (watchlistData) {
+        setWatchlist(watchlistData);
       }
-      if (sectorRes.ok) {
-        const data = await sectorRes.json();
-        setCustomSectors(data);
+      if (sectorData) {
+        setCustomSectors(sectorData);
         // 기본적으로 첫번째 섹터는 펼쳐둔 상태로 초기화
-        if (data.length > 0) {
-          setExpandedSectors(prev => ({ [data[0].id]: true }));
+        if (sectorData.length > 0) {
+          setExpandedSectors(prev => ({ [sectorData[0].id]: true }));
         }
       }
     } catch (err) {
@@ -142,15 +142,17 @@ export default function StockAnalysisPage() {
     setError(null);
     try {
       const { start_date, end_date } = dateRange;
-      const res = await fetch(`/api/stocks/prices?ticker=${encodeURIComponent(selectedStock.stock_code)}&start_date=${start_date}&end_date=${end_date}`);
-      if (!res.ok) throw new Error("종목 가격 데이터를 가져오는데 실패했습니다.");
-      const data = await res.json();
+      const data = await apiClient.get('/api/stocks/prices', {
+        ticker: selectedStock.stock_code,
+        start_date,
+        end_date,
+      });
       // 가격이 0보다 큰 정상 데이터만 필터링
       const validPrices = (data.prices || []).filter(p => p.close_price > 0);
       setStockPrices(validPrices);
     } catch (err) {
       console.error(err);
-      setError(err.message || "데이터 로딩 오류");
+      setError(getApiErrorMessage(err, "종목 가격 데이터를 가져오는데 실패했습니다."));
     } finally {
       setLoading(false);
     }
@@ -164,9 +166,11 @@ export default function StockAnalysisPage() {
     }
     try {
       const { start_date, end_date } = dateRange;
-      const res = await fetch(`/api/market/history?tickers=${encodeURIComponent(indexTicker)}&start_date=${start_date}&end_date=${end_date}`);
-      if (!res.ok) throw new Error("지수 가격 데이터를 가져오는데 실패했습니다.");
-      const data = await res.json();
+      const data = await marketService.getMarketHistory({
+        tickers: indexTicker,
+        start_date,
+        end_date,
+      });
       // 가격이 0보다 큰 정상 데이터만 필터링
       const validPrices = (data[indexTicker] || []).filter(p => p.close_price > 0);
       setIndexPrices(validPrices);

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { RefreshCw, X, AlertTriangle, CheckCircle2, ArrowRight, Layers } from 'lucide-react';
-import { DB_API_BASE } from '../../config';
+import { dbService } from '../../services/dbService';
 
 /**
  * 차액 수치에 대한 서식 및 증감 배지 텍스트를 생성하는 헬퍼 함수입니다.
@@ -52,18 +52,7 @@ const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess })
         dry_run: true,
       };
 
-      const response = await fetch(`${DB_API_BASE}/snapshots/recalculate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || '스냅샷 재계산 미리보기에 실패했습니다.');
-      }
-
-      const data = await response.json();
+      const data = await dbService.recalculateSnapshots(payload);
       setPreviewResult(data);
     } catch (err) {
       console.error('스냅샷 재계산 미리보기 오류:', err);
@@ -87,18 +76,7 @@ const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess })
         dry_run: false,
       };
 
-      const response = await fetch(`${DB_API_BASE}/snapshots/recalculate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || '스냅샷 재계산 데이터 반영에 실패했습니다.');
-      }
-
-      const data = await response.json();
+      const data = await dbService.recalculateSnapshots(payload);
       alert(data.summary_message || '스냅샷 재계산이 성공적으로 반영되었습니다.');
       if (onSuccess) onSuccess();
       onClose();

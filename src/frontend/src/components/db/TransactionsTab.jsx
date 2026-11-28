@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Check, Search, AlertTriangle, X } from 'lucide-react';
-import { DB_API_BASE } from '../../config';
+import { dbService } from '../../services/dbService';
+import { getApiErrorMessage } from '../../services/apiClient';
 import { useMasking } from '../../contexts/MaskingContext';
 import { PastTransactionWarningModal } from './PastTransactionWarningModal';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
@@ -238,29 +239,17 @@ const TransactionsTab = () => {
     try {
       setLoading(true);
       setError(null);
-      const [txRes, accRes, assetRes, snapRes] = await Promise.all([
-        fetch(`${DB_API_BASE}/transactions`),
-        fetch(`${DB_API_BASE}/accounts`),
-        fetch(`${DB_API_BASE}/assets`),
-        fetch(`${DB_API_BASE}/snapshots/latest`).catch(() => null)
+      const [txData, accData, assetData, snapData] = await Promise.all([
+        dbService.getTransactions(),
+        dbService.getAccounts(),
+        dbService.getAssets(),
+        dbService.getLatestSnapshotDate().catch(() => null),
       ]);
 
-      if (!txRes.ok || !accRes.ok || !assetRes.ok) {
-        throw new Error('거래 내역을 불러오는데 실패했습니다. 서버 상태나 DB 스키마를 확인해주세요.');
-      }
-
-      const txData = await txRes.json();
-      const accData = await accRes.json();
-      const assetData = await assetRes.json();
-      
       setTransactions(txData);
       setAccounts(accData);
       setAssets(assetData);
-
-      if (snapRes && snapRes.ok) {
-        const snapData = await snapRes.json();
-        setLatestSnapshotDate(snapData?.latest_snapshot_date || null);
-      }
+      setLatestSnapshotDate(snapData?.latest_date || null);
 
       setDraftRows(prev => {
         if (prev.length === 0) {
@@ -271,7 +260,7 @@ const TransactionsTab = () => {
       });
     } catch (err) {
       console.error('거래 데이터 로딩 오류:', err);
-      setError(err.message || '거래 내역을 불러오는데 실패했습니다.');
+      setError(getApiErrorMessage(err, '거래 내역을 불러오는데 실패했습니다. 서버 상태나 DB 스키마를 확인해주세요.'));
     } finally {
       setLoading(false);
     }
@@ -466,23 +455,13 @@ const TransactionsTab = () => {
     };
 
     try {
-      const response = await fetch(`${DB_API_BASE}/transactions/bulk`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      if (response.ok) {
-        fetchData();
-        const defaultAcc = accountFilter !== 'all' ? accountFilter : '';
-        setDraftRows([createInitialDraftRow(accounts, assets, null, defaultAcc)]);
-      } else {
-        const errData = await response.json().catch(() => ({}));
-        alert(errData.detail || '다중 거래 내역 일괄 등록에 실패했습니다.');
-      }
+      await dbService.bulkCreateTransactions(payload);
+      fetchData();
+      const defaultAcc = accountFilter !== 'all' ? accountFilter : '';
+      setDraftRows([createInitialDraftRow(accounts, assets, null, defaultAcc)]);
     } catch (err) {
       console.error('거래 내역 일괄 등록 오류:', err);
-      alert('거래 내역 일괄 등록 중 오류가 발생했습니다.');
+      alert(err.message || '다중 거래 내역 일괄 등록에 실패했습니다.');
     }
   };
 
@@ -710,21 +689,12 @@ const TransactionsTab = () => {
     }
 
     try {
-      const response = await fetch(`${DB_API_BASE}/transactions/${editingId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      if (response.ok) {
-        fetchData();
-        setEditingId(null);
-      } else {
-        const errData = await response.json().catch(() => ({}));
-        alert(errData.detail || '거래 내역 수정에 실패했습니다.');
-      }
+      await dbService.updateTransaction(editingId, payload);
+      fetchData();
+      setEditingId(null);
     } catch (err) {
       console.error('인라인 거래 수정 오류:', err);
-      alert('거래 내역 수정 중 오류가 발생했습니다.');
+      alert(err.message || '거래 내역 수정에 실패했습니다.');
     }
   };
 
@@ -773,8 +743,8 @@ const TransactionsTab = () => {
    */
   const executeDelete = async (id) => {
     try {
-      const response = await fetch(`${DB_API_BASE}/transactions/${id}`, { method: 'DELETE' });
-      if (response.ok) fetchData();
+      await dbService.deleteTransaction(id);
+      fetchData();
     } catch (error) {
       console.error('거래 내역 삭제 오류:', error);
     }

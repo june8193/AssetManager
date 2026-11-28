@@ -131,7 +131,8 @@ describe('MobileMarketIndexSection', () => {
       // NASDAQ API 호출 확인
       await waitFor(() => {
         expect(global.fetch).toHaveBeenCalledWith(
-          expect.stringMatching(/ticker=(%5EIXIC|\^IXIC)/)
+          expect.stringMatching(/ticker=(%5EIXIC|\^IXIC)/),
+          expect.any(Object)
         );
       });
     });
@@ -149,7 +150,8 @@ describe('MobileMarketIndexSection', () => {
       expect(fiveYearBtn).toHaveAttribute('aria-pressed', 'true');
       await waitFor(() => {
         expect(global.fetch).toHaveBeenCalledWith(
-          expect.stringContaining('start_date=')
+          expect.stringContaining('start_date='),
+          expect.any(Object)
         );
       });
     });

@@ -115,31 +115,12 @@ export const dbService = {
   },
 
   /**
-   * 특정 계좌의 기간 내 거래 내역 목록을 조회합니다.
-   * @param {number|string} accountId - 계좌 ID
-   * @param {{ start_date?: string, end_date?: string }} [params] - 기간 필터
+   * 다중 거래 내역을 일괄 등록합니다.
+   * @param {{ transactions: any[] }} data - 일괄 거래 요청 데이터
    * @returns {Promise<any[]>}
    */
-  getPeriodTransactions(accountId, params) {
-    return apiClient.get(`/api/db/accounts/${accountId}/transactions/period`, params);
-  },
-
-  /**
-   * 새 거래 내역을 생성합니다.
-   * @param {any} data - 거래 데이터
-   * @returns {Promise<any>}
-   */
-  createTransaction(data) {
-    return apiClient.post('/api/db/transactions', data);
-  },
-
-  /**
-   * 계좌 간 이체 거래(출금/입금 쌍)를 생성합니다.
-   * @param {any} data - 이체 요청 데이터
-   * @returns {Promise<any[]>}
-   */
-  transfer(data) {
-    return apiClient.post('/api/db/transactions/transfer', data);
+  bulkCreateTransactions(data) {
+    return apiClient.post('/api/db/transactions/bulk', data);
   },
 
   /**
@@ -196,6 +177,15 @@ export const dbService = {
     return apiClient.delete('/api/db/snapshots/batch', {
       body: { dates },
     });
+  },
+
+  /**
+   * 지정 일자 이후 스냅샷을 일괄 재계산(미리보기/영속화)합니다.
+   * @param {{ from_date?: string|null, account_id?: number|null, dry_run: boolean }} payload - 재계산 요청 데이터
+   * @returns {Promise<any>}
+   */
+  recalculateSnapshots(payload) {
+    return apiClient.post('/api/db/snapshots/recalculate', payload);
   },
 };
 

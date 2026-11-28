@@ -4,6 +4,7 @@ import {
   Loader2, Check, X, ShieldAlert, ArrowRight, BookOpen
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { apiClient, getApiErrorMessage } from '../services/apiClient';
 
 const WatchlistSectorPage = () => {
   const [country, setCountry] = useState('KR'); // 'KR' | 'US'
@@ -42,13 +43,11 @@ const WatchlistSectorPage = () => {
   const fetchWatchlist = async () => {
     setLoadingWatchlist(true);
     try {
-      const res = await fetch(`/api/watchlist?country=${country}`);
-      if (!res.ok) throw new Error('관심종목을 가져오는 데 실패했습니다.');
-      const data = await res.json();
+      const data = await apiClient.get('/api/watchlist', { country });
       setWatchlist(data);
     } catch (err) {
       console.error(err);
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '관심종목을 가져오는 데 실패했습니다.'), 'error');
     } finally {
       setLoadingWatchlist(false);
     }
@@ -58,13 +57,11 @@ const WatchlistSectorPage = () => {
   const fetchSectors = async () => {
     setLoadingSectors(true);
     try {
-      const res = await fetch(`/api/sector/custom?country=${country}`);
-      if (!res.ok) throw new Error('커스텀 섹터 목록을 가져오는 데 실패했습니다.');
-      const data = await res.json();
+      const data = await apiClient.get('/api/sector/custom', { country });
       setSectors(data);
     } catch (err) {
       console.error(err);
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '커스텀 섹터 목록을 가져오는 데 실패했습니다.'), 'error');
     } finally {
       setLoadingSectors(false);
     }
@@ -86,16 +83,17 @@ const WatchlistSectorPage = () => {
     setIsSearching(true);
     setSearchError('');
     try {
-      const res = await fetch(`/api/stocks/search?q=${encodeURIComponent(searchQuery.trim())}&country=${country}`);
-      if (!res.ok) throw new Error('종목 검색에 실패했습니다.');
-      const data = await res.json();
+      const data = await apiClient.get('/api/stocks/search', {
+        q: searchQuery.trim(),
+        country,
+      });
       setSearchResults(data);
       if (data.length === 0) {
         setSearchError('검색 결과가 없습니다.');
       }
     } catch (err) {
       console.error(err);
-      setSearchError(err.message);
+      setSearchError(getApiErrorMessage(err, '종목 검색에 실패했습니다.'));
     } finally {
       setIsSearching(false);
     }
@@ -104,25 +102,16 @@ const WatchlistSectorPage = () => {
   // 4. 관심종목 추가
   const handleAddToWatchlist = async (stock) => {
     try {
-      const res = await fetch('/api/watchlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          stock_code: stock.stock_code,
-          stock_name: stock.stock_name,
-          country: country
-        })
+      await apiClient.post('/api/watchlist', {
+        stock_code: stock.stock_code,
+        stock_name: stock.stock_name,
+        country,
       });
-
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.detail || '관심종목 등록에 실패했습니다.');
-      }
 
       showAlert(`${stock.stock_name} 종목이 관심종목에 등록되었습니다.`);
       fetchWatchlist();
     } catch (err) {
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '관심종목 등록에 실패했습니다.'), 'error');
     }
   };
 
@@ -131,15 +120,11 @@ const WatchlistSectorPage = () => {
     if (!window.confirm(`[${stockName}] 종목을 관심종목에서 삭제하시겠습니까?`)) return;
 
     try {
-      const res = await fetch(`/api/watchlist/${stockCode}`, {
-        method: 'DELETE'
-      });
-
-      if (!res.ok) throw new Error('관심종목 삭제에 실패했습니다.');
+      await apiClient.delete(`/api/watchlist/${stockCode}`);
       showAlert(`${stockName} 종목이 삭제되었습니다.`);
       fetchWatchlist();
     } catch (err) {
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '관심종목 삭제에 실패했습니다.'), 'error');
     }
   };
 
@@ -150,21 +135,15 @@ const WatchlistSectorPage = () => {
 
     setIsCreatingSector(true);
     try {
-      const res = await fetch('/api/sector/custom', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: newSectorName.trim(),
-          country: country
-        })
+      await apiClient.post('/api/sector/custom', {
+        name: newSectorName.trim(),
+        country,
       });
-
-      if (!res.ok) throw new Error('커스텀 섹터 생성에 실패했습니다.');
       showAlert('새로운 커스텀 섹터가 생성되었습니다.');
       setNewSectorName('');
       fetchSectors();
     } catch (err) {
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '커스텀 섹터 생성에 실패했습니다.'), 'error');
     } finally {
       setIsCreatingSector(false);
     }
@@ -175,15 +154,11 @@ const WatchlistSectorPage = () => {
     if (!window.confirm(`[${sectorName}] 섹터를 정말 삭제하시겠습니까?\n섹터 삭제 시 소속 종목들도 모두 함께 제거됩니다.`)) return;
 
     try {
-      const res = await fetch(`/api/sector/custom/${sectorId}`, {
-        method: 'DELETE'
-      });
-
-      if (!res.ok) throw new Error('섹터 삭제에 실패했습니다.');
+      await apiClient.delete(`/api/sector/custom/${sectorId}`);
       showAlert('섹터가 정상적으로 삭제되었습니다.');
       fetchSectors();
     } catch (err) {
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '섹터 삭제에 실패했습니다.'), 'error');
     }
   };
 
@@ -194,21 +169,15 @@ const WatchlistSectorPage = () => {
 
     setIsUpdatingSector(true);
     try {
-      const res = await fetch(`/api/sector/custom/${editingSectorId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: editingSectorName.trim()
-        })
+      await apiClient.put(`/api/sector/custom/${editingSectorId}`, {
+        name: editingSectorName.trim(),
       });
-
-      if (!res.ok) throw new Error('섹터명 수정에 실패했습니다.');
       showAlert('섹터 이름이 변경되었습니다.');
       setEditingSectorId(null);
       setEditingSectorName('');
       fetchSectors();
     } catch (err) {
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '섹터명 수정에 실패했습니다.'), 'error');
     } finally {
       setIsUpdatingSector(false);
     }
@@ -221,27 +190,18 @@ const WatchlistSectorPage = () => {
 
     setIsAddingStockToSector(true);
     try {
-      const res = await fetch(`/api/sector/custom/${selectedTargetSectorId}/stock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          stock_code: selectedStockForSector.stock_code,
-          stock_name: selectedStockForSector.stock_name,
-          shares_outstanding: null // 자동 수집 하도록 null 지정
-        })
+      await apiClient.post(`/api/sector/custom/${selectedTargetSectorId}/stock`, {
+        stock_code: selectedStockForSector.stock_code,
+        stock_name: selectedStockForSector.stock_name,
+        shares_outstanding: null, // 자동 수집 하도록 null 지정
       });
-
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.detail || '섹터 종목 추가에 실패했습니다.');
-      }
 
       showAlert(`${selectedStockForSector.stock_name} 종목이 섹터에 추가되었습니다.\n(발행주식수는 백엔드에서 자동으로 수집합니다.)`);
       setSelectedStockForSector(null);
       setSelectedTargetSectorId('');
       fetchSectors();
     } catch (err) {
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '섹터 종목 추가에 실패했습니다.'), 'error');
     } finally {
       setIsAddingStockToSector(false);
     }
@@ -252,15 +212,11 @@ const WatchlistSectorPage = () => {
     if (!window.confirm(`해당 섹터에서 [${stockName}] 종목을 제거하시겠습니까?`)) return;
 
     try {
-      const res = await fetch(`/api/sector/custom/${sectorId}/stock/${stockCode}`, {
-        method: 'DELETE'
-      });
-
-      if (!res.ok) throw new Error('섹터 종목 삭제에 실패했습니다.');
+      await apiClient.delete(`/api/sector/custom/${sectorId}/stock/${stockCode}`);
       showAlert(`${stockName} 종목이 섹터에서 제거되었습니다.`);
       fetchSectors();
     } catch (err) {
-      showAlert(err.message, 'error');
+      showAlert(getApiErrorMessage(err, '섹터 종목 삭제에 실패했습니다.'), 'error');
     }
   };
 

@@ -11,6 +11,7 @@ import {
   ReferenceDot,
 } from 'recharts';
 import { DollarSign, AlertCircle, RefreshCw } from 'lucide-react';
+import { apiClient, getApiErrorMessage } from '../services/apiClient';
 
 // 조회 기간 정의 (MarketAnalysisPage 패턴 통일 + 단기 1개월/3개월 포함)
 const PERIODS = [
@@ -166,16 +167,13 @@ export default function ExchangeRateAnalysisPage() {
     setError(null);
     try {
       const { start_date, end_date } = dateRange;
-      const res = await fetch(
-        `/api/market/analysis/exchange-rate?start_date=${start_date}&end_date=${end_date}`
-      );
-      if (!res.ok) {
-        throw new Error('환율 분석 데이터를 가져오는데 실패했습니다.');
-      }
-      const json = await res.json();
+      const json = await apiClient.get('/api/market/analysis/exchange-rate', {
+        start_date,
+        end_date,
+      });
       setAnalysisData(json);
     } catch (err) {
-      setError(err.message || '데이터 로딩 오류');
+      setError(getApiErrorMessage(err, '환율 분석 데이터를 가져오는데 실패했습니다.'));
     } finally {
       setLoading(false);
     }

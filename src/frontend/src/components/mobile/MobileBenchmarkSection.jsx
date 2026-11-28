@@ -11,6 +11,8 @@ import {
 import { RefreshCw, AlertCircle } from 'lucide-react';
 import MobileMddSummaryCard from './MobileMddSummaryCard';
 import MobileAlphaCardList from './MobileAlphaCardList';
+import { apiClient } from '../../services/apiClient';
+import { marketService } from '../../services/marketService';
 
 export const BENCHMARK_PERIODS = [
   { value: 'YTD', label: 'YTD', testId: 'benchmark-period-ytd' },
@@ -73,16 +75,15 @@ export default function MobileBenchmarkSection({ isMasked, refreshTrigger = 0 })
         // 벤치마크 데이터 로드 (/api/market/benchmark 우선 시도, 실패 시 /api/benchmark fallback)
         const fetchBenchmark = async () => {
           try {
-            const res = await fetch(`/api/market/benchmark?period=${period}`);
-            if (res.ok) return await res.json();
+            return await apiClient.get('/api/market/benchmark', { period });
           } catch {
             // fallback
           }
-          const resFallback = await fetch(`/api/benchmark?period=${period}`);
-          if (!resFallback.ok) {
+          try {
+            return await marketService.getBenchmark({ period });
+          } catch {
             throw new Error('벤치마크 데이터를 가져오는데 실패했습니다.');
           }
-          return await resFallback.json();
         };
 
         const benchRes = await fetchBenchmark();

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { useMasking } from '../contexts/MaskingContext';
 import { formatWithCommas } from '../utils/formatters';
-import { API_BASE_URL } from '../config';
+import { apiClient } from '../services/apiClient';
 
 const CompoundInterestPage = () => {
   const { maskValue, isMasked } = useMasking();
@@ -96,11 +96,7 @@ const CompoundInterestPage = () => {
       setLoadingStats(true);
       setStatsError(null);
       try {
-        const response = await fetch(`${API_BASE_URL}/simulation/compound/snapshot-stats`);
-        if (!response.ok) {
-          throw new Error('스냅샷 통계를 가져오는데 실패했습니다.');
-        }
-        const data = await response.json();
+        const data = await apiClient.get('/api/simulation/compound/snapshot-stats');
         setSnapshotStats(data);
         
         // 기본 탭이 'current-asset'이므로 데이터 성공 시 자동으로 최신 자산 총합 적용

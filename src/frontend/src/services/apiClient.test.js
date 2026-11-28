@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { apiClient, ApiError } from './apiClient';
+import { apiClient, ApiError, getApiErrorMessage } from './apiClient';
 
 describe('ApiError', () => {
   it('상태 코드, detail 메시지, data를 포함하는 ApiError 인스턴스를 생성한다', () => {
@@ -19,6 +19,14 @@ describe('ApiError', () => {
     const error = new ApiError('서버 오류', 500);
     expect(error.status).toBe(500);
     expect(error.detail).toBe('서버 오류');
+  });
+
+  it('getApiErrorMessage는 서버 응답 데이터가 있을 때만 에러 메시지를 반환한다', () => {
+    const serverErr = new ApiError('잘못된 요청', 400, '잘못된 요청', { detail: '잘못된 요청' });
+    const emptyErr = new ApiError('요청 처리에 실패했습니다.', 500, '요청 처리에 실패했습니다.', null);
+
+    expect(getApiErrorMessage(serverErr, '기본 오류')).toBe('잘못된 요청');
+    expect(getApiErrorMessage(emptyErr, '기본 오류')).toBe('기본 오류');
   });
 });
 

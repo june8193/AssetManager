@@ -115,7 +115,7 @@ describe('StockAnalysisPage', () => {
 
     // 로딩 및 주가 API 호출 확인
     await waitFor(() => {
-      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/api/stocks/prices'));
+      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/api/stocks/prices'), expect.any(Object));
       expect(screen.getByText('삼성전자 (005930) 분석')).toBeDefined();
     });
   });
@@ -143,8 +143,8 @@ describe('StockAnalysisPage', () => {
 
     // KOSPI 지수 데이터 호출 확인
     await waitFor(() => {
-      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/api/market/history'));
-      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('tickers=%5EKS11')); // ^KS11
+      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('/api/market/history'), expect.any(Object));
+      expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('tickers=%5EKS11'), expect.any(Object)); // ^KS11
     });
   });
 });

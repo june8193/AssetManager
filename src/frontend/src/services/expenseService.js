@@ -114,15 +114,6 @@ export const expenseService = {
   },
 
   /**
-   * 2차 카테고리(특성/태그) 목록을 조회합니다. (2차 카테고리 폐지에 따른 호환용)
-   * @deprecated 단일 카테고리 마스터로 통합됨
-   * @returns {Promise<Array>} 빈 배열
-   */
-  async getSubCategories() {
-    return [];
-  },
-
-  /**
    * 명세서 파일을 업로드하여 거래 미리보기 데이터를 조회합니다.
    * @param {File} file - 업로드할 명세서 파일
    * @param {string} [password] - 복호화 비밀번호
