@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-remove-orphan-cli-scripts-and-dead-tests
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

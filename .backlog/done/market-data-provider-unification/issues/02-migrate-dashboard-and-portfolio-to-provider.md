@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-expand-market-provider-and-async-kiwoom
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

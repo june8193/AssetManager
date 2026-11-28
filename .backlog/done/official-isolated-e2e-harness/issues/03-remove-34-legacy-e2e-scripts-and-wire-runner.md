@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-implement-core-user-journey-e2e-specs
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

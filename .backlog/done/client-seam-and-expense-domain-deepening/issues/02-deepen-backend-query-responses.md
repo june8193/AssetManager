@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-extract-expense-domain-module-and-pdf-pipeline
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

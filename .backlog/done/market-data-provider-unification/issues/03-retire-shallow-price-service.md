@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-migrate-dashboard-and-portfolio-to-provider
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

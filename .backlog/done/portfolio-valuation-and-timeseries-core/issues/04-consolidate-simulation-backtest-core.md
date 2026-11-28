@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-unify-timeseries-metrics-and-benchmark-returns
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

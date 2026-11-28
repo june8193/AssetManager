@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-unify-backend-test-harness-and-scenario-builder
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

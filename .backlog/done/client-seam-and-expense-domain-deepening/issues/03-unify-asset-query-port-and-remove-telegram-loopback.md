@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-deepen-backend-query-responses
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

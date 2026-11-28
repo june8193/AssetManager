@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-remove-ghost-snapshot-service-and-unify-net-deposits
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

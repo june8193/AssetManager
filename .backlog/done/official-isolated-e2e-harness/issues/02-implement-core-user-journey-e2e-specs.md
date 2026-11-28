@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-bootstrap-isolated-playwright-e2e-harness
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

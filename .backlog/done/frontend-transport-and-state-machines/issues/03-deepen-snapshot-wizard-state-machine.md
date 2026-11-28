@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-consolidate-frontend-http-seam-and-fix-snapshot-guard
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 
