@@ -1,5 +1,5 @@
-from fastapi import APIRouter, HTTPException
-from src.kiwoom.api import KiwoomAPI
+from fastapi import APIRouter, Depends, HTTPException
+from src.kiwoom.client import AsyncKiwoomClient
 import logging
 from typing import Dict, Any
 
@@ -10,8 +10,17 @@ router = APIRouter(
 
 logger = logging.getLogger("ConnectionRouter")
 
+
+async def get_kiwoom_client() -> AsyncKiwoomClient:
+    """요청 스코프의 AsyncKiwoomClient 의존성을 제공합니다."""
+    async with AsyncKiwoomClient() as client:
+        yield client
+
+
 @router.get("/test", response_model=Dict[str, Any])
-async def test_api_connection():
+async def test_api_connection(
+    kiwoom_client: AsyncKiwoomClient = Depends(get_kiwoom_client),
+):
     """키움증권 모든 계정의 연결 상태를 테스트하고 결과를 반환합니다.
 
     Returns:
@@ -21,9 +30,7 @@ async def test_api_connection():
         HTTPException: API 호출 중 오류가 발생한 경우 500 에러를 반환합니다.
     """
     try:
-        # settings.toml 경로가 루트라고 가정 (uv run 실행 시)
-        api = KiwoomAPI(settings_path="settings.toml")
-        results = api.check_all_connections()
+        results = await kiwoom_client.check_all_connections()
         return {"status": "success", "data": results}
     except Exception as e:
         logger.error(f"연결 테스트 중 오류 발생: {e}")

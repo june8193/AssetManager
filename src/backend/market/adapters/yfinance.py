@@ -267,6 +267,37 @@ class YahooFinanceAdapter(MarketAdapterBase):
                 for name, _ in index_mapping
             ]
 
+    async def search_stocks(self, query: str, limit: int = 20) -> List[Dict[str, str]]:
+        """Yahoo Finance Search를 통해 미국(NYSE/NASDAQ) 종목을 검색합니다."""
+        try:
+            search = await run_in_threadpool(yf.Search, query, max_results=limit)
+            allowed_exchanges = {"NYQ", "NMS", "NGM", "NCM"}
+            results: List[Dict[str, str]] = []
+            for quote in getattr(search, "quotes", []) or []:
+                exchange = quote.get("exchange")
+                if exchange in allowed_exchanges:
+                    symbol = quote.get("symbol") or ""
+                    results.append({
+                        "stock_code": symbol,
+                        "stock_name": quote.get("shortname") or quote.get("longname") or symbol,
+                        "market": "NYSE" if exchange == "NYQ" else "NASDAQ",
+                    })
+            return results[:limit]
+        except Exception as e:
+            logger.warning("yfinance 종목 검색 중 예외 발생 (%s): %s", query, e)
+            return []
+
+    async def get_shares_outstanding(self, ticker: str) -> float:
+        """Yahoo Finance에서 발행주식수(sharesOutstanding)를 조회합니다."""
+        try:
+            ticker_obj = await run_in_threadpool(yf.Ticker, ticker)
+            info = await run_in_threadpool(getattr, ticker_obj, "info")
+            if info and isinstance(info, dict):
+                return float(info.get("sharesOutstanding") or 0.0)
+        except Exception as e:
+            logger.warning("yfinance 발행주식수 조회 중 예외 발생 (%s): %s", ticker, e)
+        return 0.0
+
     @staticmethod
     def _extract_float(obj: Any, keys: List[str]) -> float:
         """딕셔너리 또는 객체 속성에서 주어진 키 목록 중 존재하는 float 값을 추출합니다."""

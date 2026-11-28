@@ -106,3 +106,28 @@ class MarketAdapterBase(ABC):
             ]
         """
         pass
+
+    @abstractmethod
+    async def search_stocks(self, query: str, limit: int = 20) -> List[Dict[str, str]]:
+        """검색어에 일치하는 종목 목록을 조회합니다.
+
+        Args:
+            query (str): 종목 코드 또는 종목명 검색어
+            limit (int): 최대 반환 건수
+
+        Returns:
+            List[Dict[str, str]]: [{"stock_code": str, "stock_name": str, "market": str}, ...]
+        """
+        pass
+
+    @abstractmethod
+    async def get_shares_outstanding(self, ticker: str) -> float:
+        """종목의 발행주식수를 조회합니다.
+
+        Args:
+            ticker (str): 종목 코드 또는 티커
+
+        Returns:
+            float: 발행주식수 (조회 실패 시 0.0)
+        """
+        pass

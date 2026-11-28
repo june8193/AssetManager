@@ -247,7 +247,10 @@ class PriceService:
 
     async def _query_kiwoom_holiday_api(self, target_date: datetime.date, country: str) -> Optional[bool]:
         """키움 일봉 차트 API를 호출하여 해당 날짜가 영업일인지 판단합니다. (호환성 메서드)"""
-        return await self.calendar.query_kiwoom_holiday_api(target_date, country=country)
+        from src.kiwoom.client import AsyncKiwoomClient
+
+        async with AsyncKiwoomClient(auth_manager=self.kiwoom_auth) as client:
+            return await client.check_holiday(target_date, country=country)
 
     def _get_holiday_reason_backup(self, target_date: datetime.date, country: str) -> Optional[str]:
         """휴장 사유 백업 판단 로직입니다."""

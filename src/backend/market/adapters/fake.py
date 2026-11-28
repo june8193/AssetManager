@@ -20,6 +20,8 @@ class FakeMarketAdapter(MarketAdapterBase):
         self._stock_names: Dict[str, str] = {}
         self._exchange_rates: Dict[Tuple[str, str], float] = {}
         self._market_indices: Dict[str, List[Dict[str, Any]]] = {}
+        self._search_stocks: List[Dict[str, str]] = []
+        self._shares_outstanding: Dict[str, float] = {}
 
     def set_current_price(
         self,
@@ -149,6 +151,14 @@ class FakeMarketAdapter(MarketAdapterBase):
         """
         self._market_indices[country.upper()] = indices
 
+    def set_search_stocks(self, stocks: List[Dict[str, str]]) -> None:
+        """종목 검색 결과 목록을 주입합니다."""
+        self._search_stocks = [dict(item) for item in stocks]
+
+    def set_shares_outstanding(self, ticker: str, shares: float) -> None:
+        """종목의 발행주식수를 주입합니다."""
+        self._shares_outstanding[ticker] = float(shares)
+
     def clear(self) -> None:
         """주입된 모든 인메모리 데이터를 초기화합니다."""
         self._current_prices.clear()
@@ -158,6 +168,8 @@ class FakeMarketAdapter(MarketAdapterBase):
         if hasattr(self, "_date_exchange_rates"):
             self._date_exchange_rates.clear()
         self._market_indices.clear()
+        self._search_stocks.clear()
+        self._shares_outstanding.clear()
 
     async def get_current_prices(self, tickers: List[str]) -> List[Dict[str, Any]]:
         """복수 종목의 실시간 현재가 및 등락률을 조회합니다.
@@ -273,3 +285,20 @@ class FakeMarketAdapter(MarketAdapterBase):
                 {"index_name": "DOW JONES", "current_price": 0.0, "change_rate": 0.0},
             ]
         return []
+
+    async def search_stocks(self, query: str, limit: int = 20) -> List[Dict[str, str]]:
+        """주입된 종목 목록에서 검색어가 포함된 종목을 반환합니다."""
+        q_lower = (query or "").strip().lower()
+        if not q_lower:
+            return []
+        matched = [
+            dict(item)
+            for item in self._search_stocks
+            if q_lower in item.get("stock_code", "").lower()
+            or q_lower in item.get("stock_name", "").lower()
+        ]
+        return matched[:limit]
+
+    async def get_shares_outstanding(self, ticker: str) -> float:
+        """주입된 발행주식수를 반환합니다. 미등록 시 0.0을 반환합니다."""
+        return self._shares_outstanding.get(ticker, 0.0)

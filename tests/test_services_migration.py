@@ -243,9 +243,9 @@ async def test_provider_exchange_rate_with_target_date_and_db_cache(db_session: 
 
 
 @pytest.mark.asyncio
-async def test_market_calendar_query_kiwoom_holiday_api():
-    """MarketCalendar.query_kiwoom_holiday_api가 정상 영업일/휴장일을 올바르게 판별하는지 검증."""
-    calendar = MarketCalendar()
+async def test_async_kiwoom_client_check_holiday():
+    """AsyncKiwoomClient.check_holiday가 정상 영업일/휴장일을 올바르게 판별하는지 검증."""
+    from src.kiwoom.client import AsyncKiwoomClient
 
     # 모킹된 API 응답 테스트
     with patch("httpx.AsyncClient.post") as mock_post, \
@@ -258,11 +258,12 @@ async def test_market_calendar_query_kiwoom_holiday_api():
         }
         mock_post.return_value = mock_response
 
-        # 당일 데이터 존재 -> 영업일(False)
-        is_holiday = await calendar.query_kiwoom_holiday_api(datetime.date(2026, 6, 16), "KR")
-        assert is_holiday is False
+        async with AsyncKiwoomClient() as client:
+            # 당일 데이터 존재 -> 영업일(False)
+            is_holiday = await client.check_holiday(datetime.date(2026, 6, 16), "KR")
+            assert is_holiday is False
 
-        # 당일 데이터 없음 -> 휴장일(True)
-        is_holiday_other = await calendar.query_kiwoom_holiday_api(datetime.date(2026, 6, 17), "KR")
-        assert is_holiday_other is True
+            # 당일 데이터 없음 -> 휴장일(True)
+            is_holiday_other = await client.check_holiday(datetime.date(2026, 6, 17), "KR")
+            assert is_holiday_other is True
 

@@ -5,13 +5,11 @@
 연말 폐장일 계산 및 거래일(영업일) 목록 산출 기능을 제공합니다.
 """
 
-import asyncio
 import datetime
 import functools
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 import holidays
-import httpx
 
 
 @functools.lru_cache(maxsize=128)
@@ -162,133 +160,6 @@ class MarketCalendar:
                 return cls.HOLIDAY_NAME_MAP.get(holiday_name, holiday_name)
 
         return None
-
-    @classmethod
-    async def query_kiwoom_holiday_api(cls, target_date: datetime.date, country: str = "KR") -> bool:
-        """키움 일봉 차트 API를 호출하여 해당 날짜가 영업일인지 판단합니다.
-
-        요청 타임아웃 10.0초를 적용하며, 실패 시 지수 백오프를 적용해 최대 2회 재시도(총 3회 시도)합니다.
-        최종 실패 시 상세 원인(타임아웃, HTTP 오류, API 에러코드 등)을 포함한 RuntimeError를 발생시킵니다.
-
-        Args:
-            target_date (datetime.date): 대상 일자
-            country (str): 국가 코드 ('KR' 또는 'US')
-
-        Returns:
-            bool: 영업일이면 False, 휴장일이면 True
-
-        Raises:
-            ValueError: 지원하지 않는 국가 코드인 경우 발생
-            RuntimeError: 인증 실패 또는 재시도 초과 실패 시 상세 원인과 함께 발생
-        """
-        from src.kiwoom.auth import KiwoomAuthManager
-        from src.utils import format_exception
-
-        country_upper = country.upper()
-        auth_manager = KiwoomAuthManager()
-        base_url = auth_manager.base_url if auth_manager.base_url else "https://api.kiwoom.com"
-
-        try:
-            token = await auth_manager.get_valid_token()
-        except Exception as e:
-            raise RuntimeError(f"키움 토큰 발급에 실패했습니다: {format_exception(e)}") from e
-
-        date_str = target_date.strftime("%Y%m%d")
-        max_attempts = 3
-        timeout_seconds = 10.0
-        last_error_detail = "알 수 없는 오류"
-
-        if country_upper == "KR":
-            url = f"{base_url}/api/dostk/chart"
-            api_id = "ka10081"
-            payload = {
-                "stk_cd": "069500",  # KODEX 200
-                "base_dt": date_str,
-                "upd_stkpc_tp": "1"
-            }
-            chart_key = "stk_dt_pole_chart_qry"
-        elif country_upper == "US":
-            url = f"{base_url}/api/us/chart"
-            api_id = "usa06012"
-            payload = {
-                "stex_tp": "NY",
-                "stk_cd": "SPY",
-                "strt_dt": date_str,
-                "upd_stkpc_tp": "1",
-                "exrt_appl_tp": "0"
-            }
-            chart_key = "result_list"
-        else:
-            raise ValueError(f"지원하지 않는 국가 코드입니다: {country}. KR 또는 US를 입력해 주세요.")
-
-        headers = {
-            "Content-Type": "application/json;charset=UTF-8",
-            "api-id": api_id,
-            "authorization": f"Bearer {token}"
-        }
-
-        async with httpx.AsyncClient() as client:
-            for attempt in range(max_attempts):
-                try:
-                    response = await client.post(url, headers=headers, json=payload, timeout=timeout_seconds)
-                    response.raise_for_status()
-                    data = response.json()
-                    ret_code = str(data.get("return_code", ""))
-                    if ret_code != "0":
-                        ret_msg = data.get("return_msg", "응답 코드 오류")
-                        last_error_detail = f"키움 API 에러 (코드: {ret_code}, 메시지: {ret_msg})"
-                    else:
-                        chart_list = data.get(chart_key, [])
-                        if not chart_list:
-                            return True
-                        latest_date = chart_list[0].get("dt")
-                        return latest_date != date_str
-                except (httpx.TimeoutException, TimeoutError) as e:
-                    last_error_detail = f"요청 타임아웃 ({timeout_seconds}s 초과): {e.__class__.__name__}"
-                except httpx.HTTPStatusError as e:
-                    last_error_detail = f"HTTP 상태 오류 ({e.response.status_code}): {e}"
-                except Exception as e:
-                    last_error_detail = f"통신/처리 오류: {str(e)}"
-
-                if attempt < max_attempts - 1:
-                    backoff = 1.0 * (2 ** attempt)
-                    await asyncio.sleep(backoff)
-
-        raise RuntimeError(
-            f"키움 API를 통한 휴장일 판단에 실패했습니다. (국가: {country_upper}, 일자: {target_date}, 원인: {last_error_detail})"
-        )
-
-    @classmethod
-    async def get_market_holiday_info_with_api(
-        cls,
-        target_date: datetime.date,
-        country: str = "KR",
-        use_api: bool = True
-    ) -> Optional[str]:
-        """주말/공휴일 판정 및 외부 API 검증을 종합하여 휴장 사유를 반환합니다.
-
-        Args:
-            target_date (datetime.date): 판별 대상 날짜
-            country (str): 국가 코드 ('KR' 또는 'US')
-            use_api (bool): 외부 API 질의 수행 여부
-
-        Returns:
-            Optional[str]: 휴장 사유 또는 None
-        """
-        country_upper = country.upper()
-
-        if target_date.weekday() >= 5:
-            return "주말"
-
-        if use_api:
-            is_holiday = await cls.query_kiwoom_holiday_api(target_date, country_upper)
-            if is_holiday:
-                backup = cls.get_market_holiday_info(target_date, country=country_upper)
-                return backup or "공휴일"
-            else:
-                return None
-
-        return cls.get_market_holiday_info(target_date, country=country_upper)
 
     @classmethod
     def is_market_holiday(cls, target_date: datetime.date, country: str = "KR") -> bool:

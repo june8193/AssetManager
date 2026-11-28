@@ -1,7 +1,7 @@
 import os
 import json
 import tomllib
-import requests
+import httpx
 
 class KiwoomAPI:
     """키움증권 Open API (REST) 연동 클래스
@@ -54,7 +54,7 @@ class KiwoomAPI:
         }
         
         try:
-            response = requests.post(url, headers=headers, data=json.dumps(data))
+            response = httpx.post(url, headers=headers, data=json.dumps(data), timeout=10)
             if response.status_code == 200:
                 result = response.json()
                 if result.get("return_code") == 0:
@@ -83,7 +83,7 @@ class KiwoomAPI:
         data = {} # 파라미터 없음
         
         try:
-            response = requests.post(url, headers=headers, data=json.dumps(data), timeout=10)
+            response = httpx.post(url, headers=headers, data=json.dumps(data), timeout=10)
             if response.status_code == 200:
                 return response.json()
         except Exception as e:
@@ -109,7 +109,7 @@ class KiwoomAPI:
         data = {"stk_cd": stock_code}
         
         try:
-            response = requests.post(url, headers=headers, data=json.dumps(data), timeout=10)
+            response = httpx.post(url, headers=headers, data=json.dumps(data), timeout=10)
             if response.status_code == 200:
                 return response.json()
         except Exception as e:
@@ -142,7 +142,7 @@ class KiwoomAPI:
         data = {"stk_cd": stock_codes_str}
         
         try:
-            response = requests.post(url, headers=headers, json=data, timeout=15)
+            response = httpx.post(url, headers=headers, json=data, timeout=15)
             if response.status_code == 200:
                 return response.json()
             else:
@@ -176,7 +176,7 @@ class KiwoomAPI:
         }
         
         try:
-            response = requests.post(url, headers=headers, json=data, timeout=10)
+            response = httpx.post(url, headers=headers, json=data, timeout=10)
             if response.status_code == 200:
                 return response.json()
             else:
@@ -210,7 +210,7 @@ class KiwoomAPI:
         }
         
         try:
-            response = requests.post(url, headers=headers, json=data, timeout=10)
+            response = httpx.post(url, headers=headers, json=data, timeout=10)
             if response.status_code == 200:
                 return response.json()
             else:

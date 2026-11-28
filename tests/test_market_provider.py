@@ -440,3 +440,112 @@ class TestMarketDataProvider:
             assert hist_res[0]["close_price"] == 850.0
             mock_kr_hist.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_get_prices_on_date_bulk_includes_cash_tickers(self, db_session):
+        """현금 티커(KRW, USD=1.0)를 포함한 기준일 벌크 시세 조회가 정상 동작하는지 검증합니다."""
+        kr_adapter = FakeMarketAdapter()
+        us_adapter = FakeMarketAdapter()
+
+        target_date = datetime.date(2026, 1, 5)
+        kr_adapter.set_historical_price("005930", target_date, 71000.0)
+        us_adapter.set_historical_price("AAPL", target_date, 195.5)
+        kr_adapter.set_current_price("005930", 75000.0, 1.0)
+        us_adapter.set_current_price("AAPL", 205.0, 0.5)
+
+        provider = MarketDataProvider(
+            db=db_session,
+            kr_adapter=kr_adapter,
+            us_adapter=us_adapter,
+        )
+
+        # 과거 기준일 벌크 조회
+        hist_prices = await provider.get_prices_on_date_bulk(
+            ["KRW", "USD", "005930", "AAPL"],
+            target_date=target_date,
+        )
+        assert hist_prices == {
+            "KRW": 1.0,
+            "USD": 1.0,
+            "005930": 71000.0,
+            "AAPL": 195.5,
+        }
+
+        # 당일/실시간 벌크 조회 (현금 티커 포함)
+        with patch.object(provider.calendar, "is_kr_market_open", return_value=True), \
+             patch.object(provider.calendar, "is_us_market_open", return_value=True):
+            cur_prices = await provider.get_prices_on_date_bulk(
+                ["KRW", "USD", "005930", "AAPL"],
+                target_date=None,
+            )
+            assert cur_prices == {
+                "KRW": 1.0,
+                "USD": 1.0,
+                "005930": 75000.0,
+                "AAPL": 205.0,
+            }
+
+    @pytest.mark.asyncio
+    async def test_get_effective_exchange_rate_fallback_to_latest_db_and_default(self, db_session):
+        """기준일 이하 최근 환율 DB 폴백 및 기본값 폴백이 정상 동작하는지 검증합니다."""
+        from src.backend.models import ExchangeRate
+
+        kr_adapter = FakeMarketAdapter()  # 실시간/어댑터 미설정(None)
+        provider = MarketDataProvider(db=db_session, kr_adapter=kr_adapter)
+
+        # 1. DB도 비어있고 어댑터도 실패하면 기본값 반환
+        fallback_rate = await provider.get_effective_exchange_rate(
+            "USD", "KRW", target_date=datetime.date(2026, 5, 10), default_rate=1350.0
+        )
+        assert fallback_rate == 1350.0
+
+        # 2. 기준일(2026-05-10) 이전/이후 DB 환율 적재 시 기준일 이하 가장 최근 환율 반환
+        db_session.add(ExchangeRate(date=datetime.date(2026, 5, 5), currency="USD", rate=1360.0))
+        db_session.add(ExchangeRate(date=datetime.date(2026, 5, 8), currency="USD", rate=1375.5))
+        db_session.add(ExchangeRate(date=datetime.date(2026, 5, 15), currency="USD", rate=1410.0))
+        db_session.commit()
+
+        rate_on_may10 = await provider.get_effective_exchange_rate(
+            "USD", "KRW", target_date=datetime.date(2026, 5, 10), default_rate=1350.0
+        )
+        assert rate_on_may10 == 1375.5
+
+        # 3. target_date=None 시 DB 최신 환율 반환
+        latest_rate = await provider.get_effective_exchange_rate("USD", "KRW", target_date=None)
+        assert latest_rate == 1410.0
+
+    @pytest.mark.asyncio
+    async def test_search_stocks_and_shares_outstanding(self, db_session):
+        """종목 검색 및 발행주식수 조회가 MarketDataProvider와 FakeMarketAdapter를 통해 동작하는지 검증합니다."""
+        from src.backend.models import Stock
+
+        kr_adapter = FakeMarketAdapter()
+        us_adapter = FakeMarketAdapter()
+
+        db_session.add(Stock(stock_code="005930", stock_name="삼성전자", market="KOSPI"))
+        db_session.commit()
+
+        us_adapter.set_search_stocks([
+            {"stock_code": "AAPL", "stock_name": "Apple Inc.", "market": "NASDAQ"},
+            {"stock_code": "MSFT", "stock_name": "Microsoft Corp.", "market": "NASDAQ"},
+        ])
+        kr_adapter.set_shares_outstanding("005930", 5969782550.0)
+        us_adapter.set_shares_outstanding("AAPL", 15000000000.0)
+
+        provider = MarketDataProvider(
+            db=db_session,
+            kr_adapter=kr_adapter,
+            us_adapter=us_adapter,
+        )
+
+        kr_search = await provider.search_stocks("삼성", country="KR")
+        assert len(kr_search) == 1
+        assert kr_search[0]["stock_code"] == "005930"
+
+        us_search = await provider.search_stocks("Apple", country="US")
+        assert len(us_search) == 1
+        assert us_search[0]["stock_code"] == "AAPL"
+
+        assert await provider.get_shares_outstanding("005930", country="KR") == 5969782550.0
+        assert await provider.get_shares_outstanding("AAPL", country="US") == 15000000000.0
+        assert await provider.get_shares_outstanding("UNKNOWN", country="US") == 0.0
+

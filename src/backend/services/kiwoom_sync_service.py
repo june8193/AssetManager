@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy.orm import Session
 from ..models import Account, Asset, Transaction
 from src.kiwoom.auth import KiwoomAuthManager
+from src.kiwoom.client import AsyncKiwoomClient
 
 logger = logging.getLogger("KiwoomTransactionService")
 
@@ -753,7 +754,7 @@ class KiwoomTransactionService:
         payload: dict,
         client: httpx.AsyncClient | None = None
     ) -> dict:
-        """키움 API POST 요청을 수행하고 JSON 결과를 반환하는 공통 헬퍼 메서드입니다.
+        """키움 API POST 요청을 단일 비동기 키움 클라이언트를 통해 수행합니다.
 
         Args:
             url (str): API 엔드포인트 URL
@@ -764,15 +765,32 @@ class KiwoomTransactionService:
         Returns:
             dict: 파싱된 JSON 응답 딕셔너리
         """
-        if client is not None:
-            response = await client.post(url, headers=headers, json=payload, timeout=15)
-            response.raise_for_status()
-            return response.json()
+        api_id = headers.get("api-id", "")
+        auth_header = headers.get("authorization", "")
+        token = auth_header.replace("Bearer ", "", 1) if auth_header.startswith("Bearer ") else auth_header
+        extra_headers = {
+            k: v for k, v in headers.items()
+            if k.lower() not in ("content-type", "api-id", "authorization")
+        }
 
-        async with httpx.AsyncClient() as new_client:
-            response = await new_client.post(url, headers=headers, json=payload, timeout=15)
-            response.raise_for_status()
-            return response.json()
+        kiwoom_client = AsyncKiwoomClient(
+            auth_manager=self.auth_manager,
+            http_client=client,
+            base_url=self.base_url,
+        )
+        try:
+            return await kiwoom_client.post(
+                url,
+                api_id=api_id,
+                payload=payload,
+                token=token,
+                extra_headers=extra_headers or None,
+                timeout=15.0,
+                max_attempts=1,
+            )
+        finally:
+            if client is None:
+                await kiwoom_client.aclose()
 
     async def _fetch_domestic_executions(self, token: str, client: httpx.AsyncClient | None = None) -> list:
         """국내 주식 당일 체결 내역을 조회합니다 (ka10076)."""

@@ -22,7 +22,7 @@ async def test_kiwoom_api_get_exchange_rate():
         "aplc_exrt": "1415.960000"
     })
     
-    with patch("requests.post", return_value=mock_response) as mock_post:
+    with patch("httpx.post", return_value=mock_response) as mock_post:
         res = api.get_exchange_rate(token="mock_token", sell_crnc="USD", buy_crnc="KRW", exch_tp="2")
         
         assert res is not None

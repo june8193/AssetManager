@@ -32,7 +32,7 @@ def test_get_bulk_stock_info_success(kiwoom_api):
         ]
     }
 
-    with patch("requests.post", return_value=mock_response):
+    with patch("httpx.post", return_value=mock_response):
         # 파이프로 구분된 문자열 또는 리스트를 인자로 받을 수 있도록 설계
         result = kiwoom_api.get_bulk_stock_info("test_token", ["005930", "000660"])
         
@@ -50,7 +50,7 @@ def test_get_bulk_stock_info_format_conversion(kiwoom_api):
     mock_response.status_code = 200
     mock_response.json.return_value = {"return_code": 0}
 
-    with patch("requests.post", return_value=mock_response) as mock_post:
+    with patch("httpx.post", return_value=mock_response) as mock_post:
         kiwoom_api.get_bulk_stock_info("test_token", ["005930", "000660", "035420"])
         
         # 호출된 데이터 확인

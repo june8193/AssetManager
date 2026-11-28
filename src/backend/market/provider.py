@@ -21,6 +21,22 @@ logger = logging.getLogger(__name__)
 class MarketDataProvider:
     """통합 마켓 데이터 단일 진입점 파사드 클래스입니다."""
 
+    CASH_TICKERS = {"KRW", "USD"}
+
+    @classmethod
+    def is_cash_ticker(cls, ticker: str) -> bool:
+        """현금 티커(KRW, USD) 여부를 반환합니다."""
+        return (ticker or "").strip().upper() in cls.CASH_TICKERS
+
+    @staticmethod
+    def _cash_price_entry(ticker: str) -> Dict[str, Any]:
+        """현금 티커의 고정 시세(1.0) 응답 딕셔너리를 생성합니다."""
+        return {
+            "stock_code": ticker,
+            "current_price": 1.0,
+            "change_rate": 0.0,
+        }
+
     def __init__(
         self,
         db: Session,
@@ -157,6 +173,9 @@ class MarketDataProvider:
         Returns:
             Dict[str, Any]: {"stock_code": str, "current_price": float, "change_rate": float}
         """
+        if self.is_cash_ticker(ticker):
+            return self._cash_price_entry(ticker)
+
         resolved_country = self.resolve_country(ticker, country)
         is_open = (
             self.calendar.is_kr_market_open()
@@ -200,7 +219,8 @@ class MarketDataProvider:
         self,
         tickers: List[str],
         country: Optional[str] = None,
-        force_update: bool = False
+        force_update: bool = False,
+        country_map: Optional[Dict[str, str]] = None,
     ) -> List[Dict[str, Any]]:
         """복수 종목의 현재가를 일괄 조회하고 입력된 티커 순서를 보존하여 반환합니다.
 
@@ -208,6 +228,7 @@ class MarketDataProvider:
             tickers (List[str]): 종목 코드 또는 티커 리스트
             country (Optional[str]): 공통 국가 코드 (미지정 시 종목별 자동 판정)
             force_update (bool): 캐시 무시 및 강제 갱신 여부
+            country_map (Optional[Dict[str, str]]): 티커별 명시적 국가 코드 매핑
 
         Returns:
             List[Dict[str, Any]]: 현재가 정보 목록
@@ -219,7 +240,12 @@ class MarketDataProvider:
         to_fetch: Dict[str, List[str]] = {}
 
         for ticker in tickers:
-            c = self.resolve_country(ticker, country)
+            if self.is_cash_ticker(ticker):
+                result_map[ticker] = self._cash_price_entry(ticker)
+                continue
+
+            explicit_country = (country_map or {}).get(ticker) or country
+            c = self.resolve_country(ticker, explicit_country)
             is_open = (
                 self.calendar.is_kr_market_open()
                 if c == "KR"
@@ -355,6 +381,9 @@ class MarketDataProvider:
         Returns:
             float: 종가 (조회 실패 시 0.0)
         """
+        if self.is_cash_ticker(ticker):
+            return 1.0
+
         # start_date를 target_date보다 여유 있게 설정하여 Forward-fill 기준점을 확보
         if fill_missing:
             # 7일 전부터 조회하여 직전 거래일 가격을 확보
@@ -482,3 +511,180 @@ class MarketDataProvider:
                     return fallback_indices
 
         return indices
+
+    async def get_prices_on_date_bulk(
+        self,
+        tickers: List[str],
+        target_date: Optional[datetime.date] = None,
+        country: Optional[str] = None,
+        country_map: Optional[Dict[str, str]] = None,
+        force_update: bool = False,
+    ) -> Dict[str, float]:
+        """기준일(또는 현재)에 대한 복수 종목 시세를 현금 티커(KRW/USD=1.0)를 포함해 일괄 조회합니다.
+
+        Args:
+            tickers (List[str]): 종목 코드 또는 티커 리스트
+            target_date (Optional[datetime.date]): 조회 기준일 (None 또는 오늘 이상이면 현재가 조회)
+            country (Optional[str]): 공통 국가 코드
+            country_map (Optional[Dict[str, str]]): 티커별 국가 코드 매핑
+            force_update (bool): 현재가 조회 시 캐시 무시 여부
+
+        Returns:
+            Dict[str, float]: {ticker: price} 매핑 딕셔너리
+        """
+        if not tickers:
+            return {}
+
+        if target_date is None or target_date >= datetime.date.today():
+            bulk_res = await self.get_current_prices_bulk(
+                tickers,
+                country=country,
+                force_update=force_update,
+                country_map=country_map,
+            )
+            return {
+                item["stock_code"]: float(item.get("current_price", 0.0))
+                for item in bulk_res
+            }
+
+        price_map: Dict[str, float] = {}
+        for ticker in tickers:
+            if self.is_cash_ticker(ticker):
+                price_map[ticker] = 1.0
+                continue
+            explicit_country = (country_map or {}).get(ticker) or country
+            price_map[ticker] = await self.get_historical_price_on_date(
+                ticker,
+                target_date,
+                country=explicit_country,
+                fill_missing=True,
+            )
+        return price_map
+
+    def _query_latest_db_exchange_rate(
+        self,
+        currency: str,
+        max_date: Optional[datetime.date] = None,
+    ) -> Optional[float]:
+        """DB에서 지정 통화의 최근 환율(선택적으로 max_date 이하)을 조회합니다."""
+        if self.db is None:
+            return None
+
+        from src.backend.models import ExchangeRate
+
+        query = self.db.query(ExchangeRate).filter(ExchangeRate.currency == currency)
+        if max_date is not None:
+            query = query.filter(ExchangeRate.date <= max_date)
+        row = query.order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc()).first()
+        if row and row.rate > 0.0:
+            return float(row.rate)
+        return None
+
+    async def get_effective_exchange_rate(
+        self,
+        sell_currency: str = "USD",
+        buy_currency: str = "KRW",
+        target_date: Optional[datetime.date] = None,
+        default_rate: float = 1350.0,
+        force_update: bool = False,
+    ) -> float:
+        """기준일 이하 최근 환율을 DB 캐시 및 어댑터에서 조회하고, 실패 시 기본값으로 폴백합니다.
+
+        Args:
+            sell_currency (str): 매도 통화 (기본값: 'USD')
+            buy_currency (str): 매수 통화 (기본값: 'KRW')
+            target_date (Optional[datetime.date]): 환율 기준 일자 (None일 경우 최신 환율)
+            default_rate (float): 모든 조회 실패 시 반환할 기본 환율 (기본값: 1350.0)
+            force_update (bool): DB 캐시 무시 및 강제 갱신 여부
+
+        Returns:
+            float: 유효 환율
+        """
+        sell = sell_currency.upper()
+        buy = buy_currency.upper()
+        if sell == buy:
+            return 1.0
+
+        if target_date is None and not force_update:
+            cached = self._query_latest_db_exchange_rate(sell)
+            if cached is not None:
+                return cached
+
+        rate = await self.get_exchange_rate(
+            sell_currency=sell,
+            buy_currency=buy,
+            target_date=target_date,
+            force_update=force_update,
+        )
+        if rate is not None and rate > 0.0:
+            return float(rate)
+
+        fallback_db = self._query_latest_db_exchange_rate(sell, max_date=target_date)
+        if fallback_db is not None:
+            return fallback_db
+
+        return float(default_rate)
+
+    async def search_stocks(
+        self,
+        query: str,
+        country: str = "KR",
+        limit: int = 20,
+    ) -> List[Dict[str, str]]:
+        """국가별 종목을 검색합니다. KR은 DB 마스터를 우선 조회하고 미존재 시 어댑터에 위임합니다.
+
+        Args:
+            query (str): 종목 코드 또는 종목명 검색어
+            country (str): 국가 코드 ('KR' 또는 'US')
+            limit (int): 최대 반환 건수
+
+        Returns:
+            List[Dict[str, str]]: [{"stock_code": str, "stock_name": str, "market": str}, ...]
+        """
+        country_upper = (country or "KR").strip().upper()
+        if country_upper == "KR" and self.db is not None:
+            from sqlalchemy import or_
+            from src.backend.models import Stock
+
+            pattern = f"%{query}%"
+            rows = (
+                self.db.query(Stock)
+                .filter(
+                    or_(
+                        Stock.stock_code.ilike(pattern),
+                        Stock.stock_name.ilike(pattern),
+                    )
+                )
+                .limit(limit)
+                .all()
+            )
+            if rows:
+                return [
+                    {
+                        "stock_code": s.stock_code,
+                        "stock_name": s.stock_name,
+                        "market": s.market,
+                    }
+                    for s in rows
+                ]
+
+        adapter = self.get_adapter(country_upper)
+        return await adapter.search_stocks(query, limit=limit)
+
+    async def get_shares_outstanding(
+        self,
+        ticker: str,
+        country: Optional[str] = None,
+    ) -> float:
+        """종목의 발행주식수를 국가 어댑터를 통해 조회합니다.
+
+        Args:
+            ticker (str): 종목 코드 또는 티커
+            country (Optional[str]): 국가 코드
+
+        Returns:
+            float: 발행주식수 (실패 시 0.0)
+        """
+        resolved_country = self.resolve_country(ticker, country)
+        adapter = self.get_adapter(resolved_country)
+        return await adapter.get_shares_outstanding(ticker)

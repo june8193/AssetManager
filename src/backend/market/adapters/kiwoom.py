@@ -6,10 +6,12 @@
 """
 
 import datetime
+import inspect
 import logging
 from typing import Any, Dict, List, Optional
 from starlette.concurrency import run_in_threadpool
 
+from src.kiwoom.client import AsyncKiwoomClient
 from .base import MarketAdapterBase
 
 logger = logging.getLogger(__name__)
@@ -22,15 +24,18 @@ class KiwoomAdapter(MarketAdapterBase):
         self,
         auth_manager: Optional[Any] = None,
         api: Optional[Any] = None,
+        client: Optional[AsyncKiwoomClient] = None,
     ) -> None:
         """KiwoomAdapter 초기화.
 
         Args:
             auth_manager (Optional[Any]): 키움 인증 관리자 인스턴스 (미지정 시 KiwoomAuthManager 기본 인스턴스 사용)
-            api (Optional[Any]): 키움 API 통신 인스턴스 (미지정 시 KiwoomAPI 기본 인스턴스 사용)
+            api (Optional[Any]): 레거시 키움 API 인스턴스 (하위 호환 테스트용)
+            client (Optional[AsyncKiwoomClient]): 단일 비동기 키움 클라이언트 인스턴스
         """
         self._auth_manager = auth_manager
         self._api = api
+        self._client = client
 
     def _get_auth_manager(self) -> Any:
         """인증 관리자 인스턴스를 지연 로드(Lazy load)하여 반환합니다."""
@@ -39,12 +44,29 @@ class KiwoomAdapter(MarketAdapterBase):
             self._auth_manager = KiwoomAuthManager()
         return self._auth_manager
 
-    def _get_api(self) -> Any:
-        """키움 API 인스턴스를 지연 로드(Lazy load)하여 반환합니다."""
-        if self._api is None:
-            from src.kiwoom.api import KiwoomAPI
-            self._api = KiwoomAPI()
-        return self._api
+    def _get_client(self) -> AsyncKiwoomClient:
+        """단일 비동기 키움 클라이언트 인스턴스를 지연 로드하여 반환합니다."""
+        if self._client is None:
+            self._client = AsyncKiwoomClient(auth_manager=self._get_auth_manager())
+        return self._client
+
+    async def _call_api_or_client(
+        self,
+        method_name: str,
+        token: str,
+        *args: Any,
+    ) -> Any:
+        """주입된 레거시 api 또는 AsyncKiwoomClient 메서드를 호출합니다."""
+        if self._api is not None:
+            fn = getattr(self._api, method_name)
+            result = fn(token, *args)
+            if inspect.isawaitable(result):
+                return await result
+            if callable(fn):
+                return result
+        client = self._get_client()
+        fn = getattr(client, method_name)
+        return await fn(*args, token=token)
 
     async def _get_token(self) -> Optional[str]:
         """유효한 접근 토큰을 획득합니다. 실패 시 None을 반환합니다."""
@@ -101,14 +123,13 @@ class KiwoomAdapter(MarketAdapterBase):
         if not token:
             return [{"stock_code": t, "current_price": 0.0, "change_rate": 0.0} for t in tickers]
 
-        api = self._get_api()
         batch_size = 50
 
         try:
             for i in range(0, len(tickers), batch_size):
                 batch = tickers[i:i + batch_size]
                 try:
-                    res = await run_in_threadpool(api.get_bulk_stock_info, token, batch)
+                    res = await self._call_api_or_client("get_bulk_stock_info", token, batch)
                     batch_handled = set()
 
                     if res and res.get("return_code") == 0:
@@ -149,8 +170,7 @@ class KiwoomAdapter(MarketAdapterBase):
     async def _fetch_single_price_fallback(self, token: str, ticker: str) -> Dict[str, Any]:
         """단일 종목 Fallback 시세 조회."""
         try:
-            api = self._get_api()
-            res = await run_in_threadpool(api.get_stock_info, token, ticker)
+            res = await self._call_api_or_client("get_stock_info", token, ticker)
             if res and res.get("return_code") == 0:
                 price_val = self._clean_price(res.get("cur_prc") or res.get("now_pric"))
                 change_rate = self._clean_rate(res.get("flu_rt") or res.get("fluc_rt"))
@@ -192,8 +212,7 @@ class KiwoomAdapter(MarketAdapterBase):
 
         try:
             clean_dt = end_date.strftime("%Y%m%d")
-            api = self._get_api()
-            res = await run_in_threadpool(api.get_historical_stock_price, token, ticker, clean_dt)
+            res = await self._call_api_or_client("get_historical_stock_price", token, ticker, clean_dt)
 
             if not res or res.get("return_code") != 0:
                 error_msg = res.get("return_msg") if res else "응답 없음"
@@ -243,8 +262,7 @@ class KiwoomAdapter(MarketAdapterBase):
             return None
 
         try:
-            api = self._get_api()
-            res = await run_in_threadpool(api.get_stock_info, token, ticker)
+            res = await self._call_api_or_client("get_stock_info", token, ticker)
             if res and res.get("return_code") == 0:
                 name = res.get("stk_nm") or res.get("nm") or res.get("name") or res.get("hname")
                 if name:
@@ -281,8 +299,7 @@ class KiwoomAdapter(MarketAdapterBase):
             return None
 
         try:
-            api = self._get_api()
-            res = await run_in_threadpool(api.get_exchange_rate, token, sell, buy, "2")
+            res = await self._call_api_or_client("get_exchange_rate", token, sell, buy, "2")
             if res and res.get("return_code") == 0:
                 raw_rate = res.get("sell_aplc_exrt") or res.get("aplc_exrt") or res.get("buy_aplc_exrt") or "0"
                 rate = self._clean_price(raw_rate)
@@ -308,3 +325,24 @@ class KiwoomAdapter(MarketAdapterBase):
                 {"index_name": "KOSDAQ", "current_price": 0.0, "change_rate": 0.0},
             ]
         return []
+
+    async def search_stocks(self, query: str, limit: int = 20) -> List[Dict[str, str]]:
+        """국내 종목 검색은 DB 마스터를 사용하므로 어댑터 수준에서는 빈 리스트를 반환합니다."""
+        return []
+
+    async def get_shares_outstanding(self, ticker: str) -> float:
+        """키움 주식 기본 정보(ka10001)에서 상장주식수(발행주식수)를 조회합니다."""
+        token = await self._get_token()
+        if not token:
+            return 0.0
+
+        try:
+            res = await self._call_api_or_client("get_stock_info", token, ticker)
+            if res and res.get("return_code") == 0:
+                flo_stk = self._clean_price(res.get("flo_stk", "0"))
+                # 키움 ka10001 flo_stk 단위 보정 (기존 sector_service 환산 규약 유지)
+                return flo_stk * 10.0
+        except Exception as e:
+            logger.warning("키움 발행주식수 조회 중 예외 발생 (%s): %s", ticker, e)
+
+        return 0.0

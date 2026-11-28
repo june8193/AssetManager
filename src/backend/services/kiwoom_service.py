@@ -1,9 +1,9 @@
-import httpx
 import logging
 import datetime
 from sqlalchemy.orm import Session
 from ..models import Stock, SyncHistory
 from src.kiwoom.auth import KiwoomAuthManager
+from src.kiwoom.client import AsyncKiwoomClient
 
 logger = logging.getLogger("KiwoomStockService")
 
@@ -16,10 +16,11 @@ class KiwoomStockService:
     
     API_ID = "ka10099"
     
-    def __init__(self):
+    def __init__(self, client: AsyncKiwoomClient | None = None):
         self.auth_manager = KiwoomAuthManager()
         # base_url은 auth_manager에서 로드된 정보를 사용합니다.
         self.base_url = self.auth_manager.base_url if self.auth_manager.base_url else "https://api.kiwoom.com"
+        self.client = client or AsyncKiwoomClient(auth_manager=self.auth_manager, base_url=self.base_url)
 
     async def fetch_stock_list(self, market_type: str):
         """특정 시장의 종목 리스트를 가져옵니다.
@@ -30,31 +31,7 @@ class KiwoomStockService:
         Returns:
             list: 종목 정보 리스트
         """
-        token = await self.auth_manager.get_valid_token()
-        url = f"{self.base_url}/api/dostk/stkinfo"
-        headers = {
-            "Content-Type": "application/json;charset=UTF-8",
-            "api-id": self.API_ID,
-            "authorization": f"Bearer {token}"
-        }
-        payload = {"mrkt_tp": market_type}
-        
-        async with httpx.AsyncClient() as client:
-            try:
-                response = await client.post(url, headers=headers, json=payload)
-                response.raise_for_status()
-                data = response.json()
-                
-                if data.get("return_code") == "0": # return_code는 문자열일 수 있으므로 유연하게 처리
-                    return data.get("list", [])
-                elif data.get("return_code") == 0:
-                    return data.get("list", [])
-                else:
-                    logger.error(f"종목 리스트 조회 실패 ({market_type}): {data.get('return_msg')}")
-                    return []
-            except Exception as e:
-                logger.error(f"API 호출 중 오류 발생 ({market_type}): {str(e)}")
-                return []
+        return await self.client.get_stock_list(market_type)
 
     async def sync_all_stocks(self, db: Session, force_reset: bool = False):
         """코스피와 코스닥의 모든 종목을 DB에 동기화합니다.
