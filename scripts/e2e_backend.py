@@ -50,6 +50,7 @@ def _seed_e2e_database() -> None:
             account_type="BROKERAGE",
         )
         krw_cash = builder.with_cash_asset("KRW")
+        builder.with_cash_asset("USD")
         samsung = builder.with_asset(
             ticker="005930",
             name="삼성전자",
