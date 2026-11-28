@@ -9,23 +9,17 @@ import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.backend.telegram.asset_client.client import AssetApiClient
-from src.backend.telegram.asset_client.models import (
-    AssetClientError,
+from src.asset_query import (
+    AssetQueryError as AssetClientError,
     DailyStatItem,
     DailyStatsResponse,
+    HttpAssetQueryAdapter,
     SnapshotItem,
     SnapshotsResponse,
     TransactionItem,
     TransactionsResponse,
     YearlyStatItem,
     YearlyStatsResponse,
-)
-from src.backend.telegram.asset_client.asset_api import (
-    get_daily_stats,
-    get_snapshots,
-    get_transactions,
-    get_yearly_stats,
 )
 from src.backend.telegram.renderer import (
     MessageRenderer,
@@ -92,7 +86,9 @@ async def test_asset_client_get_transactions_success():
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_resp
-        resp = await get_transactions()
+        adapter = HttpAssetQueryAdapter()
+        resp = await adapter.get_transactions()
+        await adapter.aclose()
 
         assert isinstance(resp, TransactionsResponse)
         assert len(resp.transactions) == 2
@@ -130,7 +126,9 @@ async def test_asset_client_get_transactions_dict_payload():
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_resp
-        resp = await get_transactions()
+        adapter = HttpAssetQueryAdapter()
+        resp = await adapter.get_transactions()
+        await adapter.aclose()
 
         assert isinstance(resp, TransactionsResponse)
         assert len(resp.transactions) == 1
@@ -168,7 +166,9 @@ async def test_asset_client_get_yearly_stats_success():
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_resp
-        resp = await get_yearly_stats()
+        adapter = HttpAssetQueryAdapter()
+        resp = await adapter.get_yearly_stats()
+        await adapter.aclose()
 
         assert isinstance(resp, YearlyStatsResponse)
         assert len(resp.stats) == 2
@@ -207,7 +207,9 @@ async def test_asset_client_get_daily_stats_success():
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_resp
-        resp = await get_daily_stats(all_data=True)
+        adapter = HttpAssetQueryAdapter()
+        resp = await adapter.get_daily_stats(all_data=True)
+        await adapter.aclose()
 
         assert isinstance(resp, DailyStatsResponse)
         assert len(resp.stats) == 2
@@ -240,7 +242,9 @@ async def test_asset_client_get_snapshots_success():
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_resp
-        resp = await get_snapshots()
+        adapter = HttpAssetQueryAdapter()
+        resp = await adapter.get_account_snapshots()
+        await adapter.aclose()
 
         assert isinstance(resp, SnapshotsResponse)
         assert len(resp.snapshots) == 1
@@ -428,13 +432,13 @@ async def test_handle_tx_command_default_limit():
 
     tx_resp = TransactionsResponse(transactions=[])
 
-    with patch("src.backend.telegram.commands.tx.get_transactions", new_callable=AsyncMock) as mock_get_tx:
-        mock_get_tx.return_value = tx_resp
-        await handle_transactions(mock_client, chat_id=12345, text="/tx")
+    mock_port = MagicMock()
+    mock_port.get_transactions = AsyncMock(return_value=tx_resp)
+    await handle_transactions(mock_client, chat_id=12345, text="/tx", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        mock_get_tx.assert_awaited_once()
-        mock_client.send_message.assert_awaited_once_with(12345, "📝 최근 거래 내역이 없습니다.")
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    mock_port.get_transactions.assert_awaited_once()
+    mock_client.send_message.assert_awaited_once_with(12345, "📝 최근 거래 내역이 없습니다.")
 
 
 @pytest.mark.asyncio
@@ -462,14 +466,14 @@ async def test_handle_tx_command_custom_limit_and_alias():
     ]
     tx_resp = TransactionsResponse(transactions=items)
 
-    with patch("src.backend.telegram.commands.tx.get_transactions", new_callable=AsyncMock) as mock_get_tx:
-        mock_get_tx.return_value = tx_resp
-        # /transactions 10 호출
-        await handle_transactions(mock_client, chat_id=12345, text="/transactions 10")
+    mock_port = MagicMock()
+    mock_port.get_transactions = AsyncMock(return_value=tx_resp)
+    # /transactions 10 호출
+    await handle_transactions(mock_client, chat_id=12345, text="/transactions 10", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        sent_msg = mock_client.send_message.await_args[0][1]
-        assert "최근 10건" in sent_msg
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    sent_msg = mock_client.send_message.await_args[0][1]
+    assert "최근 10건" in sent_msg
 
 
 @pytest.mark.asyncio
@@ -496,13 +500,13 @@ async def test_handle_tx_command_invalid_param_fallback():
     ]
     tx_resp = TransactionsResponse(transactions=items)
 
-    with patch("src.backend.telegram.commands.tx.get_transactions", new_callable=AsyncMock) as mock_get_tx:
-        mock_get_tx.return_value = tx_resp
-        # 음수 및 문자열 인자 테스트
-        await handle_transactions(mock_client, chat_id=12345, text="/tx invalid_arg")
+    mock_port = MagicMock()
+    mock_port.get_transactions = AsyncMock(return_value=tx_resp)
+    # 음수 및 문자열 인자 테스트
+    await handle_transactions(mock_client, chat_id=12345, text="/tx invalid_arg", query_port=mock_port)
 
-        sent_msg = mock_client.send_message.await_args[0][1]
-        assert "최근 5건" in sent_msg
+    sent_msg = mock_client.send_message.await_args[0][1]
+    assert "최근 5건" in sent_msg
 
 
 @pytest.mark.asyncio
@@ -525,14 +529,14 @@ async def test_handle_yearly_command_success():
         ]
     )
 
-    with patch("src.backend.telegram.commands.yearly.get_yearly_stats", new_callable=AsyncMock) as mock_yearly:
-        mock_yearly.return_value = yearly_resp
-        await handle_yearly(mock_client, chat_id=12345, text="/yearly")
+    mock_port = MagicMock()
+    mock_port.get_yearly_stats = AsyncMock(return_value=yearly_resp)
+    await handle_yearly(mock_client, chat_id=12345, text="/yearly", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        sent_msg = mock_client.send_message.await_args[0][1]
-        assert "📅 **연도별 자산 및 투자 수익 현황**" in sent_msg
-        assert "2026년" in sent_msg
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    sent_msg = mock_client.send_message.await_args[0][1]
+    assert "📅 **연도별 자산 및 투자 수익 현황**" in sent_msg
+    assert "2026년" in sent_msg
 
 
 @pytest.mark.asyncio
@@ -555,13 +559,13 @@ async def test_handle_daily_command_custom_days():
     ]
     daily_resp = DailyStatsResponse(stats=stats)
 
-    with patch("src.backend.telegram.commands.daily.get_daily_stats", new_callable=AsyncMock) as mock_daily:
-        mock_daily.return_value = daily_resp
-        await handle_daily(mock_client, chat_id=12345, text="/daily 3")
+    mock_port = MagicMock()
+    mock_port.get_daily_stats = AsyncMock(return_value=daily_resp)
+    await handle_daily(mock_client, chat_id=12345, text="/daily 3", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        sent_msg = mock_client.send_message.await_args[0][1]
-        assert "최근 3영업일 스냅샷" in sent_msg
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    sent_msg = mock_client.send_message.await_args[0][1]
+    assert "최근 3영업일 스냅샷" in sent_msg
 
 
 @pytest.mark.asyncio
@@ -571,25 +575,23 @@ async def test_command_handlers_error_handling():
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=106)
 
+    mock_port = MagicMock()
     # 1. tx 에러
-    with patch("src.backend.telegram.commands.tx.get_transactions", new_callable=AsyncMock) as mock_tx:
-        mock_tx.side_effect = AssetClientError("DB 조회 실패")
-        await handle_transactions(mock_client, chat_id=12345, text="/tx")
-        assert "⚠️ 최근 거래내역을 가져오는데 실패했습니다: DB 조회 실패" in mock_client.send_message.await_args[0][1]
+    mock_port.get_transactions = AsyncMock(side_effect=AssetClientError("DB 조회 실패"))
+    await handle_transactions(mock_client, chat_id=12345, text="/tx", query_port=mock_port)
+    assert "⚠️ 최근 거래내역을 가져오는데 실패했습니다: DB 조회 실패" in mock_client.send_message.await_args[0][1]
 
     # 2. yearly 에러
     mock_client.send_message.reset_mock()
-    with patch("src.backend.telegram.commands.yearly.get_yearly_stats", new_callable=AsyncMock) as mock_yr:
-        mock_yr.side_effect = AssetClientError("통계 연산 오류")
-        await handle_yearly(mock_client, chat_id=12345, text="/yearly")
-        assert "⚠️ 연간 수익률 정보를 가져오는데 실패했습니다: 통계 연산 오류" in mock_client.send_message.await_args[0][1]
+    mock_port.get_yearly_stats = AsyncMock(side_effect=AssetClientError("통계 연산 오류"))
+    await handle_yearly(mock_client, chat_id=12345, text="/yearly", query_port=mock_port)
+    assert "⚠️ 연간 수익률 정보를 가져오는데 실패했습니다: 통계 연산 오류" in mock_client.send_message.await_args[0][1]
 
     # 3. daily 에러
     mock_client.send_message.reset_mock()
-    with patch("src.backend.telegram.commands.daily.get_daily_stats", new_callable=AsyncMock) as mock_dy:
-        mock_dy.side_effect = AssetClientError("스냅샷 서버 응답 없음")
-        await handle_daily(mock_client, chat_id=12345, text="/daily")
-        assert "⚠️ 일별 수익률 정보를 가져오는데 실패했습니다: 스냅샷 서버 응답 없음" in mock_client.send_message.await_args[0][1]
+    mock_port.get_daily_stats = AsyncMock(side_effect=AssetClientError("스냅샷 서버 응답 없음"))
+    await handle_daily(mock_client, chat_id=12345, text="/daily", query_port=mock_port)
+    assert "⚠️ 일별 수익률 정보를 가져오는데 실패했습니다: 스냅샷 서버 응답 없음" in mock_client.send_message.await_args[0][1]
 
 
 # ============================================================================
@@ -640,17 +642,14 @@ async def test_bot_routes_tx_yearly_daily_commands():
     ]
     mock_client.get_updates = AsyncMock(return_value=updates)
 
-    with patch("src.backend.telegram.commands.tx.get_transactions", new_callable=AsyncMock) as mock_tx, \
-         patch("src.backend.telegram.commands.yearly.get_yearly_stats", new_callable=AsyncMock) as mock_yr, \
-         patch("src.backend.telegram.commands.daily.get_daily_stats", new_callable=AsyncMock) as mock_dy:
+    mock_port = MagicMock()
+    mock_port.get_transactions = AsyncMock(return_value=TransactionsResponse(transactions=[]))
+    mock_port.get_yearly_stats = AsyncMock(return_value=YearlyStatsResponse(stats=[]))
+    mock_port.get_daily_stats = AsyncMock(return_value=DailyStatsResponse(stats=[]))
 
-        mock_tx.return_value = TransactionsResponse(transactions=[])
-        mock_yr.return_value = YearlyStatsResponse(stats=[])
-        mock_dy.return_value = DailyStatsResponse(stats=[])
+    bot = TelegramBot(config=tg_config, client=mock_client, query_port=mock_port)
+    next_offset = await bot.poll_once(offset=700)
 
-        bot = TelegramBot(config=tg_config, client=mock_client)
-        next_offset = await bot.poll_once(offset=700)
-
-        assert next_offset == 704
-        assert mock_client.send_chat_action.await_count == 3
-        assert mock_client.send_message.await_count == 3
+    assert next_offset == 704
+    assert mock_client.send_chat_action.await_count == 3
+    assert mock_client.send_message.await_count == 3

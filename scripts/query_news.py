@@ -17,8 +17,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from src.asset_query import AssetQueryError as AssetClientError
 from src.backend.config import get_settings
-from src.backend.telegram.asset_client import AssetClientError
 
 
 def clean_html_text(text: str) -> str:

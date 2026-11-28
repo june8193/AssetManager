@@ -10,7 +10,7 @@ import datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ..asset_client.models import (
+    from src.asset_query.models import (
         AssetRatiosResponse,
         AssetSummaryResponse,
         DailyStatsResponse,

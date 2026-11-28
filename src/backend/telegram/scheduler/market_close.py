@@ -11,7 +11,9 @@ import datetime
 import logging
 from typing import TYPE_CHECKING
 
-from ..asset_client import sync_kiwoom_transactions
+from src.asset_query import AssetQueryPort
+
+from ...adapters.asset_query import InProcessAssetQueryAdapter
 from ..renderer import render_auto_sync_notification
 
 if TYPE_CHECKING:
@@ -28,15 +30,18 @@ class MarketCloseScheduler:
         self,
         client: "TelegramClient",
         config: "TelegramConfig",
+        query_port: AssetQueryPort | None = None,
     ):
         """MarketCloseScheduler 인스턴스를 초기화합니다.
 
         Args:
             client: 텔레그램 API 클라이언트 인스턴스
             config: 텔레그램 설정 인스턴스
+            query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
         """
         self.client = client
         self.config = config
+        self.query_port: AssetQueryPort = query_port or InProcessAssetQueryAdapter()
         self._is_running = False
         self._task: asyncio.Task | None = None
         self.last_domestic_date: datetime.date | None = None
@@ -117,7 +122,7 @@ class MarketCloseScheduler:
         """
         try:
             logger.info(f"{market_name} 키움증권 자동 거래내역 동기화 실행 (days=1)...")
-            result = await sync_kiwoom_transactions(days=1)
+            result = await self.query_port.sync_kiwoom_transactions(days=1)
 
             success_count = (
                 result.get("success_count", 0)

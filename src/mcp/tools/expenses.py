@@ -4,7 +4,7 @@
 """
 
 from typing import Any, Dict, Optional
-from src.mcp.client import api_client
+from src.mcp.client import query_adapter
 
 
 async def get_expense_categories() -> Dict[str, Any]:
@@ -16,10 +16,7 @@ async def get_expense_categories() -> Dict[str, Any]:
         Dict[str, Any]: 카테고리 목록({"categories": [...]}) 또는 오류 메시지({"error": ...}).
     """
     try:
-        categories = await api_client.get("/api/expenses/categories")
-        if isinstance(categories, dict) and "error" in categories:
-            return categories
-
+        categories = await query_adapter.get_expense_categories()
         return {"categories": categories}
     except Exception as e:
         return {"error": f"지출 카테고리 목록 조회 중 오류 발생: {str(e)}"}
@@ -43,21 +40,12 @@ async def get_expense_summary(
         Dict[str, Any]: 지출 통계 집계 데이터(총액, 월별 추이, 카테고리/결제수단 비중 등) 또는 오류 메시지({"error": ...}).
     """
     try:
-        params: Dict[str, Any] = {}
-        if year_month:
-            params["year_month"] = year_month
-        if start_month:
-            params["start_month"] = start_month
-        if end_month:
-            params["end_month"] = end_month
-        if owner:
-            params["owner"] = owner
-
-        stats = await api_client.get("/api/expenses/stats", params=params)
-        if isinstance(stats, dict) and "error" in stats:
-            return stats
-
-        return stats
+        return await query_adapter.get_expense_summary(
+            year_month=year_month,
+            start_month=start_month,
+            end_month=end_month,
+            owner=owner,
+        )
     except Exception as e:
         return {"error": f"지출 종합 통계 조회 중 오류 발생: {str(e)}"}
 
@@ -92,42 +80,17 @@ async def get_expenses(
         Dict[str, Any]: 지출 거래 목록({"total_count": int, "expenses": List[Dict]}) 또는 오류 메시지({"error": str}).
     """
     try:
-        params: Dict[str, Any] = {
-            "limit": limit,
-            "offset": offset,
-        }
-        if year_month:
-            params["year_month"] = year_month
-        if start_month:
-            params["start_month"] = start_month
-        if end_month:
-            params["end_month"] = end_month
-        if owner:
-            params["owner"] = owner
-        if category_id is not None:
-            params["category_id"] = category_id
-        elif category_name is not None:
-            params["category_name"] = category_name
-        if search:
-            params["search"] = search
-
-        resp = await api_client.get("/api/expenses", params=params)
-        if isinstance(resp, dict) and "error" in resp:
-            return resp
-
-        if isinstance(resp, dict):
-            expenses_list = resp.get("expenses") or []
-            total_count = int(resp.get("total_count", len(expenses_list)))
-            return {
-                "total_count": total_count,
-                "expenses": expenses_list,
-            }
-
-        expenses_list = resp if isinstance(resp, list) else []
-        return {
-            "total_count": len(expenses_list),
-            "expenses": expenses_list,
-        }
+        return await query_adapter.get_expenses(
+            year_month=year_month,
+            start_month=start_month,
+            end_month=end_month,
+            owner=owner,
+            category_name=category_name,
+            category_id=category_id,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
     except Exception as e:
         return {"error": f"지출 내역 목록 조회 중 오류 발생: {str(e)}"}
 

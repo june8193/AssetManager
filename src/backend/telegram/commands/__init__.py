@@ -5,6 +5,9 @@ import inspect
 import logging
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from src.asset_query import AssetQueryPort
+
+from ...adapters.asset_query import InProcessAssetQueryAdapter
 from .asset import handle_asset
 from .daily import handle_daily
 from .help import handle_help
@@ -28,15 +31,18 @@ class CLICommandHandler:
         self,
         client: "TelegramClient",
         config: "TelegramConfig",
+        query_port: AssetQueryPort | None = None,
     ):
         """CLICommandHandler 인스턴스를 초기화합니다.
 
         Args:
             client: 텔레그램 API 클라이언트 인스턴스
             config: 텔레그램 설정 인스턴스
+            query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
         """
         self.client = client
         self.config = config
+        self.query_port: AssetQueryPort = query_port or InProcessAssetQueryAdapter()
 
         # 커맨드 매핑 테이블
         self.handlers: dict[str, Callable[..., Awaitable[None]]] = {
@@ -97,15 +103,20 @@ class CLICommandHandler:
         try:
             sig = inspect.signature(handler)
             params = sig.parameters
-            supports_update_id = "update_id" in params or any(
+            has_var_kw = any(
                 p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
             )
+            supports_update_id = "update_id" in params or has_var_kw
+            supports_query_port = "query_port" in params or has_var_kw
         except (ValueError, TypeError):
             supports_update_id = False
+            supports_query_port = False
 
         kwargs: dict[str, Any] = {}
         if supports_update_id and update_id is not None:
             kwargs["update_id"] = update_id
+        if supports_query_port:
+            kwargs["query_port"] = self.query_port
 
         await handler(self.client, chat_id, text, **kwargs)
 

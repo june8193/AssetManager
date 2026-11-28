@@ -3,8 +3,8 @@
 개발용 노트북에서 서버 PC 백엔드 API를 호출하여 DB 테이블, 스키마, SELECT 쿼리 및 로그를 조회합니다.
 """
 
-from typing import Optional, Dict, Any, List, Literal
-from src.mcp.client import api_client
+from typing import Optional, Dict, Any, Literal
+from src.mcp.client import query_adapter
 
 
 async def get_db_tables() -> Any:
@@ -14,7 +14,7 @@ async def get_db_tables() -> Any:
         Any: 테이블명과 레코드 수를 담은 리스트 또는 에러 메시지 딕셔너리
     """
     try:
-        return await api_client.get("/api/v1/system/db/tables")
+        return await query_adapter.get_json("/api/v1/system/db/tables")
     except Exception as e:
         return {"error": f"DB 테이블 목록 조회 실패: {str(e)}"}
 
@@ -29,7 +29,7 @@ async def get_db_schema(table_name: str) -> Any:
         Any: 컬럼 상세 및 제약 조건 스키마 정보 또는 에러 메시지 딕셔너리
     """
     try:
-        return await api_client.get(f"/api/v1/system/db/schema/{table_name}")
+        return await query_adapter.get_json(f"/api/v1/system/db/schema/{table_name}")
     except Exception as e:
         return {"error": f"테이블 '{table_name}' 스키마 조회 실패: {str(e)}"}
 
@@ -48,7 +48,7 @@ async def execute_db_query(query: str, limit: Optional[int] = 500) -> Any:
         Any: 컬럼 목록 및 데이터 행 리스트 또는 에러 메시지 딕셔너리
     """
     try:
-        return await api_client.post(
+        return await query_adapter.post_json(
             "/api/v1/system/db/query",
             json_data={"query": query, "limit": limit or 500},
         )
@@ -85,7 +85,7 @@ async def get_system_logs(
         if keyword:
             params["keyword"] = keyword
 
-        return await api_client.get("/api/v1/system/logs/content", params=params)
+        return await query_adapter.get_json("/api/v1/system/logs/content", params=params)
     except Exception as e:
         return {"error": f"시스템 로그 조회 실패: {str(e)}"}
 

@@ -29,9 +29,9 @@ from src.mcp.tools.risk import get_portfolio_volatility
 
 @pytest.fixture
 def mock_api_client():
-    """src.mcp.client.api_client의 get 및 post 메서드를 모킹하는 fixture입니다."""
-    with patch("src.mcp.client.api_client.get", new_callable=AsyncMock) as mock_get, \
-         patch("src.mcp.client.api_client.post", new_callable=AsyncMock) as mock_post:
+    """src.mcp.client.query_adapter의 get_json 및 post_json 메서드를 모킹하는 fixture입니다."""
+    with patch("src.mcp.client.query_adapter.get_json", new_callable=AsyncMock) as mock_get, \
+         patch("src.mcp.client.query_adapter.post_json", new_callable=AsyncMock) as mock_post:
         yield mock_get, mock_post
 
 @pytest.mark.asyncio
@@ -207,7 +207,7 @@ async def test_get_daily_stats_mcp(mock_api_client):
     assert "error" not in result
     assert "stats" in result
     assert result["stats"][0]["date"] == "2026-07-18"
-    mock_get.assert_called_once_with("/api/dashboard/daily", params={"all": False})
+    mock_get.assert_called_once_with("/api/dashboard/daily", params={"all": "false"})
 
 @pytest.mark.asyncio
 async def test_get_daily_stats_mcp_with_date_range(mock_api_client):
@@ -222,7 +222,7 @@ async def test_get_daily_stats_mcp_with_date_range(mock_api_client):
     assert "stats" in result
     mock_get.assert_called_once_with(
         "/api/dashboard/daily", 
-        params={"all": True, "start_date": "2026-07-01", "end_date": "2026-07-18"}
+        params={"all": "true", "start_date": "2026-07-01", "end_date": "2026-07-18"}
     )
 
 @pytest.mark.asyncio
@@ -377,7 +377,7 @@ async def test_get_transactions_mcp(mock_api_client):
     assert "transactions" in result
     assert len(result["transactions"]) == 1
     assert result["transactions"][0]["asset_name"] == "삼성전자"
-    mock_get.assert_called_once_with("/api/db/transactions", params={})
+    mock_get.assert_called_once_with("/api/db/transactions", params=None)
 
 @pytest.mark.asyncio
 async def test_refresh_market_prices_mcp(mock_api_client):

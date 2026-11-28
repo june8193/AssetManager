@@ -1,28 +1,24 @@
 # -*- coding: utf-8 -*-
-"""AssetManager 로컬 REST API 통신 패키지입니다."""
+"""중립 자산 조회 포트 및 원격 HTTP 어댑터 패키지입니다."""
 
-from .asset_api import (
-    get_asset_ratios,
-    get_asset_summary,
-    get_daily_stats,
-    get_portfolio_status,
-    get_snapshots,
-    get_transactions,
-    get_watchlist_prices,
-    get_yearly_stats,
-    sync_kiwoom_transactions,
+from .http_adapter import (
+    DEFAULT_BACKEND_URL,
+    HttpAssetQueryAdapter,
+    resolve_backend_base_url,
 )
-from .client import AssetApiClient, get_default_client
-from .market_api import (
-    check_market_holiday,
-    get_market_history,
-    get_market_indices,
-    get_stock_prices,
-    resolve_redirect_url,
-    send_telegram_message,
+from .normalizers import (
+    normalize_asset_ratios,
+    normalize_asset_summary,
+    normalize_daily_stats,
+    normalize_portfolio_status,
+    normalize_portfolio_volatility,
+    normalize_transactions,
+    normalize_watchlist_prices,
+    normalize_yearly_stats,
 )
 from .models import (
     AssetClientError,
+    AssetQueryError,
     AssetRatioItem,
     AssetRatiosResponse,
     AssetSummaryResponse,
@@ -36,6 +32,8 @@ from .models import (
     MarketHolidayResponse,
     MarketIndexItem,
     MarketIndicesResponse,
+    MonthlyStatItem,
+    MonthlyStatsResponse,
     PortfolioHoldingItem,
     PortfolioStatusResponse,
     SnapshotItem,
@@ -49,15 +47,19 @@ from .models import (
     YearlyStatItem,
     YearlyStatsResponse,
 )
+from .port import AssetQueryPort
 
 __all__ = [
-    "AssetApiClient",
     "AssetClientError",
+    "AssetQueryError",
+    "AssetQueryPort",
     "AssetRatioItem",
     "AssetRatiosResponse",
     "AssetSummaryResponse",
+    "DEFAULT_BACKEND_URL",
     "DailyStatItem",
     "DailyStatsResponse",
+    "HttpAssetQueryAdapter",
     "KiwoomFailedAccountItem",
     "KiwoomSyncResponse",
     "KiwoomSyncTransactionItem",
@@ -66,6 +68,8 @@ __all__ = [
     "MarketHolidayResponse",
     "MarketIndexItem",
     "MarketIndicesResponse",
+    "MonthlyStatItem",
+    "MonthlyStatsResponse",
     "PortfolioHoldingItem",
     "PortfolioStatusResponse",
     "SnapshotItem",
@@ -78,21 +82,13 @@ __all__ = [
     "WatchlistPricesResponse",
     "YearlyStatItem",
     "YearlyStatsResponse",
-    "check_market_holiday",
-    "get_asset_ratios",
-    "get_asset_summary",
-    "get_daily_stats",
-    "get_default_client",
-    "get_market_history",
-    "get_market_indices",
-    "get_portfolio_status",
-    "get_snapshots",
-    "get_stock_prices",
-    "get_transactions",
-    "get_watchlist_prices",
-    "get_yearly_stats",
-    "resolve_redirect_url",
-    "send_telegram_message",
-    "sync_kiwoom_transactions",
+    "normalize_asset_ratios",
+    "normalize_asset_summary",
+    "normalize_daily_stats",
+    "normalize_portfolio_status",
+    "normalize_portfolio_volatility",
+    "normalize_transactions",
+    "normalize_watchlist_prices",
+    "normalize_yearly_stats",
+    "resolve_backend_base_url",
 ]
-

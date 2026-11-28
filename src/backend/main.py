@@ -105,11 +105,19 @@ async def lifespan(app: FastAPI):
 
     telegram_config = get_settings().telegram
     if should_start_telegram(telegram_config):
+        from .adapters.asset_query import InProcessAssetQueryAdapter
+
+        in_process_query_port = InProcessAssetQueryAdapter()
         telegram_client = TelegramClient(bot_token=telegram_config.bot_token)
-        telegram_bot = TelegramBot(config=telegram_config, client=telegram_client)
+        telegram_bot = TelegramBot(
+            config=telegram_config,
+            client=telegram_client,
+            query_port=in_process_query_port,
+        )
         market_scheduler = MarketCloseScheduler(
             client=telegram_client,
             config=telegram_config,
+            query_port=in_process_query_port,
         )
         failure_scheduler = FailureAlertScheduler(
             client=telegram_client,

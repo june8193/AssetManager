@@ -4,7 +4,7 @@
 """
 
 from typing import Any, Dict
-from src.mcp.client import api_client
+from src.mcp.client import query_adapter
 
 VALID_PERIODS = {"1M", "3M", "1Y"}
 
@@ -31,25 +31,9 @@ async def get_portfolio_volatility(period: str = "1Y", top_n: int = 5) -> Dict[s
     safe_top_n = max(1, int(top_n))
 
     try:
-        raw = await api_client.get(
-            "/api/v1/risk/volatility",
-            params={"period": normalized_period},
+        return await query_adapter.get_portfolio_volatility(
+            period=normalized_period,
+            top_n=safe_top_n,
         )
-        if not isinstance(raw, dict):
-            return {"error": "리스크 API 응답 형식이 올바르지 않습니다."}
-        if "error" in raw:
-            return raw
-
-        top_risk_contributors = (raw.get("top_risk_contributors") or [])[:safe_top_n]
-
-        return {
-            "period": raw.get("period", normalized_period),
-            "as_of_date": raw.get("as_of_date"),
-            "total_valuation_krw": raw.get("total_valuation_krw", 0.0),
-            "portfolio": raw.get("portfolio") or {},
-            "benchmarks": raw.get("benchmarks") or {},
-            "top_risk_contributors": top_risk_contributors,
-            "assets": raw.get("assets") or [],
-        }
     except Exception as e:
         return {"error": f"포트폴리오 변동성 조회 중 오류 발생: {str(e)}"}

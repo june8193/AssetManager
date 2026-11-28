@@ -6,6 +6,8 @@ import logging
 import os
 from typing import Any
 
+from src.asset_query import AssetQueryPort
+
 from ..config import TelegramConfig, get_settings
 from .client import TelegramClient
 from .commands import CLICommandHandler, RESTART_FLAG_FILENAME
@@ -20,12 +22,14 @@ class TelegramBot:
         self,
         config: TelegramConfig | None = None,
         client: TelegramClient | None = None,
+        query_port: AssetQueryPort | None = None,
     ):
         """TelegramBot 인스턴스를 초기화합니다.
 
         Args:
             config: 텔레그램 설정 객체 (생략 시 get_settings().telegram 사용)
             client: 텔레그램 API 클라이언트 (생략 시 config를 바탕으로 자동 생성)
+            query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
         """
         if config is None:
             self.config = get_settings().telegram
@@ -40,6 +44,7 @@ class TelegramBot:
         self.command_handler = CLICommandHandler(
             client=self.client,
             config=self.config,
+            query_port=query_port,
         )
 
     async def aclose(self) -> None:

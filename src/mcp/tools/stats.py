@@ -3,8 +3,9 @@
 백엔드 API 서버를 호출하여 데이터를 가져옵니다.
 """
 
-from typing import Optional, Any
-from src.mcp.client import api_client
+from typing import Optional
+from src.mcp.client import query_adapter
+
 
 async def get_yearly_stats() -> dict:
     """연도별 순 투자 원금 추가액, 투자 수익, 연말 자산 평가액 및 연간 수익률 통계를 조회합니다.
@@ -13,12 +14,11 @@ async def get_yearly_stats() -> dict:
         dict: 연도별 투자 수익률 통계 목록
     """
     try:
-        stats = await api_client.get("/api/dashboard/yearly")
-        if isinstance(stats, dict) and "error" in stats:
-            return stats
-        return {"stats": stats}
+        stats = await query_adapter.get_yearly_stats()
+        return stats.model_dump()
     except Exception as e:
         return {"error": f"연도별 통계 조회 중 오류 발생: {str(e)}"}
+
 
 async def get_monthly_stats() -> dict:
     """연월별(YYYY-MM) 순 투자 원금 추가액, 투자 수익, 월말 자산 평가액 및 월간 수익률(ROI) 통계를 조회합니다.
@@ -27,12 +27,11 @@ async def get_monthly_stats() -> dict:
         dict: 연월별 투자 수익률 통계 목록
     """
     try:
-        stats = await api_client.get("/api/dashboard/monthly")
-        if isinstance(stats, dict) and "error" in stats:
-            return stats
-        return {"stats": stats}
+        stats = await query_adapter.get_monthly_stats()
+        return stats.model_dump()
     except Exception as e:
         return {"error": f"월별 통계 조회 중 오류 발생: {str(e)}"}
+
 
 async def get_daily_stats(
     start_date: Optional[str] = None,
@@ -50,18 +49,15 @@ async def get_daily_stats(
         dict: 일자별 자산 및 수익률 흐름 통계
     """
     try:
-        params: dict[str, Any] = {"all": all_data}
-        if start_date:
-            params["start_date"] = start_date
-        if end_date:
-            params["end_date"] = end_date
-        
-        stats = await api_client.get("/api/dashboard/daily", params=params)
-        if isinstance(stats, dict) and "error" in stats:
-            return stats
-        return {"stats": stats}
+        stats = await query_adapter.get_daily_stats(
+            start_date=start_date,
+            end_date=end_date,
+            all_data=all_data,
+        )
+        return stats.model_dump()
     except Exception as e:
         return {"error": f"일자별 통계 조회 중 오류 발생: {str(e)}"}
+
 
 async def get_snapshots(
     start_date: Optional[str] = None,
@@ -79,13 +75,10 @@ async def get_snapshots(
         dict: 계좌 스냅샷 이력
     """
     try:
-        params: dict[str, Any] = {"all": all_data}
-        if start_date:
-            params["start_date"] = start_date
-        if end_date:
-            params["end_date"] = end_date
-            
-        data = await api_client.get("/api/dashboard/snapshots", params=params)
-        return data
+        return await query_adapter.get_snapshot_history(
+            start_date=start_date,
+            end_date=end_date,
+            all_data=all_data,
+        )
     except Exception as e:
         return {"error": f"스냅샷 이력 조회 중 오류 발생: {str(e)}"}

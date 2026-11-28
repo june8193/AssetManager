@@ -4,7 +4,9 @@
 import logging
 from typing import TYPE_CHECKING
 
-from ..asset_client import get_transactions
+from src.asset_query import AssetQueryPort
+
+from ...adapters.asset_query import InProcessAssetQueryAdapter
 from ..renderer import render_transactions
 
 if TYPE_CHECKING:
@@ -13,7 +15,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-async def handle_transactions(client: "TelegramClient", chat_id: int, text: str = "") -> None:
+async def handle_transactions(
+    client: "TelegramClient",
+    chat_id: int,
+    text: str = "",
+    query_port: AssetQueryPort | None = None,
+) -> None:
     """최근 거래 내역을 조회하여 모바일 최적화 마크다운으로 전송합니다.
 
     명령어 뒤에 숫자 인자를 전달하여 조회할 개수를 지정할 수 있습니다 (기본값: 5개).
@@ -24,6 +31,7 @@ async def handle_transactions(client: "TelegramClient", chat_id: int, text: str 
         client: 텔레그램 API 클라이언트 인스턴스
         chat_id: 대상 대화방 또는 사용자 ID
         text: 사용자가 입력한 원본 명령어 텍스트 (예: '/tx 10', '/transactions')
+        query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
     """
     tokens = text.strip().split()
     limit = 5
@@ -36,8 +44,9 @@ async def handle_transactions(client: "TelegramClient", chat_id: int, text: str 
             pass
 
     await client.send_chat_action(chat_id, "typing")
+    port = query_port or InProcessAssetQueryAdapter()
     try:
-        tx_resp = await get_transactions()
+        tx_resp = await port.get_transactions()
         final_msg = render_transactions(tx_resp, limit=limit)
         await client.send_message(chat_id, final_msg)
     except Exception as exc:

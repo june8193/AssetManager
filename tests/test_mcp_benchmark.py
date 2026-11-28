@@ -7,8 +7,8 @@ from src.mcp.tools.benchmark import get_benchmark_attribution
 
 @pytest.fixture
 def mock_api_client():
-    """src.mcp.client.api_client의 get 메서드를 모킹하는 fixture입니다."""
-    with patch("src.mcp.client.api_client.get", new_callable=AsyncMock) as mock_get:
+    """src.mcp.client.query_adapter의 get_json 메서드를 모킹하는 fixture입니다."""
+    with patch("src.mcp.client.query_adapter.get_json", new_callable=AsyncMock) as mock_get:
         yield mock_get
 
 
@@ -222,7 +222,7 @@ async def test_get_benchmark_attribution_default(mock_api_client):
     assert closed_holding["quantity"] == 0.0
     assert closed_holding["weight"] == 0.0
 
-    mock_get.assert_called_once_with("/api/benchmark/attribution", params={})
+    mock_get.assert_called_once_with("/api/benchmark/attribution", params=None)
 
 
 @pytest.mark.asyncio

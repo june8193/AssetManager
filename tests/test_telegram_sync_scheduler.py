@@ -14,9 +14,9 @@ import httpx
 import pytest
 
 from src.backend.config import TelegramConfig
-from src.backend.telegram.asset_client.asset_api import sync_kiwoom_transactions
-from src.backend.telegram.asset_client.models import (
-    AssetClientError,
+from src.asset_query import (
+    AssetQueryError as AssetClientError,
+    HttpAssetQueryAdapter,
     KiwoomFailedAccountItem,
     KiwoomSyncResponse,
     KiwoomSyncTransactionItem,
@@ -91,7 +91,9 @@ async def test_asset_client_sync_kiwoom_transactions_success():
 
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = mock_resp
-        resp = await sync_kiwoom_transactions(days=7)
+        adapter = HttpAssetQueryAdapter()
+        resp = await adapter.sync_kiwoom_transactions(days=7)
+        await adapter.aclose()
 
         assert isinstance(resp, KiwoomSyncResponse)
         assert resp.status == "success"
@@ -122,8 +124,10 @@ async def test_asset_client_sync_kiwoom_transactions_error():
 
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = mock_resp
+        adapter = HttpAssetQueryAdapter()
         with pytest.raises(AssetClientError):
-            await sync_kiwoom_transactions(days=3)
+            await adapter.sync_kiwoom_transactions(days=3)
+        await adapter.aclose()
 
 
 # ============================================================================
@@ -252,20 +256,17 @@ async def test_handle_sync_default_days():
         ],
     )
 
-    with patch(
-        "src.backend.telegram.commands.sync.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.return_value = mock_sync_result
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_sync_result)
 
-        await handle_sync(mock_client, chat_id=12345, text="/sync")
+    await handle_sync(mock_client, chat_id=12345, text="/sync", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_called_once_with(12345, "typing")
-        mock_sync.assert_called_once_with(days=7)
-        mock_client.send_message.assert_called_once()
-        sent_text = mock_client.send_message.call_args[0][1]
-        assert "키움증권 거래내역 동기화 결과 (최근 7일)" in sent_text
-        assert "삼성전자" in sent_text
+    mock_client.send_chat_action.assert_called_once_with(12345, "typing")
+    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=7)
+    mock_client.send_message.assert_called_once()
+    sent_text = mock_client.send_message.call_args[0][1]
+    assert "키움증권 거래내역 동기화 결과 (최근 7일)" in sent_text
+    assert "삼성전자" in sent_text
 
 
 @pytest.mark.asyncio
@@ -274,23 +275,20 @@ async def test_handle_sync_custom_days_and_invalid_param_fallback():
     mock_client = AsyncMock(spec=TelegramClient)
     mock_sync_result = KiwoomSyncResponse(status="success", success_count=0, pending_count=0)
 
-    with patch(
-        "src.backend.telegram.commands.sync.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.return_value = mock_sync_result
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_sync_result)
 
-        # 1. 커스텀 일수: 3일
-        await handle_sync(mock_client, chat_id=12345, text="/sync 3")
-        mock_sync.assert_called_with(days=3)
+    # 1. 커스텀 일수: 3일
+    await handle_sync(mock_client, chat_id=12345, text="/sync 3", query_port=mock_port)
+    mock_port.sync_kiwoom_transactions.assert_called_with(days=3)
 
-        # 2. 문자가 들어온 경우 -> 기본값 7일 대체
-        await handle_sync(mock_client, chat_id=12345, text="/sync invalid")
-        mock_sync.assert_called_with(days=7)
+    # 2. 문자가 들어온 경우 -> 기본값 7일 대체
+    await handle_sync(mock_client, chat_id=12345, text="/sync invalid", query_port=mock_port)
+    mock_port.sync_kiwoom_transactions.assert_called_with(days=7)
 
-        # 3. 0 이하가 들어온 경우 -> 기본값 7일 대체
-        await handle_sync(mock_client, chat_id=12345, text="/sync 0")
-        mock_sync.assert_called_with(days=7)
+    # 3. 0 이하가 들어온 경우 -> 기본값 7일 대체
+    await handle_sync(mock_client, chat_id=12345, text="/sync 0", query_port=mock_port)
+    mock_port.sync_kiwoom_transactions.assert_called_with(days=7)
 
 
 @pytest.mark.asyncio
@@ -298,18 +296,15 @@ async def test_handle_sync_error_handling():
     """동기화 API 실패 시 사용자에게 친절한 에러 메시지가 전송되는지 검증합니다."""
     mock_client = AsyncMock(spec=TelegramClient)
 
-    with patch(
-        "src.backend.telegram.commands.sync.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.side_effect = Exception("API Connection Timeout")
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(side_effect=Exception("API Connection Timeout"))
 
-        await handle_sync(mock_client, chat_id=12345, text="/sync")
+    await handle_sync(mock_client, chat_id=12345, text="/sync", query_port=mock_port)
 
-        mock_client.send_message.assert_called_once()
-        sent_text = mock_client.send_message.call_args[0][1]
-        assert "⚠️ 동기화 중 오류가 발생했습니다" in sent_text
-        assert "API Connection Timeout" in sent_text
+    mock_client.send_message.assert_called_once()
+    sent_text = mock_client.send_message.call_args[0][1]
+    assert "⚠️ 동기화 중 오류가 발생했습니다" in sent_text
+    assert "API Connection Timeout" in sent_text
 
 
 @pytest.mark.asyncio
@@ -317,18 +312,16 @@ async def test_bot_routes_sync_command():
     """CLICommandHandler가 /sync 명령어를 올바르게 라우팅하는지 검증합니다."""
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[12345])
-    handler = CLICommandHandler(client=mock_client, config=config)
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(
+        return_value=KiwoomSyncResponse(status="success", success_count=0)
+    )
+    handler = CLICommandHandler(client=mock_client, config=config, query_port=mock_port)
 
     assert "/sync" in handler.handlers
 
-    with patch(
-        "src.backend.telegram.commands.sync.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.return_value = KiwoomSyncResponse(status="success", success_count=0)
-
-        await handler.process_cli_command(12345, "/sync 5")
-        mock_sync.assert_called_once_with(days=5)
+    await handler.process_cli_command(12345, "/sync 5")
+    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=5)
 
 
 # ============================================================================
@@ -430,22 +423,20 @@ async def test_market_close_scheduler_executes_and_notifies_when_has_changes():
         ],
     )
 
-    with patch(
-        "src.backend.telegram.scheduler.market_close.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.return_value = mock_resp
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_resp)
+    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
 
-        await scheduler._execute_auto_sync("국내장 마감")
+    await scheduler._execute_auto_sync("국내장 마감")
 
-        mock_sync.assert_called_once_with(days=1)
-        # 허가된 두 사용자(111, 222)에게 모두 메시지 전송
-        assert mock_client.send_message.call_count == 2
-        calls = [c[0] for c in mock_client.send_message.call_args_list]
-        recipients = [c[0] for c in calls]
-        assert set(recipients) == {111, 222}
-        assert "국내장 마감 자동 동기화 알림" in calls[0][1]
-        assert "현대차" in calls[0][1]
+    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=1)
+    # 허가된 두 사용자(111, 222)에게 모두 메시지 전송
+    assert mock_client.send_message.call_count == 2
+    calls = [c[0] for c in mock_client.send_message.call_args_list]
+    recipients = [c[0] for c in calls]
+    assert set(recipients) == {111, 222}
+    assert "국내장 마감 자동 동기화 알림" in calls[0][1]
+    assert "현대차" in calls[0][1]
 
 
 @pytest.mark.asyncio
@@ -453,7 +444,6 @@ async def test_market_close_scheduler_skips_when_no_changes():
     """신규 거래 및 미등록 종목이 모두 없을 때 텔레그램 메시지 발송이 생략되는지 검증합니다."""
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[111, 222])
-    scheduler = MarketCloseScheduler(client=mock_client, config=config)
 
     mock_resp = KiwoomSyncResponse(
         status="success",
@@ -463,17 +453,15 @@ async def test_market_close_scheduler_skips_when_no_changes():
         unregistered_assets=[],
     )
 
-    with patch(
-        "src.backend.telegram.scheduler.market_close.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.return_value = mock_resp
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_resp)
+    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
 
-        await scheduler._execute_auto_sync("미국장 마감")
+    await scheduler._execute_auto_sync("미국장 마감")
 
-        mock_sync.assert_called_once_with(days=1)
-        # 발송 생략 검증
-        mock_client.send_message.assert_not_called()
+    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=1)
+    # 발송 생략 검증
+    mock_client.send_message.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -481,7 +469,6 @@ async def test_market_close_scheduler_notifies_when_unregistered_assets_exist():
     """신규 저장은 0건이지만 미등록 종목이 감지된 경우 사용자에게 알림이 발송되는지 검증합니다."""
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[111])
-    scheduler = MarketCloseScheduler(client=mock_client, config=config)
 
     mock_resp = KiwoomSyncResponse(
         status="success",
@@ -500,17 +487,15 @@ async def test_market_close_scheduler_notifies_when_unregistered_assets_exist():
         ],
     )
 
-    with patch(
-        "src.backend.telegram.scheduler.market_close.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.return_value = mock_resp
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_resp)
+    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
 
-        await scheduler._execute_auto_sync("미국장 마감")
+    await scheduler._execute_auto_sync("미국장 마감")
 
-        assert mock_client.send_message.call_count == 1
-        sent_text = mock_client.send_message.call_args[0][1]
-        assert "Nvidia (NVDA)" in sent_text
+    assert mock_client.send_message.call_count == 1
+    sent_text = mock_client.send_message.call_args[0][1]
+    assert "Nvidia (NVDA)" in sent_text
 
 
 @pytest.mark.asyncio
@@ -518,20 +503,16 @@ async def test_market_close_scheduler_error_handling():
     """자동 동기화 중 예외 발생 시 허가된 사용자들에게 에러 알림이 전송되는지 검증합니다."""
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[111])
-    scheduler = MarketCloseScheduler(client=mock_client, config=config)
+    mock_port = MagicMock()
+    mock_port.sync_kiwoom_transactions = AsyncMock(side_effect=Exception("Kiwoom Open API Network Down"))
+    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
 
-    with patch(
-        "src.backend.telegram.scheduler.market_close.sync_kiwoom_transactions",
-        new_callable=AsyncMock,
-    ) as mock_sync:
-        mock_sync.side_effect = Exception("Kiwoom Open API Network Down")
+    await scheduler._execute_auto_sync("국내장 마감")
 
-        await scheduler._execute_auto_sync("국내장 마감")
-
-        assert mock_client.send_message.call_count == 1
-        sent_text = mock_client.send_message.call_args[0][1]
-        assert "거래내역 자동 동기화 실행 중 오류가 발생했습니다" in sent_text
-        assert "Kiwoom Open API Network Down" in sent_text
+    assert mock_client.send_message.call_count == 1
+    sent_text = mock_client.send_message.call_args[0][1]
+    assert "거래내역 자동 동기화 실행 중 오류가 발생했습니다" in sent_text
+    assert "Kiwoom Open API Network Down" in sent_text
 
 
 @pytest.mark.asyncio

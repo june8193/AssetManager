@@ -9,16 +9,12 @@ import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.backend.telegram.asset_client.client import AssetApiClient
-from src.backend.telegram.asset_client.models import (
-    AssetClientError,
+from src.asset_query import (
+    AssetQueryError as AssetClientError,
     AssetRatioItem,
     AssetRatiosResponse,
     AssetSummaryResponse,
-)
-from src.backend.telegram.asset_client.asset_api import (
-    get_asset_ratios,
-    get_asset_summary,
+    HttpAssetQueryAdapter,
 )
 from src.backend.telegram.renderer import (
     MessageRenderer,
@@ -60,7 +56,9 @@ async def test_asset_client_get_asset_summary_success():
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_resp
-        summary = await get_asset_summary()
+        adapter = HttpAssetQueryAdapter()
+        summary = await adapter.get_asset_summary()
+        await adapter.aclose()
 
         assert isinstance(summary, AssetSummaryResponse)
         assert summary.total_valuation_krw == 150000000.0
@@ -117,7 +115,9 @@ async def test_asset_client_get_asset_ratios_success():
 
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.return_value = mock_resp
-        ratios = await get_asset_ratios()
+        adapter = HttpAssetQueryAdapter()
+        ratios = await adapter.get_asset_ratios()
+        await adapter.aclose()
 
         assert isinstance(ratios, AssetRatiosResponse)
         assert ratios.total_valuation == 100000000.0
@@ -141,8 +141,10 @@ async def test_asset_client_http_error_handling():
         mock_get.side_effect = httpx.HTTPStatusError(
             "Internal Server Error", request=mock_resp.request, response=mock_resp
         )
+        adapter = HttpAssetQueryAdapter()
         with pytest.raises(AssetClientError) as exc_info:
-            await get_asset_summary()
+            await adapter.get_asset_summary()
+        await adapter.aclose()
 
         assert "AssetManager API 호출 실패 (HTTP 오류 코드: 500)" in str(exc_info.value)
 
@@ -152,8 +154,10 @@ async def test_asset_client_network_error_handling():
     """백엔드 API 서버 연결 실패 시 AssetClientError가 발생하는지 검증합니다."""
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.side_effect = httpx.ConnectError("Connection refused")
+        adapter = HttpAssetQueryAdapter()
         with pytest.raises(AssetClientError) as exc_info:
-            await get_asset_summary()
+            await adapter.get_asset_summary()
+        await adapter.aclose()
 
         assert "연결 네트워크 오류" in str(exc_info.value)
 
@@ -275,16 +279,16 @@ async def test_handle_asset_command_success():
         latest_price_date="2026-09-12",
     )
 
-    with patch("src.backend.telegram.commands.asset.get_asset_summary", new_callable=AsyncMock) as mock_get_summary:
-        mock_get_summary.return_value = summary_model
-        await handle_asset(mock_client, chat_id=12345, text="/asset")
+    mock_port = MagicMock()
+    mock_port.get_asset_summary = AsyncMock(return_value=summary_model)
+    await handle_asset(mock_client, chat_id=12345, text="/asset", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        mock_client.send_message.assert_awaited_once()
-        chat_id, sent_msg = mock_client.send_message.await_args[0]
-        assert chat_id == 12345
-        assert "💰 **통합 자산 현황**" in sent_msg
-        assert "100,000,000원" in sent_msg
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    mock_client.send_message.assert_awaited_once()
+    chat_id, sent_msg = mock_client.send_message.await_args[0]
+    assert chat_id == 12345
+    assert "💰 **통합 자산 현황**" in sent_msg
+    assert "100,000,000원" in sent_msg
 
 
 @pytest.mark.asyncio
@@ -294,15 +298,15 @@ async def test_handle_asset_command_error_friendly_message():
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=124)
 
-    with patch("src.backend.telegram.commands.asset.get_asset_summary", new_callable=AsyncMock) as mock_get_summary:
-        mock_get_summary.side_effect = AssetClientError("서버 응답 오류 (500)")
-        await handle_asset(mock_client, chat_id=12345, text="/asset")
+    mock_port = MagicMock()
+    mock_port.get_asset_summary = AsyncMock(side_effect=AssetClientError("서버 응답 오류 (500)"))
+    await handle_asset(mock_client, chat_id=12345, text="/asset", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        mock_client.send_message.assert_awaited_once()
-        chat_id, sent_msg = mock_client.send_message.await_args[0]
-        assert chat_id == 12345
-        assert "⚠️ 자산 정보를 가져오는데 실패했습니다: 서버 응답 오류 (500)" in sent_msg
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    mock_client.send_message.assert_awaited_once()
+    chat_id, sent_msg = mock_client.send_message.await_args[0]
+    assert chat_id == 12345
+    assert "⚠️ 자산 정보를 가져오는데 실패했습니다: 서버 응답 오류 (500)" in sent_msg
 
 
 @pytest.mark.asyncio
@@ -320,15 +324,15 @@ async def test_handle_ratio_command_success():
         sub_results=[],
     )
 
-    with patch("src.backend.telegram.commands.ratio.get_asset_ratios", new_callable=AsyncMock) as mock_get_ratios:
-        mock_get_ratios.return_value = ratio_model
-        await handle_ratio(mock_client, chat_id=12345, text="/ratio")
+    mock_port = MagicMock()
+    mock_port.get_asset_ratios = AsyncMock(return_value=ratio_model)
+    await handle_ratio(mock_client, chat_id=12345, text="/ratio", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        mock_client.send_message.assert_awaited_once()
-        chat_id, sent_msg = mock_client.send_message.await_args[0]
-        assert chat_id == 12345
-        assert "📊 **자산 대분류 비중 및 리밸런싱**" in sent_msg
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    mock_client.send_message.assert_awaited_once()
+    chat_id, sent_msg = mock_client.send_message.await_args[0]
+    assert chat_id == 12345
+    assert "📊 **자산 대분류 비중 및 리밸런싱**" in sent_msg
 
 
 @pytest.mark.asyncio
@@ -338,15 +342,15 @@ async def test_handle_ratio_command_error_friendly_message():
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=126)
 
-    with patch("src.backend.telegram.commands.ratio.get_asset_ratios", new_callable=AsyncMock) as mock_get_ratios:
-        mock_get_ratios.side_effect = AssetClientError("네트워크 단절")
-        await handle_ratio(mock_client, chat_id=12345, text="/ratio")
+    mock_port = MagicMock()
+    mock_port.get_asset_ratios = AsyncMock(side_effect=AssetClientError("네트워크 단절"))
+    await handle_ratio(mock_client, chat_id=12345, text="/ratio", query_port=mock_port)
 
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        mock_client.send_message.assert_awaited_once()
-        chat_id, sent_msg = mock_client.send_message.await_args[0]
-        assert chat_id == 12345
-        assert "⚠️ 자산 비중 정보를 가져오는데 실패했습니다: 네트워크 단절" in sent_msg
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    mock_client.send_message.assert_awaited_once()
+    chat_id, sent_msg = mock_client.send_message.await_args[0]
+    assert chat_id == 12345
+    assert "⚠️ 자산 비중 정보를 가져오는데 실패했습니다: 네트워크 단절" in sent_msg
 
 
 # ============================================================================
@@ -389,14 +393,14 @@ async def test_bot_routes_asset_command_with_mention():
         latest_price_date="2026-09-12",
     )
 
-    with patch("src.backend.telegram.commands.asset.get_asset_summary", new_callable=AsyncMock) as mock_summary:
-        mock_summary.return_value = summary_model
-        bot = TelegramBot(config=tg_config, client=mock_client)
-        next_offset = await bot.poll_once(offset=600)
+    mock_port = MagicMock()
+    mock_port.get_asset_summary = AsyncMock(return_value=summary_model)
+    bot = TelegramBot(config=tg_config, client=mock_client, query_port=mock_port)
+    next_offset = await bot.poll_once(offset=600)
 
-        assert next_offset == 602
-        mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-        mock_client.send_message.assert_awaited_once()
-        sent_chat_id, sent_text = mock_client.send_message.await_args[0]
-        assert sent_chat_id == 12345
-        assert "💰 **통합 자산 현황**" in sent_text
+    assert next_offset == 602
+    mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
+    mock_client.send_message.assert_awaited_once()
+    sent_chat_id, sent_text = mock_client.send_message.await_args[0]
+    assert sent_chat_id == 12345
+    assert "💰 **통합 자산 현황**" in sent_text

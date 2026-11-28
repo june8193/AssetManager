@@ -4,7 +4,8 @@
 """
 
 from typing import Optional
-from src.mcp.client import api_client
+from src.mcp.client import query_adapter
+
 
 async def get_watchlist_prices(country: str = "KR") -> dict:
     """등록된 관심종목의 현재가 및 전일 대비 등락률 목록을 조회합니다.
@@ -16,27 +17,11 @@ async def get_watchlist_prices(country: str = "KR") -> dict:
         dict: 관심종목 시세 목록
     """
     try:
-        upper_country = country.upper()
-        prices = await api_client.get("/api/watchlist/prices", params={"country": upper_country})
-        if isinstance(prices, dict) and "error" in prices:
-            return prices
-
-        if not prices:
-            return {"country": upper_country, "prices": []}
-
-        result_prices = [
-            {
-                "stock_name": p.get("stock_name", ""),
-                "stock_code": p.get("stock_code"),
-                "current_price": p.get("current_price"),
-                "change_rate": p.get("change_rate"),
-            }
-            for p in prices
-        ]
-
-        return {"country": upper_country, "prices": result_prices}
+        resp = await query_adapter.get_watchlist_prices(country=country)
+        return resp.model_dump()
     except Exception as e:
         return {"error": f"관심종목 시세 조회 중 오류 발생: {str(e)}"}
+
 
 async def get_market_history(
     tickers: str,
@@ -54,16 +39,18 @@ async def get_market_history(
         dict: 티커별 일자별 지수 데이터 매핑 결과
     """
     try:
-        params = {"tickers": tickers}
-        if start_date:
-            params["start_date"] = start_date
-        if end_date:
-            params["end_date"] = end_date
-
-        results = await api_client.get("/api/market/history", params=params)
-        return results
+        results = await query_adapter.get_market_history(
+            tickers=tickers,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        return {
+            ticker: [item.model_dump() for item in items]
+            for ticker, items in results.items()
+        }
     except Exception as e:
         return {"error": f"지수 이력 조회 중 오류 발생: {str(e)}"}
+
 
 async def get_stock_history(
     ticker: str,
@@ -81,14 +68,15 @@ async def get_stock_history(
         dict: 일자 정렬된 주가 및 종목 정보
     """
     try:
-        params = {"ticker": ticker, "start_date": start_date}
-        if end_date:
-            params["end_date"] = end_date
-
-        result = await api_client.get("/api/stocks/prices", params=params)
-        return result
+        result = await query_adapter.get_stock_prices(
+            ticker=ticker,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        return result.model_dump()
     except Exception as e:
         return {"error": f"개별 주가 조회 중 오류 발생: {str(e)}"}
+
 
 async def refresh_market_prices() -> dict:
     """모든 시장 지수, 보유 자산 및 관심 종목의 시세 데이터를 수동으로 즉시 최신화합니다.
@@ -97,10 +85,10 @@ async def refresh_market_prices() -> dict:
         dict: 시세 최신화 결과 메시지
     """
     try:
-        result = await api_client.post("/api/dashboard/refresh")
-        return result
+        return await query_adapter.refresh_market_prices()
     except Exception as e:
         return {"status": "error", "message": f"수동 시세 최신화 중 오류 발생: {str(e)}"}
+
 
 async def check_market_holiday(
     date: Optional[str] = None,
@@ -116,11 +104,11 @@ async def check_market_holiday(
         dict: 시장 휴장일 판정 정보
     """
     try:
-        params = {"country": country.upper()}
-        if date:
-            params["date"] = date
-        result = await api_client.get("/api/market/holiday", params=params)
-        return result
+        result = await query_adapter.check_market_holiday(
+            date_str=date or "",
+            country=country,
+        )
+        return result.model_dump()
     except Exception as e:
         return {"error": f"휴장일 조회 중 오류 발생: {str(e)}"}
 

@@ -13,9 +13,9 @@ from src.mcp.tools.expenses import (
 
 @pytest.fixture
 def mock_api_client():
-    """src.mcp.client.api_client의 get 및 post 메서드를 모킹하는 fixture입니다."""
-    with patch("src.mcp.client.api_client.get", new_callable=AsyncMock) as mock_get, \
-         patch("src.mcp.client.api_client.post", new_callable=AsyncMock) as mock_post:
+    """src.mcp.client.query_adapter의 get_json 및 post_json 메서드를 모킹하는 fixture입니다."""
+    with patch("src.mcp.client.query_adapter.get_json", new_callable=AsyncMock) as mock_get, \
+         patch("src.mcp.client.query_adapter.post_json", new_callable=AsyncMock) as mock_post:
         yield mock_get, mock_post
 
 
@@ -42,13 +42,15 @@ async def test_get_expense_categories_success(mock_api_client):
 @pytest.mark.asyncio
 async def test_get_expense_categories_api_error(mock_api_client):
     """지출 카테고리 조회 시 백엔드 API 에러 응답 처리 테스트."""
+    from src.asset_query import AssetQueryError
+
     mock_get, _ = mock_api_client
-    mock_get.return_value = {"error": "HTTP 오류 발생 (500): Internal Server Error"}
+    mock_get.side_effect = AssetQueryError("HTTP 오류 발생 (500): Internal Server Error")
 
     res = await get_expense_categories()
 
     assert "error" in res
-    assert res["error"] == "HTTP 오류 발생 (500): Internal Server Error"
+    assert "HTTP 오류 발생 (500): Internal Server Error" in res["error"]
 
 
 @pytest.mark.asyncio
@@ -83,7 +85,7 @@ async def test_get_expense_summary_default(mock_api_client):
 
     res = await get_expense_summary()
 
-    mock_get.assert_called_once_with("/api/expenses/stats", params={})
+    mock_get.assert_called_once_with("/api/expenses/stats", params=None)
     assert res == mock_stats
 
 
