@@ -6,6 +6,7 @@ import {
   getAccountDisplayName,
   getIncomingTransferDeposits,
   calculateExpectedBrokerageCash,
+  evaluateAccountIntegrity,
 } from '../../../utils/snapshotCalculator';
 import { TransactionTable } from './TransactionTable';
 import { WizardIntegrityWarningCard } from './WizardIntegrityWarningCard';
@@ -65,13 +66,7 @@ export const Step4BrokerageDetail = ({
   const diffKrw = currentKrwNum - expectedKrw;
   const diffUsd = currentUsdNum - expectedUsd;
 
-  const hasIntegrityWarning = Boolean(
-    calc && (
-      (calc.integrity_warnings && calc.integrity_warnings.length > 0) ||
-      Math.abs(calc.diff_krw || 0) > 0.01 ||
-      Math.abs(calc.diff_usd || 0) > 0.01
-    )
-  );
+  const { hasWarning: hasIntegrityWarning, warnings: integrityWarnings } = evaluateAccountIntegrity(acc, data);
 
   if (!acc) return null;
 
@@ -432,18 +427,7 @@ export const Step4BrokerageDetail = ({
                   {hasIntegrityWarning && (
                     <WizardIntegrityWarningCard
                       title="정합성 이상 감지 (차액 발생)"
-                      warnings={
-                        calc.integrity_warnings && calc.integrity_warnings.length > 0
-                          ? calc.integrity_warnings
-                          : [
-                              Math.abs(calc.diff_krw || 0) > 0.01
-                                ? `원화 차액(${Math.round(calc.diff_krw).toLocaleString()}원)이 감지되었습니다.`
-                                : null,
-                              Math.abs(calc.diff_usd || 0) > 0.01
-                                ? `달러 차액($${calc.diff_usd})이 감지되었습니다.`
-                                : null,
-                            ].filter(Boolean)
-                      }
+                      warnings={integrityWarnings}
                       confirmed={warningConfirmed}
                       onConfirmChange={setWarningConfirmed}
                       testId="integrity-warning-card"
@@ -467,5 +451,3 @@ export const Step4BrokerageDetail = ({
     </div>
   );
 };
-
-export const Step2BrokerageDetail = Step4BrokerageDetail;

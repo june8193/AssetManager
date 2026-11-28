@@ -3,9 +3,6 @@ import { describe, it, expect } from 'vitest';
 import {
   formatWithCommas,
   parseCommas,
-  calculateStockValuation,
-  calculateAccountValuation,
-  calculateCashDifference,
   calculateExpectedBrokerageCash,
   getIncomingTransferDeposits,
   validateAccountTransferTargets,
@@ -13,6 +10,8 @@ import {
   buildBrokerageCalculatePayload,
   buildBankCalculatePayload,
   buildSnapshotPayload,
+  evaluateAccountIntegrity,
+  evaluateWizardIntegrity,
   validateStep1,
   validateStep2,
   validateStep3,
@@ -42,46 +41,6 @@ describe('snapshotCalculator - 포맷팅 및 파싱 유틸리티', () => {
 });
 
 describe('snapshotCalculator - 순수 금융 연산', () => {
-  it('주식 종목 평가액을 원화 및 외화(환율 적용)로 올바르게 계산해야 한다', () => {
-    // 원화 종목
-    const krwStock = { quantity: 10, price: 50000, currency: 'KRW' };
-    expect(calculateStockValuation(krwStock, 1300)).toBe(500000);
-
-    // 외화 종목 (환율 적용)
-    const usdStock = { quantity: 5, price: 100, currency: 'USD' };
-    expect(calculateStockValuation(usdStock, 1300)).toBe(650000); // 500 * 1300 = 650,000
-  });
-
-  it('계좌별 보유 주식 및 예수금을 합산한 총 평가액을 계산해야 한다', () => {
-    const holdings = [
-      { quantity: 10, price: 50000, currency: 'KRW' },
-      { quantity: 5, price: 100, currency: 'USD' },
-    ];
-    const cashItems = { krw: 100000, usd: 200 };
-    const exchangeRate = 1300;
-
-    // holdings (500,000 + 650,000) + krw(100,000) + usd(200 * 1300 = 260,000) = 1,510,000
-    const total = calculateAccountValuation(holdings, cashItems, exchangeRate);
-    expect(total).toBe(1510000);
-  });
-
-  it('예수금 및 거래 내역을 바탕으로 이론상 잔액과 차액을 계산해야 한다 (TRANSFER는 출금으로 차감)', () => {
-    const previousCash = 1000000;
-    const transactions = [
-      { type: 'DEPOSIT', amount: 500000 },
-      { type: 'WITHDRAW', amount: 200000 },
-      { type: 'TRANSFER', amount: 300000 }, // 이체 출금: 300,000원 차감
-      { type: 'INTEREST', amount: 10000 },
-      { type: 'TAX', amount: 1540 },
-    ];
-    // theoretical = 1,000,000 + 500,000 - 200,000 - 300,000 + 10,000 - 1,540 = 1,008,460
-    const currentCash = 1000000;
-    const diffResult = calculateCashDifference(previousCash, transactions, currentCash);
-
-    expect(diffResult.theoreticalCash).toBe(1008460);
-    expect(diffResult.diff).toBe(-8460);
-  });
-
   it('validateAccountTransferTargets: TRANSFER 거래의 도착 계좌 미선택 여부를 올바르게 검증한다', () => {
     expect(validateAccountTransferTargets([
       { type: 'TRANSFER', amount: '100,000', target_account_id: null }
@@ -162,6 +121,33 @@ describe('snapshotCalculator - calculateExpectedBrokerageCash 증권 예상 예�
     // USD: 50 + 100 = 150
     expect(res.expectedKrw).toBe(380000);
     expect(res.expectedUsd).toBe(150);
+  });
+
+  it('EXCHANGE 환전 거래는 백엔드 LedgerEngine과 동일하게 출금 통화를 차감하고 도착 통화에 quantity를 가산해야 한다', () => {
+    const res = calculateExpectedBrokerageCash({
+      baseKrw: 2000000,
+      baseUsd: 100,
+      newTransactions: [
+        {
+          type: TRANSACTION_TYPES.EXCHANGE,
+          currency: 'KRW',
+          total_amount: 1350000,
+          target_currency: 'USD',
+          quantity: 1000,
+        },
+        {
+          type: TRANSACTION_TYPES.EXCHANGE,
+          asset_ticker: 'USD',
+          amount: '100',
+          target_asset: { ticker: 'KRW' },
+          quantity: '135,000',
+        },
+      ],
+    });
+    // KRW: 2,000,000 - 1,350,000 + 135,000 = 785,000
+    // USD: 100 + 1,000 - 100 = 1,000
+    expect(res.expectedKrw).toBe(785000);
+    expect(res.expectedUsd).toBe(1000);
   });
 });
 
@@ -475,5 +461,57 @@ describe('snapshotCalculator - 스텝 유효성 검사', () => {
     expect(validateStep5({ selectedAccountIds: [1], accountsFormData: formData }).isValid).toBe(true);
     expect(validateStep5({ selectedAccountIds: [1, 2], accountsFormData: formData }).isValid).toBe(false);
     expect(validateStep5({ selectedAccountIds: [], accountsFormData: formData }).isValid).toBe(false);
+  });
+});
+
+describe('snapshotCalculator - 정합성 경고 단일 판정 (evaluateAccountIntegrity / evaluateWizardIntegrity)', () => {
+  const brokerageAcc = { id: 1, name: '미래에셋', account_type: 'BROKERAGE' };
+  const bankAcc = { id: 2, name: '국민은행', alias: '생활비', account_type: 'BANK' };
+
+  it('증권 계좌: 0.01 이하 차액은 정상, 0.01 초과 차액이나 integrity_warnings가 있으면 경고를 반환한다', () => {
+    expect(evaluateAccountIntegrity(brokerageAcc, { calcResult: { diff_krw: 0.005, diff_usd: -0.01 } })).toEqual({
+      hasWarning: false,
+      warnings: [],
+    });
+
+    const krwWarn = evaluateAccountIntegrity(brokerageAcc, { calcResult: { diff_krw: 50000, diff_usd: 0 } });
+    expect(krwWarn.hasWarning).toBe(true);
+    expect(krwWarn.warnings).toHaveLength(1);
+    expect(krwWarn.warnings[0]).toContain('50,000원');
+
+    const serverWarn = evaluateAccountIntegrity(brokerageAcc, {
+      calcResult: { diff_krw: 0, integrity_warnings: ['서버 경고 메시지'] },
+    });
+    expect(serverWarn).toEqual({ hasWarning: true, warnings: ['서버 경고 메시지'] });
+  });
+
+  it('은행 계좌: 기간 수익 또는 입력 잔액과 예상 잔액 차액이 0.01 초과이면 경고를 반환한다', () => {
+    expect(
+      evaluateAccountIntegrity(bankAcc, {
+        totalValuation: '1,000,000',
+        calcResult: { theoretical_krw: 1000000, period_profit: 0.005 },
+      })
+    ).toEqual({ hasWarning: false, warnings: [] });
+
+    const bankWarn = evaluateAccountIntegrity(bankAcc, {
+      totalValuation: '1,050,000',
+      calcResult: { theoretical_krw: 1000000, period_profit: 10000 },
+    });
+    expect(bankWarn.hasWarning).toBe(true);
+    expect(bankWarn.warnings).toHaveLength(2);
+  });
+
+  it('evaluateWizardIntegrity: 선택된 모든 계좌의 경고를 [계좌표시명] 접두어와 함께 집계한다', () => {
+    const res = evaluateWizardIntegrity(
+      [1, 2],
+      [brokerageAcc, bankAcc],
+      {
+        1: { calcResult: { diff_krw: 1000, diff_usd: 0 } },
+        2: { totalValuation: '1,000,000', calcResult: { theoretical_krw: 1000000, period_profit: 0 } },
+      }
+    );
+    expect(res.hasStep5Warnings).toBe(true);
+    expect(res.step5Warnings).toHaveLength(1);
+    expect(res.step5Warnings[0]).toContain('[미래에셋]');
   });
 });

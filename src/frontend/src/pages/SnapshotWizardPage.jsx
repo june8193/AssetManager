@@ -19,7 +19,6 @@ import {
 const SnapshotWizardPage = () => {
   const navigate = useNavigate();
   const engine = useSnapshotWizardEngine();
-  const [step5WarningConfirmed, setStep5WarningConfirmed] = React.useState(false);
 
   const handleCancel = () => {
     if (window.confirm('스냅샷 생성을 취소하시겠습니까? 입력 중인 데이터는 저장되지 않습니다.')) {
@@ -27,39 +26,38 @@ const SnapshotWizardPage = () => {
     }
   };
 
-  const handleSave = async () => {
-    try {
-      await engine.handleFinalSave();
-      alert('스냅샷이 성공적으로 저장되었습니다.');
-      navigate('/db');
-    } catch (err) {
-      // 에러 알림은 엔진 내부에서 처리됨
+  const withAlert = (fn) => async (...args) => {
+    const res = await fn(...args);
+    if (res && res.ok === false && res.message) {
+      window.alert(res.message);
+    }
+    return res;
+  };
+
+  const handleNext = () => {
+    const res = engine.goToNext();
+    if (res && res.ok === false) {
+      if (res.needsConfirmation) {
+        if (window.confirm(res.message)) {
+          engine.goToNext({ confirmed: true });
+        }
+      } else if (res.message) {
+        window.alert(res.message);
+      }
     }
   };
 
-  // Step 5에서 정합성 경고가 있는지 여부 확인
-  const hasStep5Warnings = React.useMemo(() => {
-    return engine.selectedAccountIds.some((id) => {
-      const data = engine.accountsFormData[id] || {};
-      const calc = data.calcResult;
-      if (!calc) return false;
-      if (calc.integrity_warnings && calc.integrity_warnings.length > 0) return true;
-      const acc = engine.accounts.find((a) => a.id === id);
-      if (acc?.account_type === 'BROKERAGE') {
-        return Math.abs(calc.diff_krw || 0) > 0.01 || Math.abs(calc.diff_usd || 0) > 0.01;
-      } else {
-        const theoreticalVal = calc.theoretical_krw || 0;
-        const currentVal = data.totalValuation ? parseFloat(data.totalValuation.replace(/,/g, '') || 0) : theoreticalVal;
-        return Math.abs(calc.period_profit || 0) > 0.01 || Math.abs(currentVal - theoreticalVal) > 0.01;
-      }
-    });
-  }, [engine.selectedAccountIds, engine.accountsFormData, engine.accounts]);
+  const handleSave = async () => {
+    const res = await engine.handleFinalSave();
+    if (res?.ok) {
+      window.alert('스냅샷이 성공적으로 저장되었습니다.');
+      navigate('/db');
+    } else if (res?.message) {
+      window.alert(res.message);
+    }
+  };
 
-  const isSaveDisabled =
-    engine.processing ||
-    engine.selectedAccountIds.length === 0 ||
-    !engine.selectedAccountIds.every((id) => engine.accountsFormData[id]?.isConfirmed) ||
-    (hasStep5Warnings && !step5WarningConfirmed);
+  const isSaveDisabled = !engine.canSave;
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8" data-testid="snapshot-wizard-page">
@@ -121,8 +119,8 @@ const SnapshotWizardPage = () => {
             addTx={engine.addTx}
             removeTx={engine.removeTx}
             updateTx={engine.updateTx}
-            calculateBankDiff={engine.calculateBankDiff}
-            handleConfirmAccount={engine.handleConfirmAccount}
+            calculateBankDiff={withAlert(engine.calculateBankDiff)}
+            handleConfirmAccount={withAlert(engine.handleConfirmAccount)}
           />
         )}
         {engine.step === 3 && (
@@ -149,8 +147,8 @@ const SnapshotWizardPage = () => {
             addTx={engine.addTx}
             removeTx={engine.removeTx}
             updateTx={engine.updateTx}
-            calculateAccountDiff={engine.calculateAccountDiff}
-            handleConfirmAccount={engine.handleConfirmAccount}
+            calculateAccountDiff={withAlert(engine.calculateAccountDiff)}
+            handleConfirmAccount={withAlert(engine.handleConfirmAccount)}
           />
         )}
         {engine.step === 5 && (
@@ -158,8 +156,9 @@ const SnapshotWizardPage = () => {
             accounts={engine.accounts}
             selectedAccountIds={engine.selectedAccountIds}
             accountsFormData={engine.accountsFormData}
-            warningConfirmed={step5WarningConfirmed}
-            onWarningConfirmChange={setStep5WarningConfirmed}
+            step5Warnings={engine.step5Warnings}
+            warningConfirmed={engine.step5WarningConfirmed}
+            onWarningConfirmChange={engine.setStep5WarningConfirmed}
           />
         )}
       </div>
@@ -182,7 +181,7 @@ const SnapshotWizardPage = () => {
         {engine.step < 5 ? (
           <button
             type="button"
-            onClick={engine.goToNext}
+            onClick={handleNext}
             disabled={engine.processing}
             className="flex items-center gap-2 px-6 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors shadow-sm disabled:opacity-50"
           >

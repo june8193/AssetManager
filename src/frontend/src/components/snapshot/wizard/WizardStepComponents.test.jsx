@@ -10,8 +10,6 @@ import {
   Step3BrokerageSelect,
   Step4BrokerageDetail,
   Step5FinalConfirm,
-  Step2BrokerageDetail,
-  Step4BankDetail,
 } from './index';
 
 describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
@@ -330,11 +328,11 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
     expect(screen.getByText('예수금: 1,000,000원')).toBeInTheDocument();
   });
 
-  it('Step4BrokerageDetail / Step2BrokerageDetail: 차액 또는 정합성 경고 발생 시 빨간색 경고 카드 및 확인 체크박스 가드를 렌더링한다', () => {
+  it('Step4BrokerageDetail: 차액 또는 정합성 경고 발생 시 빨간색 경고 카드 및 확인 체크박스 가드를 렌더링한다', () => {
     const confirmMock = vi.fn();
 
     render(
-      <Step2BrokerageDetail
+      <Step4BrokerageDetail
         currentAccIdx={0}
         selectedBrokerageIds={[1]}
         accounts={[mockBrokerageAccount]}
@@ -376,11 +374,11 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
     expect(confirmMock).toHaveBeenCalledWith(1);
   });
 
-  it('Step2BankDetail / Step4BankDetail: 비정상 수익 또는 정합성 경고 발생 시 빨간색 경고 카드 및 확인 체크박스 가드를 렌더링한다', () => {
+  it('Step2BankDetail: 비정상 수익 또는 정합성 경고 발생 시 빨간색 경고 카드 및 확인 체크박스 가드를 렌더링한다', () => {
     const confirmMock = vi.fn();
 
     render(
-      <Step4BankDetail
+      <Step2BankDetail
         currentAccIdx={0}
         selectedBankIds={[2]}
         accounts={[mockBankAccount]}

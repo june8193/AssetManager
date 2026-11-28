@@ -10,7 +10,7 @@ vi.mock('../services/snapshotService', () => ({
     getAccountCashBalance: vi.fn(),
     calculateBrokerage: vi.fn(),
     calculateBank: vi.fn(),
-    saveWizardSnapshot: vi.fn(),
+    saveUnified: vi.fn(),
   },
 }));
 
@@ -22,8 +22,6 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    window.confirm = vi.fn().mockReturnValue(true);
-    window.alert = vi.fn();
 
     vi.mocked(snapshotService.fetchWizardInitData).mockResolvedValue({
       accounts: mockAccounts,
@@ -125,14 +123,23 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
       expect(result.current.loadingAccounts).toBe(false);
     });
 
-    // 은행 미선택 상태에서 다음
+    // 은행 미선택 상태에서 다음 -> 확인 필요 결과 반환 후 confirmed: true로 건너뛰기
+    let nextRes;
     act(() => {
-      result.current.goToNext();
+      nextRes = result.current.goToNext();
     });
 
-    expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringContaining('선택된 은행 계좌가 없습니다. 은행 단계를 건너뛰시겠습니까?')
-    );
+    expect(nextRes).toEqual({
+      ok: false,
+      needsConfirmation: true,
+      message: expect.stringContaining('선택된 은행 계좌가 없습니다. 은행 단계를 건너뛰시겠습니까?'),
+    });
+    expect(result.current.step).toBe(1);
+
+    act(() => {
+      nextRes = result.current.goToNext({ confirmed: true });
+    });
+    expect(nextRes).toEqual({ ok: true });
     expect(result.current.step).toBe(3);
   });
 
@@ -212,7 +219,7 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
       existing_transactions: [],
     });
 
-    vi.mocked(snapshotService.saveWizardSnapshot).mockResolvedValueOnce([{ id: 101 }]);
+    vi.mocked(snapshotService.saveUnified).mockResolvedValueOnce([{ id: 101 }]);
 
     const { result } = renderHook(() => useSnapshotWizardEngine());
 
@@ -270,8 +277,8 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
       saveResult = await result.current.handleFinalSave();
     });
 
-    expect(snapshotService.saveWizardSnapshot).toHaveBeenCalled();
-    expect(saveResult).toEqual([{ id: 101 }]);
+    expect(snapshotService.saveUnified).toHaveBeenCalled();
+    expect(saveResult).toEqual({ ok: true, data: [{ id: 101 }] });
   });
 
   it('Step 4 증권 계좌 상세 진입 시 기초 원장 예수금(baseCash)을 로드하여 상태에 보관한다', async () => {
@@ -288,7 +295,7 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
 
     // 1단계: 은행 선택 없이 다음 -> 3단계(증권 선택)
     act(() => {
-      result.current.goToNext();
+      result.current.goToNext({ confirmed: true });
     });
     expect(result.current.step).toBe(3);
 
@@ -337,7 +344,7 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
       result.current.toggleAccountSelection(2); // 은행 해제
     });
     act(() => {
-      result.current.goToNext();
+      result.current.goToNext({ confirmed: true });
     });
     expect(result.current.step).toBe(3);
 
@@ -362,11 +369,19 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
     });
     expect(result.current.step).toBe(3);
 
-    // 증권 미선택 상태에서 다음 -> 5단계로 건너뛰기
+    // 증권 미선택 상태에서 다음 -> 확인 필요 반환 후 confirmed: true로 5단계 건너뛰기
+    let skipRes;
     act(() => {
-      result.current.goToNext();
+      skipRes = result.current.goToNext();
     });
-    expect(window.confirm).toHaveBeenCalled();
+    expect(skipRes).toEqual({
+      ok: false,
+      needsConfirmation: true,
+      message: expect.stringContaining('선택된 증권 계좌가 없습니다'),
+    });
+    act(() => {
+      result.current.goToNext({ confirmed: true });
+    });
     expect(result.current.step).toBe(5);
 
     // 5단계(증권 미선택 상태)에서 이전 -> 3단계로 복귀
@@ -477,17 +492,196 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
       result.current.updateTx(2, 0, 'target_account_id', null);
     });
 
+    let calcRes;
     await act(async () => {
-      try {
-        await result.current.calculateBankDiff(2);
-      } catch (e) {
-        // expected or caught
-      }
+      calcRes = await result.current.calculateBankDiff(2);
     });
 
-    expect(window.alert).toHaveBeenCalledWith(
-      expect.stringContaining('도착 계좌를 선택해주세요')
-    );
+    expect(calcRes).toEqual({
+      ok: false,
+      message: expect.stringContaining('도착 계좌를 선택해주세요'),
+    });
     expect(snapshotService.calculateBank).not.toHaveBeenCalled();
+  });
+});
+
+describe('useSnapshotWizardEngine - Fake 어댑터 기반 원자적 무효화 및 정합성 가드', () => {
+  const createFakeService = (overrides = {}) => ({
+    fetchWizardInitData: vi.fn().mockResolvedValue({
+      accounts: [
+        { id: 1, name: '미래에셋증권', provider: '미래에셋', account_type: 'BROKERAGE', is_active: true, user_name: '홍길동' },
+        { id: 2, name: 'KB국민은행', provider: 'KB국민', account_type: 'BANK', is_active: true, user_name: '홍길동' },
+        { id: 3, name: '토스뱅크', provider: '토스', account_type: 'BANK', is_active: true, user_name: '홍길동' },
+      ],
+      latestSnapshotDate: '2026-07-31',
+      exchangeRates: [{ date: '2026-08-17', rate: 1350.0 }],
+      exchangeRate: '1350.0',
+    }),
+    fetchAccountWizardData: vi.fn().mockResolvedValue([]),
+    getAccountCashBalance: vi.fn().mockResolvedValue({ cash_krw: 500000, cash_usd: 0 }),
+    calculateBrokerage: vi.fn().mockResolvedValue({
+      diff_krw: 0,
+      diff_usd: 0,
+      period_deposit: 0,
+      period_profit: 0,
+      integrity_warnings: [],
+      existing_transactions: [],
+    }),
+    calculateBank: vi.fn().mockResolvedValue({
+      theoretical_krw: 1000000,
+      period_profit: 0,
+      integrity_warnings: [],
+      existing_transactions: [],
+    }),
+    saveUnified: vi.fn().mockResolvedValue([{ id: 999 }]),
+    ...overrides,
+  });
+
+  it('계좌 B에서 확정된 계좌 A로 TRANSFER를 추가·수정·삭제하면 관련 계좌의 확정·계산 상태가 즉시 무효화된다', async () => {
+    const fakeService = createFakeService();
+    const { result } = renderHook(() => useSnapshotWizardEngine(fakeService));
+    await waitFor(() => expect(result.current.loadingAccounts).toBe(false));
+
+    // 계좌 1(A), 2(B), 3(C) 선택 및 모두 계산/확정 상태로 만듦
+    act(() => {
+      result.current.toggleAccountSelection(1);
+      result.current.toggleAccountSelection(2);
+      result.current.toggleAccountSelection(3);
+    });
+    await act(async () => {
+      await result.current.calculateAccountDiff(1);
+      await result.current.calculateBankDiff(2);
+      await result.current.calculateBankDiff(3);
+    });
+    act(() => {
+      result.current.handleConfirmAccount(1);
+      result.current.handleConfirmAccount(2);
+      result.current.handleConfirmAccount(3);
+    });
+    expect(result.current.accountsFormData[1].isConfirmed).toBe(true);
+    expect(result.current.accountsFormData[2].isConfirmed).toBe(true);
+    expect(result.current.accountsFormData[3].isConfirmed).toBe(true);
+
+    // 계좌 2(B)에서 거래 추가 후 계좌 1(A)로의 TRANSFER 설정 -> 2와 1 모두 즉시 무효화!
+    act(() => {
+      result.current.addTx(2);
+    });
+    expect(result.current.accountsFormData[2].isConfirmed).toBe(false);
+    expect(result.current.accountsFormData[2].calcResult).toBeNull();
+
+    act(() => {
+      result.current.updateTx(2, 0, 'type', 'TRANSFER');
+      result.current.updateTx(2, 0, 'amount', '200,000');
+      result.current.updateTx(2, 0, 'target_account_id', 1);
+    });
+    expect(result.current.accountsFormData[1].isConfirmed).toBe(false);
+    expect(result.current.accountsFormData[1].calcResult).toBeNull();
+
+    // 계좌 1(A)를 다시 계산·확정한 뒤, 계좌 2의 TRANSFER 도착 계좌를 3(C)으로 변경 -> 1과 3 모두 무효화!
+    await act(async () => {
+      await result.current.calculateAccountDiff(1);
+    });
+    act(() => {
+      result.current.handleConfirmAccount(1);
+    });
+    expect(result.current.accountsFormData[1].isConfirmed).toBe(true);
+    expect(result.current.accountsFormData[3].isConfirmed).toBe(true);
+
+    act(() => {
+      result.current.updateTx(2, 0, 'target_account_id', 3);
+    });
+    expect(result.current.accountsFormData[1].isConfirmed).toBe(false);
+    expect(result.current.accountsFormData[1].calcResult).toBeNull();
+    expect(result.current.accountsFormData[3].isConfirmed).toBe(false);
+    expect(result.current.accountsFormData[3].calcResult).toBeNull();
+
+    // 계좌 3(C)을 다시 확정 후, 계좌 2의 TRANSFER 거래 삭제 -> 계좌 3 즉시 무효화!
+    await act(async () => {
+      await result.current.calculateBankDiff(3);
+    });
+    act(() => {
+      result.current.handleConfirmAccount(3);
+    });
+    expect(result.current.accountsFormData[3].isConfirmed).toBe(true);
+
+    act(() => {
+      result.current.removeTx(2, 0);
+    });
+    expect(result.current.accountsFormData[3].isConfirmed).toBe(false);
+    expect(result.current.accountsFormData[3].calcResult).toBeNull();
+  });
+
+  it('잔액 변경 시 해당 계좌의 확정 상태가 즉시 무효화된다', async () => {
+    const fakeService = createFakeService();
+    const { result } = renderHook(() => useSnapshotWizardEngine(fakeService));
+    await waitFor(() => expect(result.current.loadingAccounts).toBe(false));
+
+    act(() => {
+      result.current.toggleAccountSelection(1);
+      result.current.toggleAccountSelection(2);
+    });
+    await act(async () => {
+      await result.current.calculateAccountDiff(1);
+      await result.current.calculateBankDiff(2);
+    });
+    act(() => {
+      result.current.handleConfirmAccount(1);
+      result.current.handleConfirmAccount(2);
+    });
+
+    // 증권 잔액 변경 -> isConfirmed: false, calcResult: null
+    act(() => {
+      result.current.updateAccData(1, { currentKrw: '999000' });
+    });
+    expect(result.current.accountsFormData[1].isConfirmed).toBe(false);
+    expect(result.current.accountsFormData[1].calcResult).toBeNull();
+
+    // 은행 잔액 변경 -> isConfirmed: false
+    act(() => {
+      result.current.updateAccData(2, { totalValuation: '1200000' });
+    });
+    expect(result.current.accountsFormData[2].isConfirmed).toBe(false);
+  });
+
+  it('정합성 경고 판정 및 5단계 저장 가드(canSave / step5WarningConfirmed)가 엔진 상태로 통합된다', async () => {
+    const fakeService = createFakeService({
+      calculateBrokerage: vi.fn().mockResolvedValue({
+        diff_krw: 50000,
+        diff_usd: 0,
+        period_deposit: 0,
+        period_profit: 50000,
+        integrity_warnings: [],
+        existing_transactions: [],
+      }),
+    });
+    const { result } = renderHook(() => useSnapshotWizardEngine(fakeService));
+    await waitFor(() => expect(result.current.loadingAccounts).toBe(false));
+
+    act(() => {
+      result.current.toggleAccountSelection(1);
+    });
+    await act(async () => {
+      await result.current.calculateAccountDiff(1);
+    });
+    act(() => {
+      result.current.handleConfirmAccount(1);
+    });
+
+    expect(result.current.hasStep5Warnings).toBe(true);
+    expect(result.current.step5Warnings).toHaveLength(1);
+    expect(result.current.step5WarningConfirmed).toBe(false);
+    expect(result.current.canSave).toBe(false);
+
+    act(() => {
+      result.current.setStep5WarningConfirmed(true);
+    });
+    expect(result.current.canSave).toBe(true);
+
+    // 거래 변경 시 step5WarningConfirmed가 자동 초기화됨
+    act(() => {
+      result.current.addTx(1);
+    });
+    expect(result.current.step5WarningConfirmed).toBe(false);
+    expect(result.current.canSave).toBe(false);
   });
 });

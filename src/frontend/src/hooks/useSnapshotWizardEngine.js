@@ -9,6 +9,7 @@ import {
   buildBrokerageCalculatePayload,
   buildBankCalculatePayload,
   buildSnapshotPayload,
+  evaluateWizardIntegrity,
   getIncomingTransferDeposits,
   validateAccountTransferTargets,
   validateStep1,
@@ -39,6 +40,43 @@ export const WIZARD_ACTIONS = {
   SET_PROCESSING: 'SET_PROCESSING',
   SET_LOADING_EXISTING_TXS: 'SET_LOADING_EXISTING_TXS',
   SET_EXISTING_TXS: 'SET_EXISTING_TXS',
+  SET_STEP5_WARNING_CONFIRMED: 'SET_STEP5_WARNING_CONFIRMED',
+};
+
+const createDefaultAccountForm = () => ({
+  newTransactions: [],
+  existingTransactions: [],
+  baseCash: { cash_krw: 0, cash_usd: 0 },
+  currentKrw: '0',
+  currentUsd: '0',
+  totalValuation: '0',
+  calcResult: null,
+  isConfirmed: false,
+});
+
+const collectTransferTargets = (...txs) => {
+  const targets = new Set();
+  txs.forEach((tx) => {
+    if (tx?.type === 'TRANSFER' && tx?.target_account_id) {
+      targets.add(Number(tx.target_account_id));
+    }
+  });
+  return Array.from(targets);
+};
+
+const invalidateAccountsForm = (accountsFormData, targetIds, { clearCalcResult = true } = {}) => {
+  const next = { ...accountsFormData };
+  targetIds.forEach((rawId) => {
+    if (rawId === null || rawId === undefined) return;
+    const existing = next[rawId];
+    if (!existing) return;
+    next[rawId] = {
+      ...existing,
+      isConfirmed: false,
+      ...(clearCalcResult ? { calcResult: null } : {}),
+    };
+  });
+  return next;
 };
 
 // --- 초기 상태 ---
@@ -57,6 +95,7 @@ const initialState = {
   existingTxs: {},
   loadingExistingTxs: false,
   processing: false,
+  step5WarningConfirmed: false,
   error: null,
 };
 
@@ -106,27 +145,18 @@ export function wizardReducer(state, action) {
       const newIds = exists
         ? state.selectedAccountIds.filter((id) => id !== accId)
         : [...state.selectedAccountIds, accId];
-      return { ...state, selectedAccountIds: newIds };
+      return { ...state, selectedAccountIds: newIds, step5WarningConfirmed: false };
     }
 
     case WIZARD_ACTIONS.SET_SELECTED_ACCOUNT_IDS:
-      return { ...state, selectedAccountIds: action.payload };
+      return { ...state, selectedAccountIds: action.payload, step5WarningConfirmed: false };
 
     case WIZARD_ACTIONS.INIT_STEP_FORM_DATA: {
       const targetAccounts = action.payload || [];
       const newFormData = { ...state.accountsFormData };
       targetAccounts.forEach((acc) => {
         if (!newFormData[acc.id]) {
-          newFormData[acc.id] = {
-            newTransactions: [],
-            existingTransactions: [],
-            baseCash: { cash_krw: 0, cash_usd: 0 },
-            currentKrw: '0',
-            currentUsd: '0',
-            totalValuation: '0',
-            calcResult: null,
-            isConfirmed: false,
-          };
+          newFormData[acc.id] = createDefaultAccountForm();
         }
       });
       return {
@@ -138,24 +168,24 @@ export function wizardReducer(state, action) {
 
     case WIZARD_ACTIONS.UPDATE_ACCOUNT_FORM: {
       const { accId, updates } = action.payload;
-      const current = state.accountsFormData[accId] || {
-        newTransactions: [],
-        existingTransactions: [],
-        baseCash: { cash_krw: 0, cash_usd: 0 },
-        currentKrw: '0',
-        currentUsd: '0',
-        totalValuation: '0',
-        calcResult: null,
-        isConfirmed: false,
-      };
+      const current = state.accountsFormData[accId] || createDefaultAccountForm();
+      const hasBrokerageBalanceChange = 'currentKrw' in updates || 'currentUsd' in updates;
+      const hasBalanceChange = hasBrokerageBalanceChange || 'totalValuation' in updates;
+
       return {
         ...state,
+        step5WarningConfirmed: hasBalanceChange ? false : state.step5WarningConfirmed,
         accountsFormData: {
           ...state.accountsFormData,
           [accId]: {
             ...current,
             ...updates,
-            isConfirmed: updates.isConfirmed !== undefined ? updates.isConfirmed : (current.isConfirmed ?? false),
+            calcResult: hasBrokerageBalanceChange
+              ? null
+              : (updates.calcResult !== undefined ? updates.calcResult : current.calcResult),
+            isConfirmed: hasBalanceChange
+              ? false
+              : (updates.isConfirmed !== undefined ? updates.isConfirmed : (current.isConfirmed ?? false)),
           },
         },
       };
@@ -163,74 +193,83 @@ export function wizardReducer(state, action) {
 
     case WIZARD_ACTIONS.ADD_TX: {
       const { accId } = action.payload;
-      const current = state.accountsFormData[accId] || {
-        newTransactions: [],
-        existingTransactions: [],
-        baseCash: { cash_krw: 0, cash_usd: 0 },
-        currentKrw: '0',
-        currentUsd: '0',
-        totalValuation: '0',
-        calcResult: null,
-        isConfirmed: false,
-      };
+      const current = state.accountsFormData[accId] || createDefaultAccountForm();
       const newTxs = [
         ...(current.newTransactions || []),
         { type: 'DEPOSIT', amount: '', currency: 'KRW', date: state.inputDate, memo: '' },
       ];
-      return {
-        ...state,
-        accountsFormData: {
+      const nextFormData = invalidateAccountsForm(
+        {
           ...state.accountsFormData,
           [accId]: {
             ...current,
             newTransactions: newTxs,
-            isConfirmed: false,
           },
         },
+        [accId]
+      );
+      return {
+        ...state,
+        step5WarningConfirmed: false,
+        accountsFormData: nextFormData,
       };
     }
 
     case WIZARD_ACTIONS.REMOVE_TX: {
       const { accId, idx } = action.payload;
-      const current = state.accountsFormData[accId] || {};
+      const current = state.accountsFormData[accId] || createDefaultAccountForm();
+      const removedTx = (current.newTransactions || [])[idx];
       const newTxs = (current.newTransactions || []).filter((_, i) => i !== idx);
-      return {
-        ...state,
-        accountsFormData: {
+      const affectedTargets = collectTransferTargets(removedTx);
+      const nextFormData = invalidateAccountsForm(
+        {
           ...state.accountsFormData,
           [accId]: {
             ...current,
             newTransactions: newTxs,
-            isConfirmed: false,
           },
         },
+        [accId, ...affectedTargets]
+      );
+      return {
+        ...state,
+        step5WarningConfirmed: false,
+        accountsFormData: nextFormData,
       };
     }
 
     case WIZARD_ACTIONS.UPDATE_TX: {
       const { accId, idx, field, value } = action.payload;
-      const current = state.accountsFormData[accId] || {};
+      const current = state.accountsFormData[accId] || createDefaultAccountForm();
+      const prevTx = (current.newTransactions || [])[idx];
+      const nextTx = prevTx ? { ...prevTx, [field]: value } : null;
       const newTxs = (current.newTransactions || []).map((tx, i) =>
-        i === idx ? { ...tx, [field]: value } : tx
+        i === idx ? nextTx : tx
       );
-      return {
-        ...state,
-        accountsFormData: {
+      const affectedTargets = collectTransferTargets(prevTx, nextTx);
+      const nextFormData = invalidateAccountsForm(
+        {
           ...state.accountsFormData,
           [accId]: {
             ...current,
             newTransactions: newTxs,
-            isConfirmed: false,
           },
         },
+        [accId, ...affectedTargets]
+      );
+      return {
+        ...state,
+        step5WarningConfirmed: false,
+        accountsFormData: nextFormData,
       };
     }
 
     case WIZARD_ACTIONS.SET_ACCOUNT_CALC_RESULT: {
       const { accId, calcResult, existingTransactions } = action.payload;
-      const current = state.accountsFormData[accId] || {};
+      const current = state.accountsFormData[accId] || createDefaultAccountForm();
       return {
         ...state,
+        step5WarningConfirmed: false,
         accountsFormData: {
           ...state.accountsFormData,
           [accId]: {
@@ -244,7 +283,7 @@ export function wizardReducer(state, action) {
 
     case WIZARD_ACTIONS.CONFIRM_ACCOUNT: {
       const { accId, nextIdx } = action.payload;
-      const current = state.accountsFormData[accId] || {};
+      const current = state.accountsFormData[accId] || createDefaultAccountForm();
       return {
         ...state,
         accountsFormData: {
@@ -272,6 +311,9 @@ export function wizardReducer(state, action) {
       };
     }
 
+    case WIZARD_ACTIONS.SET_STEP5_WARNING_CONFIRMED:
+      return { ...state, step5WarningConfirmed: Boolean(action.payload) };
+
     default:
       return state;
   }
@@ -280,7 +322,7 @@ export function wizardReducer(state, action) {
 /**
  * 스냅샷 위저드 엔진 커스텀 훅
  */
-export function useSnapshotWizardEngine() {
+export function useSnapshotWizardEngine(service = snapshotService) {
   const [state, dispatch] = useReducer(wizardReducer, initialState);
 
   // 계좌 필터링
@@ -308,7 +350,7 @@ export function useSnapshotWizardEngine() {
     const initData = async () => {
       dispatch({ type: WIZARD_ACTIONS.INIT_START });
       try {
-        const data = await snapshotService.fetchWizardInitData(state.inputDate);
+        const data = await service.fetchWizardInitData(state.inputDate);
         if (isMounted) {
           dispatch({ type: WIZARD_ACTIONS.INIT_SUCCESS, payload: data });
         }
@@ -324,7 +366,7 @@ export function useSnapshotWizardEngine() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [service]);
 
   // 2단계(은행 상세) / 4단계(증권 상세) 계좌 전환 시 기존 트랜잭션 및 기초 원장 예수금 로드
   useEffect(() => {
@@ -342,8 +384,8 @@ export function useSnapshotWizardEngine() {
       try {
         const startDate = state.latestSnapshotDate || '1970-01-01';
         const [data, cashBalance] = await Promise.all([
-          snapshotService.fetchAccountWizardData(accId, startDate, state.inputDate),
-          isBrokerage ? snapshotService.getAccountCashBalance(accId, state.inputDate) : Promise.resolve(null),
+          service.fetchAccountWizardData(accId, startDate, state.inputDate),
+          isBrokerage ? service.getAccountCashBalance(accId, state.inputDate) : Promise.resolve(null),
         ]);
         if (isMounted) {
           dispatch({
@@ -378,7 +420,7 @@ export function useSnapshotWizardEngine() {
     return () => {
       isMounted = false;
     };
-  }, [state.step, state.currentAccIdx, state.inputDate, selectedBrokerageIds, selectedBankIds, state.latestSnapshotDate]);
+  }, [state.step, state.currentAccIdx, state.inputDate, selectedBrokerageIds, selectedBankIds, state.latestSnapshotDate, service]);
 
   // 기본 정보 조작
   const setInputDate = useCallback((date) => {
@@ -431,8 +473,7 @@ export function useSnapshotWizardEngine() {
     const data = state.accountsFormData[accId] || {};
     const validation = validateAccountTransferTargets(data.newTransactions);
     if (!validation.isValid) {
-      alert(validation.message);
-      return;
+      return { ok: false, message: validation.message };
     }
 
     try {
@@ -447,7 +488,7 @@ export function useSnapshotWizardEngine() {
         currentUsd: data.currentUsd,
         exchangeRate: state.exchangeRate,
       });
-      const result = await snapshotService.calculateBrokerage(payload);
+      const result = await service.calculateBrokerage(payload);
       dispatch({
         type: WIZARD_ACTIONS.SET_ACCOUNT_CALC_RESULT,
         payload: {
@@ -456,22 +497,20 @@ export function useSnapshotWizardEngine() {
           existingTransactions: result.existing_transactions || [],
         },
       });
-      return result;
+      return { ok: true, data: result };
     } catch (err) {
       console.error('증권 계산 요청 오류:', err);
-      alert('계산 중 오류가 발생했습니다.');
-      throw err;
+      return { ok: false, message: '계산 중 오류가 발생했습니다.', error: err };
     } finally {
       dispatch({ type: WIZARD_ACTIONS.SET_PROCESSING, payload: false });
     }
-  }, [state.accountsFormData, state.accounts, state.inputDate, state.exchangeRate]);
+  }, [state.accountsFormData, state.accounts, state.inputDate, state.exchangeRate, service]);
 
   const calculateBankDiff = useCallback(async (accId) => {
     const data = state.accountsFormData[accId] || {};
     const validation = validateAccountTransferTargets(data.newTransactions);
     if (!validation.isValid) {
-      alert(validation.message);
-      return;
+      return { ok: false, message: validation.message };
     }
 
     try {
@@ -483,7 +522,7 @@ export function useSnapshotWizardEngine() {
         newTransactions: data.newTransactions,
         incomingTransfers,
       });
-      const result = await snapshotService.calculateBank(payload);
+      const result = await service.calculateBank(payload);
       dispatch({
         type: WIZARD_ACTIONS.SET_ACCOUNT_CALC_RESULT,
         payload: {
@@ -492,23 +531,21 @@ export function useSnapshotWizardEngine() {
           existingTransactions: result.existing_transactions || [],
         },
       });
-      return result;
+      return { ok: true, data: result };
     } catch (err) {
       console.error('은행 계산 요청 오류:', err);
-      alert('계산 중 오류가 발생했습니다.');
-      throw err;
+      return { ok: false, message: '계산 중 오류가 발생했습니다.', error: err };
     } finally {
       dispatch({ type: WIZARD_ACTIONS.SET_PROCESSING, payload: false });
     }
-  }, [state.accountsFormData, state.accounts, state.inputDate]);
+  }, [state.accountsFormData, state.accounts, state.inputDate, service]);
 
   // 계좌 확정
   const handleConfirmAccount = useCallback((accId) => {
     const data = state.accountsFormData[accId] || {};
     const validation = validateAccountTransferTargets(data.newTransactions);
     if (!validation.isValid) {
-      alert(validation.message);
-      return;
+      return { ok: false, message: validation.message };
     }
 
     const isBank = state.step === 2;
@@ -518,28 +555,32 @@ export function useSnapshotWizardEngine() {
       nextIdx = state.currentAccIdx + 1;
     }
     dispatch({ type: WIZARD_ACTIONS.CONFIRM_ACCOUNT, payload: { accId, nextIdx } });
+    return { ok: true };
   }, [state.step, state.accountsFormData, selectedBrokerageIds, selectedBankIds, state.currentAccIdx]);
 
   // 스텝 네비게이션
-  const goToNext = useCallback(() => {
+  const goToNext = useCallback(({ confirmed = false } = {}) => {
     // 1단계: 기본 정보 + 은행 계좌 선택
     if (state.step === 1) {
       const valid = validateStep1({ inputDate: state.inputDate, exchangeRate: state.exchangeRate });
       if (!valid.isValid) {
-        alert(valid.message);
-        return;
+        return { ok: false, message: valid.message };
       }
       if (selectedBankIds.length === 0) {
-        if (window.confirm('선택된 은행 계좌가 없습니다. 은행 단계를 건너뛰시겠습니까?')) {
-          dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 3 });
-          return;
+        if (!confirmed) {
+          return {
+            ok: false,
+            needsConfirmation: true,
+            message: '선택된 은행 계좌가 없습니다. 은행 단계를 건너뛰시겠습니까?',
+          };
         }
-        return;
+        dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 3 });
+        return { ok: true };
       }
       const selectedBankAccs = bankAccounts.filter((a) => selectedBankIds.includes(a.id));
       dispatch({ type: WIZARD_ACTIONS.INIT_STEP_FORM_DATA, payload: selectedBankAccs });
       dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 2 });
-      return;
+      return { ok: true };
     }
 
     // 2단계: 은행 상세 입력
@@ -550,35 +591,37 @@ export function useSnapshotWizardEngine() {
         accountsFormData: state.accountsFormData,
       });
       if (!valid.isValid) {
-        alert(valid.message);
-        return;
+        return { ok: false, message: valid.message };
       }
       if (state.currentAccIdx < selectedBankIds.length - 1) {
         dispatch({ type: WIZARD_ACTIONS.SET_CURRENT_ACC_IDX, payload: state.currentAccIdx + 1 });
-        return;
+        return { ok: true };
       }
       dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 3 });
-      return;
+      return { ok: true };
     }
 
     // 3단계: 증권 계좌 선택
     if (state.step === 3) {
       const valid = validateStep3({ selectedBrokerageIds, selectedBankIds });
       if (!valid.isValid) {
-        alert(valid.message);
-        return;
+        return { ok: false, message: valid.message };
       }
       if (selectedBrokerageIds.length === 0) {
-        if (window.confirm('선택된 증권 계좌가 없습니다. 바로 최종 확인으로 이동하시겠습니까?')) {
-          dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 5 });
-          return;
+        if (!confirmed) {
+          return {
+            ok: false,
+            needsConfirmation: true,
+            message: '선택된 증권 계좌가 없습니다. 바로 최종 확인으로 이동하시겠습니까?',
+          };
         }
-        return;
+        dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 5 });
+        return { ok: true };
       }
       const selectedBrokerageAccs = brokerageAccounts.filter((a) => selectedBrokerageIds.includes(a.id));
       dispatch({ type: WIZARD_ACTIONS.INIT_STEP_FORM_DATA, payload: selectedBrokerageAccs });
       dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 4 });
-      return;
+      return { ok: true };
     }
 
     // 4단계: 증권 상세 입력
@@ -589,16 +632,17 @@ export function useSnapshotWizardEngine() {
         accountsFormData: state.accountsFormData,
       });
       if (!valid.isValid) {
-        alert(valid.message);
-        return;
+        return { ok: false, message: valid.message };
       }
       if (state.currentAccIdx < selectedBrokerageIds.length - 1) {
         dispatch({ type: WIZARD_ACTIONS.SET_CURRENT_ACC_IDX, payload: state.currentAccIdx + 1 });
-        return;
+        return { ok: true };
       }
       dispatch({ type: WIZARD_ACTIONS.SET_STEP, payload: 5 });
-      return;
+      return { ok: true };
     }
+
+    return { ok: true };
   }, [state.step, state.inputDate, state.exchangeRate, selectedBrokerageIds, selectedBankIds, brokerageAccounts, bankAccounts, state.currentAccIdx, state.accountsFormData]);
 
   const goToPrev = useCallback(() => {
@@ -642,6 +686,22 @@ export function useSnapshotWizardEngine() {
     dispatch({ type: WIZARD_ACTIONS.SET_CURRENT_ACC_IDX, payload: idx });
   }, []);
 
+  const setStep5WarningConfirmed = useCallback((confirmed) => {
+    dispatch({ type: WIZARD_ACTIONS.SET_STEP5_WARNING_CONFIRMED, payload: confirmed });
+  }, []);
+
+  const integritySummary = useMemo(
+    () => evaluateWizardIntegrity(state.selectedAccountIds, state.accounts, state.accountsFormData),
+    [state.selectedAccountIds, state.accounts, state.accountsFormData]
+  );
+
+  const canSave = useMemo(() => {
+    const allConfirmed =
+      state.selectedAccountIds.length > 0 &&
+      state.selectedAccountIds.every((id) => state.accountsFormData[id]?.isConfirmed);
+    return !state.processing && allConfirmed && (!integritySummary.hasStep5Warnings || state.step5WarningConfirmed);
+  }, [state.processing, state.selectedAccountIds, state.accountsFormData, integritySummary.hasStep5Warnings, state.step5WarningConfirmed]);
+
   // 최종 저장
   const handleFinalSave = useCallback(async () => {
     const valid = validateStep5({
@@ -649,8 +709,7 @@ export function useSnapshotWizardEngine() {
       accountsFormData: state.accountsFormData,
     });
     if (!valid.isValid) {
-      alert(valid.message);
-      return;
+      return { ok: false, message: valid.message };
     }
 
     try {
@@ -663,16 +722,15 @@ export function useSnapshotWizardEngine() {
         accountsFormData: state.accountsFormData,
       });
 
-      const response = await snapshotService.saveWizardSnapshot(payload);
-      return response;
+      const response = await service.saveUnified(payload);
+      return { ok: true, data: response };
     } catch (err) {
       console.error('최종 저장 오류:', err);
-      alert(`저장 중 오류 발생: ${err.message || '알 수 없는 오류'}`);
-      throw err;
+      return { ok: false, message: `저장 중 오류 발생: ${err.message || '알 수 없는 오류'}`, error: err };
     } finally {
       dispatch({ type: WIZARD_ACTIONS.SET_PROCESSING, payload: false });
     }
-  }, [state.selectedAccountIds, state.accountsFormData, state.inputDate, state.exchangeRate, selectedBrokerageIds, selectedBankIds]);
+  }, [state.selectedAccountIds, state.accountsFormData, state.inputDate, state.exchangeRate, selectedBrokerageIds, selectedBankIds, service]);
 
   return {
     ...state,
@@ -680,6 +738,10 @@ export function useSnapshotWizardEngine() {
     bankAccounts,
     selectedBrokerageIds,
     selectedBankIds,
+    hasStep5Warnings: integritySummary.hasStep5Warnings,
+    step5Warnings: integritySummary.step5Warnings,
+    canSave,
+    setStep5WarningConfirmed,
     setInputDate,
     setExchangeRate,
     toggleAccountSelection,

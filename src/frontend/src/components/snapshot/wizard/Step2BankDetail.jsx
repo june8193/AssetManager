@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Check, Landmark, RefreshCw, AlertTriangle } from 'lucide-react';
-import { formatWithCommas, getAccountDisplayName, getIncomingTransferDeposits } from '../../../utils/snapshotCalculator';
+import {
+  formatWithCommas,
+  getAccountDisplayName,
+  getIncomingTransferDeposits,
+  evaluateAccountIntegrity,
+} from '../../../utils/snapshotCalculator';
 import { TransactionTable } from './TransactionTable';
 import { WizardIntegrityWarningCard } from './WizardIntegrityWarningCard';
 
@@ -41,18 +46,7 @@ export const Step2BankDetail = ({
 
   const data = accountsFormData[accId] || { newTransactions: [], totalValuation: '0' };
   const calc = data.calcResult;
-
-  const theoreticalVal = calc?.theoretical_krw || 0;
-  const currentVal = data.totalValuation ? parseFloat(data.totalValuation.replace(/,/g, '') || 0) : theoreticalVal;
-  const valuationDiff = currentVal - theoreticalVal;
-
-  const hasIntegrityWarning = Boolean(
-    calc && (
-      (calc.integrity_warnings && calc.integrity_warnings.length > 0) ||
-      Math.abs(calc.period_profit || 0) > 0.01 ||
-      Math.abs(valuationDiff) > 0.01
-    )
-  );
+  const { hasWarning: hasIntegrityWarning, warnings: integrityWarnings } = evaluateAccountIntegrity(acc, data);
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500" data-testid="step-2-bank-detail">
@@ -287,18 +281,7 @@ export const Step2BankDetail = ({
                   {hasIntegrityWarning && (
                     <WizardIntegrityWarningCard
                       title="정합성 이상 감지 (비정상 수익 또는 잔액 오차 발생)"
-                      warnings={
-                        calc.integrity_warnings && calc.integrity_warnings.length > 0
-                          ? calc.integrity_warnings
-                          : [
-                              Math.abs(calc.period_profit || 0) > 0.01
-                                ? `은행 계좌에서 기간 수익(${Math.round(calc.period_profit).toLocaleString()}원)이 발생했습니다. 이자/세금 외 입출금 누락 여부를 확인해주세요.`
-                                : null,
-                              Math.abs(valuationDiff) > 0.01
-                                ? `시스템 예상 잔액과 입력 잔액 간 ${Math.round(Math.abs(valuationDiff)).toLocaleString()}원의 차액이 발생했습니다.`
-                                : null,
-                            ].filter(Boolean)
-                          }
+                      warnings={integrityWarnings}
                       confirmed={warningConfirmed}
                       onConfirmChange={setWarningConfirmed}
                       testId="integrity-warning-card"
@@ -322,5 +305,3 @@ export const Step2BankDetail = ({
     </div>
   );
 };
-
-export const Step4BankDetail = Step2BankDetail;

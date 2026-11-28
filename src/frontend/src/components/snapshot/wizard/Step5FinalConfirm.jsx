@@ -1,6 +1,11 @@
 import React from 'react';
 import { CheckCircle2 } from 'lucide-react';
-import { parseCommas, getAccountDisplayName } from '../../../utils/snapshotCalculator';
+import {
+  parseCommas,
+  getAccountDisplayName,
+  evaluateWizardIntegrity,
+  INTEGRITY_DIFF_THRESHOLD,
+} from '../../../utils/snapshotCalculator';
 import { WizardIntegrityWarningCard } from './WizardIntegrityWarningCard';
 
 /**
@@ -11,6 +16,7 @@ export const Step5FinalConfirm = ({
   accounts = [],
   selectedAccountIds = [],
   accountsFormData = {},
+  step5Warnings = null,
   warningConfirmed = false,
   onWarningConfirmChange,
 }) => {
@@ -23,33 +29,10 @@ export const Step5FinalConfirm = ({
       return 0;
     });
 
-  // 정합성 경고 목록 수집
-  const allWarnings = [];
-  selectedAccounts.forEach((acc) => {
-    const data = accountsFormData[acc.id] || {};
-    const calc = data.calcResult;
-    if (!calc) return;
-    const accName = getAccountDisplayName(acc);
-    if (calc.integrity_warnings && calc.integrity_warnings.length > 0) {
-      calc.integrity_warnings.forEach((w) => allWarnings.push(`[${accName}] ${w}`));
-    } else if (acc.account_type === 'BROKERAGE') {
-      if (Math.abs(calc.diff_krw || 0) > 0.01) {
-        allWarnings.push(`[${accName}] 원화 차액(${Math.round(calc.diff_krw).toLocaleString()}원) 감지`);
-      }
-      if (Math.abs(calc.diff_usd || 0) > 0.01) {
-        allWarnings.push(`[${accName}] 달러 차액($${calc.diff_usd}) 감지`);
-      }
-    } else {
-      const theoreticalVal = calc.theoretical_krw || 0;
-      const currentVal = data.totalValuation ? parseFloat(data.totalValuation.replace(/,/g, '') || 0) : theoreticalVal;
-      if (Math.abs(calc.period_profit || 0) > 0.01) {
-        allWarnings.push(`[${accName}] 기간 수익(${Math.round(calc.period_profit).toLocaleString()}원) 발생`);
-      }
-      if (Math.abs(currentVal - theoreticalVal) > 0.01) {
-        allWarnings.push(`[${accName}] 예상 잔액과 입력 잔액 차액(${Math.round(Math.abs(currentVal - theoreticalVal)).toLocaleString()}원) 발생`);
-      }
-    }
-  });
+  // 정합성 경고 목록 수집 (엔진 파생 상태 우선 사용, 미전달 시 단일 판정 함수 폴백)
+  const allWarnings =
+    step5Warnings ??
+    evaluateWizardIntegrity(selectedAccountIds, accounts, accountsFormData).step5Warnings;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500" data-testid="step-5-final-confirm">
@@ -203,7 +186,7 @@ export const Step5FinalConfirm = ({
                   // 은행 잔고 보정(차액)
                   const theoretical = data.calcResult.theoretical_krw || 0;
                   const diff = finalVal - theoretical;
-                  if (Math.abs(diff) > 0.01) {
+                  if (Math.abs(diff) > INTEGRITY_DIFF_THRESHOLD) {
                     resultElement = (
                       <span className={diff >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
                         {diff > 0 ? '+' : ''}

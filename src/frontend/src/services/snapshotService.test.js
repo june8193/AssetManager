@@ -99,16 +99,5 @@ describe('snapshotService', () => {
       });
       expect(result).toEqual(mockTxs);
     });
-
-    it('saveWizardSnapshot: 완성된 위저드 스냅샷 DTO 페이로드를 통합 저장한다', async () => {
-      const payload = { snapshot_date: '2026-08-17', exchange_rate: 1350, brokerage_accounts: [], bank_accounts: [] };
-      const mockResponse = [{ id: 1 }];
-      const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(mockResponse);
-
-      const result = await snapshotService.saveWizardSnapshot(payload);
-
-      expect(postSpy).toHaveBeenCalledWith('/api/db/snapshots/unified/save', payload);
-      expect(result).toEqual(mockResponse);
-    });
   });
 });

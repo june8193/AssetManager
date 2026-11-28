@@ -87,13 +87,4 @@ export const snapshotService = {
   getAccountCashBalance(accountId, asOfDate) {
     return apiClient.get(`/api/db/accounts/${accountId}/cash-balance`, asOfDate ? { as_of: asOfDate } : {});
   },
-
-  /**
-   * 완성된 스냅샷 위저드 DTO 페이로드를 통합 저장합니다.
-   * @param {object} payload - buildSnapshotPayload로 조립된 DTO
-   * @returns {Promise<any>}
-   */
-  saveWizardSnapshot(payload) {
-    return this.saveUnified(payload);
-  },
 };

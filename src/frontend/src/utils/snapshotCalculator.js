@@ -21,7 +21,10 @@ export const TRANSACTION_TYPES = Object.freeze({
   CASH_ADJUSTMENT: 'CASH_ADJUSTMENT',
   BUY: 'BUY',
   SELL: 'SELL',
+  EXCHANGE: 'EXCHANGE',
 });
+
+export const INTEGRITY_DIFF_THRESHOLD = 0.01;
 
 /**
  * 신규 거래 내역 중 이체(TRANSFER)의 도착 계좌 선택 여부를 검증합니다.
@@ -49,72 +52,6 @@ export const getAccountDisplayName = (acc) => {
 };
 
 /**
- * 주식 개별 종목의 평가액을 계산합니다 (환율 반영).
- * @param {{ quantity: number, price: number, currency: string }} holding
- * @param {number} [exchangeRate=1.0]
- * @returns {number}
- */
-export const calculateStockValuation = (holding, exchangeRate = 1.0) => {
-  if (!holding) return 0;
-  const quantity = Number(holding.quantity) || 0;
-  const price = Number(holding.price) || 0;
-  const rate = holding.currency === 'USD' ? (Number(exchangeRate) || 1.0) : 1.0;
-  return quantity * price * rate;
-};
-
-/**
- * 계좌의 전체 평가액(보유 주식 + 원화 예수금 + 외화 예수금 환산)을 계산합니다.
- * @param {Array<{ quantity: number, price: number, currency: string }>} [holdings=[]]
- * @param {{ krw?: number, usd?: number }} [cashItems={ krw: 0, usd: 0 }]
- * @param {number} [exchangeRate=1.0]
- * @returns {number}
- */
-export const calculateAccountValuation = (holdings = [], cashItems = { krw: 0, usd: 0 }, exchangeRate = 1.0) => {
-  const stockTotal = (holdings || []).reduce((acc, h) => acc + calculateStockValuation(h, exchangeRate), 0);
-  const krwCash = Number(cashItems?.krw) || 0;
-  const usdCash = (Number(cashItems?.usd) || 0) * (Number(exchangeRate) || 1.0);
-  return stockTotal + krwCash + usdCash;
-};
-
-/**
- * 이전 잔액과 기간 내 거래 내역을 바탕으로 이론상 잔액과 차액을 계산합니다.
- * @param {number} previousCash - 이전 스냅샷 잔액
- * @param {Array<{ type: string, amount: number }>} transactions - 기간 내 거래 목록
- * @param {number} currentCash - 현재 입력된 잔액
- * @returns {{ theoreticalCash: number, diff: number }}
- */
-export const calculateCashDifference = (previousCash = 0, transactions = [], currentCash = 0) => {
-  const prev = Number(previousCash) || 0;
-  const curr = Number(currentCash) || 0;
-
-  const netTx = (transactions || []).reduce((sum, tx) => {
-    const amt = Number(tx.amount) || 0;
-    switch (tx.type) {
-      case 'DEPOSIT':
-      case 'INTEREST':
-      case 'DIVIDEND':
-      case 'CASH_ADJUSTMENT':
-        return sum + amt;
-      case 'WITHDRAW':
-      case 'TRANSFER':
-      case 'TAX':
-      case 'FEE':
-        return sum - amt;
-      default:
-        return sum + amt;
-    }
-  }, 0);
-
-  const theoreticalCash = prev + netTx;
-  const diff = curr - theoreticalCash;
-
-  return {
-    theoreticalCash,
-    diff,
-  };
-};
-
-/**
  * 기초 원장 예수금과 신규 거래, 연동 이체 입금을 통화별로 실시간 합산하여 예상 예수금을 계산합니다.
  * @param {object} [params]
  * @param {number|string} [params.baseKrw=0] - 기초 원화 원장 예수금
@@ -137,7 +74,26 @@ export const calculateExpectedBrokerageCash = ({
   combined.forEach((tx) => {
     const rawAmt = tx.amount ?? tx.total_amount ?? 0;
     const amt = typeof rawAmt === 'number' ? rawAmt : parseCommas(rawAmt);
-    const currency = String(tx.currency || 'KRW').toUpperCase();
+    const currency = String(tx.asset_ticker || tx.currency || 'KRW').toUpperCase();
+
+    if (tx.type === TRANSACTION_TYPES.EXCHANGE) {
+      if (currency === 'USD') {
+        expectedUsd -= amt;
+      } else {
+        expectedKrw -= amt;
+      }
+      const targetCurrency = String(
+        tx.target_currency || tx.target_asset_ticker || tx.target_asset?.ticker || ''
+      ).toUpperCase();
+      const rawQty = tx.quantity ?? tx.target_amount ?? 0;
+      const qty = typeof rawQty === 'number' ? rawQty : parseCommas(rawQty);
+      if (targetCurrency === 'USD') {
+        expectedUsd += qty;
+      } else if (targetCurrency === 'KRW') {
+        expectedKrw += qty;
+      }
+      return;
+    }
 
     let delta = 0;
     switch (tx.type) {
@@ -439,4 +395,81 @@ export const validateStep5 = ({ selectedAccountIds = [], accountsFormData = {} }
     return { isValid: false, message: '모든 선택된 계좌의 정산 결과가 확정되어야 합니다.' };
   }
   return { isValid: true };
+};
+
+/**
+ * 단일 계좌의 정합성 경고 여부와 경고 메시지 목록을 판정합니다.
+ * @param {object|null|undefined} acc - 계좌 객체
+ * @param {object|null|undefined} formData - 계좌 폼 데이터
+ * @returns {{ hasWarning: boolean, warnings: string[] }}
+ */
+export const evaluateAccountIntegrity = (acc, formData = {}) => {
+  const calc = formData?.calcResult;
+  if (!calc) {
+    return { hasWarning: false, warnings: [] };
+  }
+
+  if (Array.isArray(calc.integrity_warnings) && calc.integrity_warnings.length > 0) {
+    return { hasWarning: true, warnings: calc.integrity_warnings };
+  }
+
+  const warnings = [];
+  if (acc?.account_type === 'BROKERAGE') {
+    if (Math.abs(calc.diff_krw || 0) > INTEGRITY_DIFF_THRESHOLD) {
+      warnings.push(`원화 차액(${Math.round(calc.diff_krw).toLocaleString()}원)이 감지되었습니다.`);
+    }
+    if (Math.abs(calc.diff_usd || 0) > INTEGRITY_DIFF_THRESHOLD) {
+      warnings.push(`달러 차액($${calc.diff_usd})이 감지되었습니다.`);
+    }
+  } else {
+    const theoreticalVal = calc.theoretical_krw || 0;
+    const currentVal = formData?.totalValuation ? parseCommas(formData.totalValuation) : theoreticalVal;
+    const valuationDiff = currentVal - theoreticalVal;
+    if (Math.abs(calc.period_profit || 0) > INTEGRITY_DIFF_THRESHOLD) {
+      warnings.push(
+        `은행 계좌에서 기간 수익(${Math.round(calc.period_profit).toLocaleString()}원)이 발생했습니다. 이자/세금 외 입출금 누락 여부를 확인해주세요.`
+      );
+    }
+    if (Math.abs(valuationDiff) > INTEGRITY_DIFF_THRESHOLD) {
+      warnings.push(
+        `시스템 예상 잔액과 입력 잔액 간 ${Math.round(Math.abs(valuationDiff)).toLocaleString()}원의 차액이 발생했습니다.`
+      );
+    }
+  }
+
+  return {
+    hasWarning: warnings.length > 0,
+    warnings,
+  };
+};
+
+/**
+ * 위저드 전체 선택 계좌의 정합성 경고를 집계합니다 (5단계 최종 확인용).
+ * @param {Array<number>} selectedAccountIds
+ * @param {Array<object>} accounts
+ * @param {object} accountsFormData
+ * @returns {{ hasStep5Warnings: boolean, step5Warnings: string[], accountWarnings: Record<number, { hasWarning: boolean, warnings: string[] }> }}
+ */
+export const evaluateWizardIntegrity = (selectedAccountIds = [], accounts = [], accountsFormData = {}) => {
+  const accountWarnings = {};
+  const step5Warnings = [];
+
+  (selectedAccountIds || []).forEach((id) => {
+    const acc = (accounts || []).find((a) => a.id === id);
+    const data = accountsFormData?.[id] || {};
+    const result = evaluateAccountIntegrity(acc, data);
+    accountWarnings[id] = result;
+    if (result.hasWarning) {
+      const accName = getAccountDisplayName(acc);
+      result.warnings.forEach((w) => {
+        step5Warnings.push(accName ? `[${accName}] ${w}` : w);
+      });
+    }
+  });
+
+  return {
+    hasStep5Warnings: step5Warnings.length > 0,
+    step5Warnings,
+    accountWarnings,
+  };
 };
