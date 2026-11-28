@@ -10,6 +10,7 @@ from src.backend.parsers.exceptions import (
     ExpenseParserError,
     InvalidPasswordError,
 )
+from src.backend.parsers.pdf_utils import DecryptedPdfDocument, open_decrypted_pdf
 
 HEADER_KEYWORDS = [
     "거래내역조회",
@@ -43,6 +44,7 @@ def parse_shinhanbank_pdf(
     content: bytes | io.BytesIO,
     password: Optional[str] = None,
     target_year_month: Optional[str] = None,
+    pdf_doc: Optional[DecryptedPdfDocument] = None,
 ) -> Dict[str, Any]:
     """신한은행 암호화 PDF 파일을 복호화하고 표준 거래 내역 형태로 파싱합니다.
 
@@ -50,6 +52,7 @@ def parse_shinhanbank_pdf(
         content: PDF 파일 바이너리 데이터 또는 BytesIO 스트림.
         password: PDF 복호화 비밀번호 (생년월일 6자리 등).
         target_year_month: 추출 대상 연월 (예: '2026-08'). 지정 시 해당 월 외 거래는 제외.
+        pdf_doc: 사전 복호화된 PDF 문서 객체 (이중 복호화 방지용, 선택).
 
     Returns:
         표준 지출 스키마 딕셔너리:
@@ -64,38 +67,16 @@ def parse_shinhanbank_pdf(
         InvalidPasswordError: 비밀번호가 누락되었거나 일치하지 않는 경우.
         ExpenseParserError: PDF 파일 손상 또는 구조 파싱 실패 시.
     """
-    if isinstance(content, bytes):
-        input_stream = io.BytesIO(content)
-    else:
-        input_stream = content
-        input_stream.seek(0)
-
-    try:
-        reader = pypdf.PdfReader(input_stream)
-    except Exception as exc:
-        raise ExpenseParserError(f"PDF 문서를 열 수 없습니다: {exc}") from exc
-
-    # 1. 복호화 처리
-    if reader.is_encrypted:
-        if not password:
-            raise InvalidPasswordError("신한은행 명세서 복호화를 위한 비밀번호가 필요합니다.")
-
-        try:
-            decrypt_result = reader.decrypt(password)
-        except Exception as exc:
-            raise InvalidPasswordError(f"비밀번호 복호화 처리 중 오류가 발생했습니다: {exc}") from exc
-
-        # pypdf: 0 = NOT_DECRYPTED, 1 = USER_PASSWORD, 2 = OWNER_PASSWORD
-        if decrypt_result == pypdf.PasswordType.NOT_DECRYPTED or decrypt_result == 0:
-            raise InvalidPasswordError("신한은행 PDF 비밀번호가 일치하지 않습니다.")
+    if pdf_doc is None:
+        pdf_doc = open_decrypted_pdf(content, password=password, institution_label="신한은행")
 
     # 2. 다중 페이지 텍스트 추출
     raw_lines: List[str] = []
     full_text = ""
 
-    for page in reader.pages:
+    for page_idx in range(len(pdf_doc.pages)):
         try:
-            page_text = page.extract_text() or ""
+            page_text = pdf_doc.get_page_text(page_idx)
             full_text += "\n" + page_text
             for line in page_text.split("\n"):
                 line_clean = line.strip()

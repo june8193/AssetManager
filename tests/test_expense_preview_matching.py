@@ -102,8 +102,7 @@ def test_preview_matching_single_rule_success(client, db_session):
         ],
     }
 
-    with patch("src.backend.routers.expenses.ExpenseParserService.detect_institution", return_value="현대카드"), \
-         patch("src.backend.routers.expenses.ExpenseParserService.parse", return_value=mock_parse_result):
+    with patch("src.backend.services.expense_parser_service.ExpenseParserService.detect_and_parse", return_value=mock_parse_result):
         response = client.post(
             "/api/expenses/upload-preview",
             files={"file": ("test.html", b"<html>mock</html>", "text/html")},
@@ -145,8 +144,7 @@ def test_preview_matching_case_insensitive(client, db_session):
         ],
     }
 
-    with patch("src.backend.routers.expenses.ExpenseParserService.detect_institution", return_value="현대카드"), \
-         patch("src.backend.routers.expenses.ExpenseParserService.parse", return_value=mock_parse_result):
+    with patch("src.backend.services.expense_parser_service.ExpenseParserService.detect_and_parse", return_value=mock_parse_result):
         response = client.post(
             "/api/expenses/upload-preview",
             files={"file": ("test.html", b"<html>mock</html>", "text/html")},
@@ -197,8 +195,7 @@ def test_preview_matching_longest_match_priority(client, db_session):
         ],
     }
 
-    with patch("src.backend.routers.expenses.ExpenseParserService.detect_institution", return_value="현대카드"), \
-         patch("src.backend.routers.expenses.ExpenseParserService.parse", return_value=mock_parse_result):
+    with patch("src.backend.services.expense_parser_service.ExpenseParserService.detect_and_parse", return_value=mock_parse_result):
         response = client.post(
             "/api/expenses/upload-preview",
             files={"file": ("test.html", b"<html>mock</html>", "text/html")},
@@ -246,8 +243,7 @@ def test_preview_matching_excluded_rule(client, db_session):
         ],
     }
 
-    with patch("src.backend.routers.expenses.ExpenseParserService.detect_institution", return_value="현대카드"), \
-         patch("src.backend.routers.expenses.ExpenseParserService.parse", return_value=mock_parse_result):
+    with patch("src.backend.services.expense_parser_service.ExpenseParserService.detect_and_parse", return_value=mock_parse_result):
         response = client.post(
             "/api/expenses/upload-preview",
             files={"file": ("test.html", b"<html>mock</html>", "text/html")},
@@ -287,8 +283,7 @@ def test_preview_matching_unmatched_maintains_defaults(client, db_session):
         ],
     }
 
-    with patch("src.backend.routers.expenses.ExpenseParserService.detect_institution", return_value="현대카드"), \
-         patch("src.backend.routers.expenses.ExpenseParserService.parse", return_value=mock_parse_result):
+    with patch("src.backend.services.expense_parser_service.ExpenseParserService.detect_and_parse", return_value=mock_parse_result):
         response = client.post(
             "/api/expenses/upload-preview",
             files={"file": ("test.html", b"<html>mock</html>", "text/html")},
@@ -353,7 +348,7 @@ def test_preview_matching_with_actual_statement_fixture(client, db_session, fixt
 
 def test_match_expense_rule_unit_edge_cases():
     """match_expense_rule 헬퍼 함수의 엣지 케이스(None, 공백, 빈 규칙 등) 단위 동작을 검증합니다."""
-    from src.backend.routers.expenses import match_expense_rule
+    from src.backend.services.expense_service import match_expense_rule
 
     # 1. merchant가 None이거나 공백일 때
     assert match_expense_rule(None, []) == (None, False)
@@ -402,8 +397,7 @@ def test_preview_matching_empty_or_whitespace_merchant(client, db_session):
         ],
     }
 
-    with patch("src.backend.routers.expenses.ExpenseParserService.detect_institution", return_value="현대카드"), \
-         patch("src.backend.routers.expenses.ExpenseParserService.parse", return_value=mock_parse_result):
+    with patch("src.backend.services.expense_parser_service.ExpenseParserService.detect_and_parse", return_value=mock_parse_result):
         response = client.post(
             "/api/expenses/upload-preview",
             files={"file": ("test.html", b"<html>mock</html>", "text/html")},
@@ -454,8 +448,7 @@ def test_preview_matching_same_length_rule_priority(client, db_session):
         ],
     }
 
-    with patch("src.backend.routers.expenses.ExpenseParserService.detect_institution", return_value="현대카드"), \
-         patch("src.backend.routers.expenses.ExpenseParserService.parse", return_value=mock_parse_result):
+    with patch("src.backend.services.expense_parser_service.ExpenseParserService.detect_and_parse", return_value=mock_parse_result):
         response = client.post(
             "/api/expenses/upload-preview",
             files={"file": ("test.html", b"<html>mock</html>", "text/html")},

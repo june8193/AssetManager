@@ -5,11 +5,14 @@ from typing import Any, Dict, Optional
 
 from src.backend.parsers.exceptions import (
     ExpenseParserError,
+    InstitutionMismatchError,
+    InvalidPasswordError,
     UnsupportedFileFormatError,
 )
 from src.backend.parsers.hyundaicard import parse_hyundaicard_html
 from src.backend.parsers.kakaobank import parse_kakaobank_excel
 from src.backend.parsers.kbbank import parse_kbbank_pdf
+from src.backend.parsers.pdf_utils import DecryptedPdfDocument, open_decrypted_pdf
 from src.backend.parsers.shinhanbank import parse_shinhanbank_pdf
 
 
@@ -91,9 +94,113 @@ def is_same_institution(pm_inst: Optional[str], detected_inst: Optional[str]) ->
 class ExpenseParserService:
     """금융기관별 명세서를 자동 판별하고 복호화 및 거래 내역을 정규화 추출하는 통합 서비스."""
 
+    _KB_BYTE_SIGNATURES = (
+        b"KBFG",
+        b"kbstar",
+        "KB국민은행".encode("utf-8"),
+        "KB국민은행".encode("euc-kr"),
+        "KB마이핏".encode("utf-8"),
+        "KB마이핏".encode("euc-kr"),
+        "국민은행".encode("utf-8"),
+        "국민은행".encode("euc-kr"),
+    )
+    _SHINHAN_BYTE_SIGNATURES = (
+        b"SHINHAN",
+        b"shinhan",
+        "신한은행".encode("utf-8"),
+        "신한은행".encode("euc-kr"),
+        "신한".encode("utf-8"),
+        "신한".encode("euc-kr"),
+    )
+
+    @classmethod
+    def _detect_institution_without_pdf_read(
+        cls, file_bytes: bytes, filename: str = ""
+    ) -> tuple[Optional[str], bool]:
+        """파일명·확장자·매직바이트·원시 시그니처로 기관을 감지하고 PDF 여부를 함께 반환합니다."""
+        lower_name = filename.lower()
+        suffix = Path(filename).suffix.lower()
+
+        if "국민" in lower_name or "kb" in lower_name or "kbbank" in lower_name:
+            return "국민은행", (file_bytes.startswith(b"%PDF-") or suffix == ".pdf")
+        if "신한" in lower_name or "shinhan" in lower_name:
+            return "신한은행", (file_bytes.startswith(b"%PDF-") or suffix == ".pdf")
+        if "카카오" in lower_name or "kakaobank" in lower_name:
+            return "카카오뱅크", False
+        if "현대" in lower_name or "hyundai" in lower_name:
+            return "현대카드", False
+
+        if suffix in [".xlsx", ".xls"]:
+            return "카카오뱅크", False
+        if suffix in [".html", ".htm"]:
+            return "현대카드", False
+
+        if file_bytes.startswith(b"\xd0\xcf\x11\xe0") or file_bytes.startswith(b"PK\x03\x04"):
+            return "카카오뱅크", False
+
+        sample = file_bytes[:4096].lower()
+        if b"<html" in sample or b"<!doctype html" in sample or b"vestmail" in sample:
+            return "현대카드", False
+
+        is_pdf = file_bytes.startswith(b"%PDF-") or suffix == ".pdf"
+        if is_pdf:
+            if any(sig in file_bytes for sig in cls._KB_BYTE_SIGNATURES):
+                return "국민은행", True
+            if any(sig in file_bytes for sig in cls._SHINHAN_BYTE_SIGNATURES):
+                return "신한은행", True
+
+        return None, is_pdf
+
     @staticmethod
+    def _detect_institution_from_pdf_text(text: str) -> Optional[str]:
+        """복호화된 PDF 1페이지 텍스트에서 금융기관을 판별합니다."""
+        if any(kw in text for kw in ["KB국민은행", "KB마이핏", "국민은행", "kbstar"]):
+            return "국민은행"
+        if any(kw in text for kw in ["신한은행", "SHINHAN BANK", "신한", "shinhan"]):
+            return "신한은행"
+        return None
+
+    @classmethod
+    def _detect_institution_and_pdf(
+        cls,
+        file_bytes: bytes,
+        filename: str = "",
+        password: Optional[str] = None,
+        *,
+        suppress_pdf_errors: bool = False,
+    ) -> tuple[str, Optional[DecryptedPdfDocument]]:
+        """파일명·바이트·PDF 0페이지 텍스트를 통합 검사하여 (기관명, DecryptedPdfDocument)를 반환합니다."""
+        detected, is_pdf = cls._detect_institution_without_pdf_read(file_bytes, filename)
+        if detected:
+            return detected, None
+
+        pdf_doc: Optional[DecryptedPdfDocument] = None
+        if is_pdf:
+            try:
+                pdf_doc = open_decrypted_pdf(file_bytes, password=password)
+                if len(pdf_doc.pages) > 0:
+                    detected = cls._detect_institution_from_pdf_text(pdf_doc.get_page_text(0))
+            except InvalidPasswordError:
+                if not suppress_pdf_errors:
+                    raise
+            except ExpenseParserError as exc:
+                if not suppress_pdf_errors:
+                    raise UnsupportedFileFormatError(
+                        f"지원하지 않는 명세서 형식이거나 금융기관을 감지할 수 없습니다: {filename}"
+                    ) from exc
+
+        if not detected:
+            raise UnsupportedFileFormatError(
+                f"지원하지 않는 명세서 형식이거나 금융기관을 감지할 수 없습니다: {filename}"
+            )
+        return detected, pdf_doc
+
+    @classmethod
     def detect_institution(
-        file_bytes: bytes, filename: str = "", password: Optional[str] = None
+        cls,
+        file_bytes: bytes,
+        filename: str = "",
+        password: Optional[str] = None,
     ) -> str:
         """파일 내용과 파일명을 기반으로 금융기관 및 포맷을 감지합니다.
 
@@ -108,85 +215,10 @@ class ExpenseParserService:
         Raises:
             UnsupportedFileFormatError: 지원하지 않는 파일 형식인 경우.
         """
-        lower_name = filename.lower()
-        suffix = Path(filename).suffix.lower()
-
-        # 1. 파일명 기반 우선 감지
-        if "국민" in lower_name or "kb" in lower_name or "kbbank" in lower_name:
-            return "국민은행"
-        if "신한" in lower_name or "shinhan" in lower_name:
-            return "신한은행"
-        if "카카오" in lower_name or "kakaobank" in lower_name:
-            return "카카오뱅크"
-        if "현대" in lower_name or "hyundai" in lower_name:
-            return "현대카드"
-
-        # 2. 확장자 및 매직바이트/내용 기반 감지
-        if suffix in [".xlsx", ".xls"]:
-            return "카카오뱅크"
-
-        if suffix in [".html", ".htm"]:
-            return "현대카드"
-
-        # 3. 매직바이트 / 내용 검사
-        # OLE Compound Document (MS Office 암호화 파일): D0 CF 11 E0 A1 B1 1A E1
-        # Zip 기반 파일: PK\x03\x04
-        if file_bytes.startswith(b"\xd0\xcf\x11\xe0") or file_bytes.startswith(b"PK\x03\x04"):
-            return "카카오뱅크"
-
-        # HTML 태그 검사
-        sample = file_bytes[:4096].lower()
-        if b"<html" in sample or b"<!doctype html" in sample or b"vestmail" in sample:
-            return "현대카드"
-
-        # PDF 검사 (%PDF- 매직바이트 또는 .pdf 확장자)
-        if file_bytes.startswith(b"%PDF-") or suffix == ".pdf":
-            kb_signatures = [
-                b"KBFG",
-                b"kbstar",
-                "KB국민은행".encode("utf-8"),
-                "KB국민은행".encode("euc-kr"),
-                "KB마이핏".encode("utf-8"),
-                "KB마이핏".encode("euc-kr"),
-                "국민은행".encode("utf-8"),
-                "국민은행".encode("euc-kr"),
-            ]
-            if any(sig in file_bytes for sig in kb_signatures):
-                return "국민은행"
-
-            shinhan_signatures = [
-                b"SHINHAN",
-                b"shinhan",
-                "신한은행".encode("utf-8"),
-                "신한은행".encode("euc-kr"),
-                "신한".encode("utf-8"),
-                "신한".encode("euc-kr"),
-            ]
-            if any(sig in file_bytes for sig in shinhan_signatures):
-                return "신한은행"
-
-            # PDF 텍스트 직접 검사 (비암호화 또는 전달된 비밀번호로 복호화)
-            try:
-                import io
-                import pypdf
-                reader = pypdf.PdfReader(io.BytesIO(file_bytes))
-                if reader.is_encrypted and password:
-                    try:
-                        reader.decrypt(password)
-                    except Exception:
-                        pass
-                if len(reader.pages) > 0:
-                    text = reader.pages[0].extract_text() or ""
-                    if any(kw in text for kw in ["KB국민은행", "KB마이핏", "국민은행", "kbstar"]):
-                        return "국민은행"
-                    if any(kw in text for kw in ["신한은행", "SHINHAN BANK", "신한", "shinhan"]):
-                        return "신한은행"
-            except Exception:
-                pass
-
-        raise UnsupportedFileFormatError(
-            f"지원하지 않는 명세서 형식이거나 금융기관을 감지할 수 없습니다: {filename}"
+        detected, _ = cls._detect_institution_and_pdf(
+            file_bytes, filename, password=password, suppress_pdf_errors=True
         )
+        return detected
 
     def parse(
         self,
@@ -195,6 +227,7 @@ class ExpenseParserService:
         password: str = "",
         institution: Optional[str] = None,
         target_year_month: Optional[str] = None,
+        pdf_doc: Optional[DecryptedPdfDocument] = None,
     ) -> Dict[str, Any]:
         """업로드된 명세서 파일을 파싱하여 정규화된 지출 데이터로 반환합니다.
 
@@ -204,6 +237,7 @@ class ExpenseParserService:
             password: 복호화 비밀번호 (생년월일 6자리 등).
             institution: 금융기관 직접 지정 (미지정 시 자동 감지).
             target_year_month: 대상 연월 필터링 (선택).
+            pdf_doc: 사전 복호화된 PDF 문서 객체 (이중 복호화 방지용, 선택).
 
         Returns:
             표준 지출 스키마 딕셔너리:
@@ -220,7 +254,7 @@ class ExpenseParserService:
             ExpenseParserError: 파싱 중 에러 발생 시.
         """
         if not institution:
-            institution = self.detect_institution(file_bytes, filename)
+            institution = self.detect_institution(file_bytes, filename, password=password)
 
         result: Dict[str, Any]
         if institution == "카카오뱅크":
@@ -236,12 +270,45 @@ class ExpenseParserService:
                 file_bytes,
                 password=password,
                 target_year_month=target_year_month,
+                pdf_doc=pdf_doc,
             )
         elif institution == "신한은행":
             return parse_shinhanbank_pdf(
                 file_bytes,
                 password=password,
                 target_year_month=target_year_month,
+                pdf_doc=pdf_doc,
             )
         else:
             raise UnsupportedFileFormatError(f"지원하지 않는 금융기관입니다: {institution}")
+
+    def detect_and_parse(
+        self,
+        file_bytes: bytes,
+        filename: str = "",
+        password: Optional[str] = None,
+        expected_institution: Optional[str] = None,
+        target_year_month: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """금융기관 판별·일치 검증·복호화·파싱을 단일 파이프라인으로 수행합니다.
+
+        암호화 PDF의 경우 기관 판별을 위해 복호화 및 1페이지 텍스트 추출을 수행했더라도
+        동일한 `DecryptedPdfDocument`를 파서로 전달하여 복호화와 텍스트 추출이 1회만 실행되도록 보장합니다.
+        """
+        detected, pdf_doc = self._detect_institution_and_pdf(
+            file_bytes, filename, password=password, suppress_pdf_errors=False
+        )
+
+        if expected_institution is not None and not is_same_institution(
+            expected_institution, detected
+        ):
+            raise InstitutionMismatchError(expected_institution, detected)
+
+        return self.parse(
+            file_bytes=file_bytes,
+            filename=filename,
+            password=password or "",
+            institution=detected,
+            target_year_month=target_year_month,
+            pdf_doc=pdf_doc,
+        )
