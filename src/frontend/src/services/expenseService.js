@@ -160,7 +160,8 @@ export const expenseService = {
    * @returns {Promise<Array>} 지출 내역 목록
    */
   async getExpenses(params) {
-    return apiClient.get('/api/expenses', params);
+    const res = await apiClient.get('/api/expenses', params);
+    return Array.isArray(res) ? res : (res?.expenses ?? []);
   },
 
   /**

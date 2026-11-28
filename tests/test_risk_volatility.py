@@ -196,6 +196,31 @@ def test_risk_volatility_basic_contract_and_invariants(client, risk_test_env):
     assert set(dd["asset_daily_returns"].keys()) == set(tickers)
     assert all(v == 0.0 for v in dd["asset_daily_returns"]["CASH"])
 
+    # 포트폴리오 max_mdd, 자산별 risk_weight_ratio 및 top_risk_contributors 기본 제공 검증
+    assert "max_mdd" in portfolio
+    assert portfolio["max_mdd"] == round(min(dd["portfolio_current"]), 2)
+    assert portfolio["max_mdd"] <= 0.0
+
+    for asset in assets:
+        assert "risk_weight_ratio" in asset
+        if asset["weight"] > 0.0:
+            assert asset["risk_weight_ratio"] == pytest.approx(
+                round(asset["volatility_share"] / asset["weight"], 2), abs=1e-6
+            )
+        else:
+            assert asset["risk_weight_ratio"] == 0.0
+
+    top_contributors = data["top_risk_contributors"]
+    assert all(not item["is_cash"] for item in top_contributors)
+    assert [item["ticker"] for item in top_contributors] == [
+        item["ticker"]
+        for item in sorted(
+            [a for a in assets if not a["is_cash"]],
+            key=lambda x: x["volatility_share"],
+            reverse=True,
+        )
+    ]
+
 
 def test_risk_volatility_single_index_tracking_consistency(client, db_session):
     """단일 지수 추종 자산(VOO 100%) 보유 시 S&P 500 벤치마크와 동일한 변동성 잣대로 계산되는지 검증합니다."""

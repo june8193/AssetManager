@@ -259,14 +259,16 @@ async def test_get_watchlist_prices_mcp(mock_api_client):
     """관심종목 시세 조회 MCP 도구 결과를 테스트합니다."""
     mock_get, _ = mock_api_client
     
-    # 두 번의 GET 요청 호출에 대한 응답 순차적 셋업
-    # 1. /api/watchlist -> 관심종목 기본 정보
-    # 2. /api/watchlist/prices -> 시세 정보
-    mock_get.side_effect = [
-        [{"stock_code": "005930", "stock_name": "삼성전자", "country": "KR"}],
-        [{"stock_code": "005930", "current_price": 72000.0, "change_rate": 2.8}]
+    # 단일 GET 요청(/api/watchlist/prices)으로 stock_name 포함 시세 정보 수신
+    mock_get.return_value = [
+        {
+            "stock_code": "005930",
+            "stock_name": "삼성전자",
+            "current_price": 72000.0,
+            "change_rate": 2.8,
+        }
     ]
-    
+
     result = await get_watchlist_prices(country="KR")
     assert "error" not in result
     assert result["country"] == "KR"
@@ -274,8 +276,8 @@ async def test_get_watchlist_prices_mcp(mock_api_client):
     assert result["prices"][0]["stock_code"] == "005930"
     assert result["prices"][0]["stock_name"] == "삼성전자"
     assert result["prices"][0]["current_price"] == 72000.0
-    
-    assert mock_get.call_count == 2
+
+    mock_get.assert_called_once_with("/api/watchlist/prices", params={"country": "KR"})
 
 @pytest.mark.asyncio
 async def test_get_market_history_mcp(mock_api_client):
@@ -438,6 +440,7 @@ async def test_get_portfolio_volatility_mcp(mock_api_client):
             "annualized_volatility": 14.82,
             "daily_volatility_pct": 0.93,
             "daily_volatility_krw": 930000.0,
+            "max_mdd": -9.85,
             "sp500_ratio": 1.09,
             "nasdaq_ratio": 0.85,
             "kospi_ratio": 0.72,
@@ -447,18 +450,19 @@ async def test_get_portfolio_volatility_mcp(mock_api_client):
             "nasdaq": {"annualized_volatility": 17.4, "max_mdd": -12.1},
             "kospi": {"annualized_volatility": 20.5, "max_mdd": -18.2},
         },
-        "assets": [
+        "top_risk_contributors": [
             {
-                "ticker": "CASH",
-                "name": "현금",
-                "category_label": "현금",
-                "is_cash": True,
+                "ticker": "000660",
+                "name": "SK하이닉스",
+                "category_label": "알파(성장)",
+                "is_cash": False,
                 "is_added": False,
-                "valuation_krw": 10000000.0,
-                "weight": 10.0,
-                "annualized_volatility": 0.0,
-                "component_volatility": 0.0,
-                "volatility_share": 0.0,
+                "valuation_krw": 40000000.0,
+                "weight": 40.0,
+                "annualized_volatility": 42.0,
+                "component_volatility": 0.09,
+                "volatility_share": 60.0,
+                "risk_weight_ratio": 1.5,
             },
             {
                 "ticker": "VOO",
@@ -471,6 +475,35 @@ async def test_get_portfolio_volatility_mcp(mock_api_client):
                 "annualized_volatility": 13.6,
                 "component_volatility": 0.06,
                 "volatility_share": 40.0,
+                "risk_weight_ratio": 0.8,
+            },
+        ],
+        "assets": [
+            {
+                "ticker": "CASH",
+                "name": "현금",
+                "category_label": "현금",
+                "is_cash": True,
+                "is_added": False,
+                "valuation_krw": 10000000.0,
+                "weight": 10.0,
+                "annualized_volatility": 0.0,
+                "component_volatility": 0.0,
+                "volatility_share": 0.0,
+                "risk_weight_ratio": 0.0,
+            },
+            {
+                "ticker": "VOO",
+                "name": "Vanguard S&P 500 ETF",
+                "category_label": "코어(지수)",
+                "is_cash": False,
+                "is_added": False,
+                "valuation_krw": 50000000.0,
+                "weight": 50.0,
+                "annualized_volatility": 13.6,
+                "component_volatility": 0.06,
+                "volatility_share": 40.0,
+                "risk_weight_ratio": 0.8,
             },
             {
                 "ticker": "000660",
@@ -483,6 +516,7 @@ async def test_get_portfolio_volatility_mcp(mock_api_client):
                 "annualized_volatility": 42.0,
                 "component_volatility": 0.09,
                 "volatility_share": 60.0,
+                "risk_weight_ratio": 1.5,
             },
         ],
         "covariance_matrix": [[0.0, 0.0, 0.0], [0.0, 0.018, 0.012], [0.0, 0.012, 0.176]],

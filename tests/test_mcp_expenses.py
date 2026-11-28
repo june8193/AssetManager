@@ -150,13 +150,13 @@ async def test_get_expense_summary_exception(mock_api_client):
 
 @pytest.mark.asyncio
 async def test_get_expenses_default(mock_api_client):
-    """기본 인자로 호출 시 limit=50, offset=0 파라미터로 GET /api/expenses를 호출하는지 테스트합니다."""
+    """기본 인자로 호출 시 limit=50, offset=0 파라미터로 GET /api/expenses를 호출하고 total_count를 그대로 반환하는지 테스트합니다."""
     mock_get, _ = mock_api_client
     mock_expenses = [
         {"id": 1, "merchant": "스타벅스", "amount": 6500.0},
         {"id": 2, "merchant": "이마트", "amount": 45000.0},
     ]
-    mock_get.return_value = mock_expenses
+    mock_get.return_value = {"total_count": 42, "expenses": mock_expenses}
 
     res = await get_expenses()
 
@@ -165,7 +165,7 @@ async def test_get_expenses_default(mock_api_client):
         params={"limit": 50, "offset": 0},
     )
     assert res == {
-        "total_count": 2,
+        "total_count": 42,
         "expenses": mock_expenses,
     }
 
@@ -174,7 +174,7 @@ async def test_get_expenses_default(mock_api_client):
 async def test_get_expenses_with_all_filters(mock_api_client):
     """모든 필터 파라미터가 백엔드 API 파라미터로 올바르게 전달되는지 테스트합니다."""
     mock_get, _ = mock_api_client
-    mock_get.return_value = []
+    mock_get.return_value = {"total_count": 0, "expenses": []}
 
     res = await get_expenses(
         year_month="2026-08",
@@ -204,35 +204,25 @@ async def test_get_expenses_with_all_filters(mock_api_client):
 
 
 @pytest.mark.asyncio
-async def test_get_expenses_category_name_mapping_success(mock_api_client):
-    """category_name 전달 시 카테고리 목록을 조회하여 category_id로 자동 변환 매핑하는지 테스트합니다."""
+async def test_get_expenses_category_name_direct_param(mock_api_client):
+    """category_name 전달 시 카테고리 목록 사전 조회 없이 백엔드 /api/expenses로 직접 전달하는지 테스트합니다."""
     mock_get, _ = mock_api_client
-
-    async def side_effect(url, params=None):
-        if url == "/api/expenses/categories":
-            return [
-                {"id": 1, "name": "주거/통신"},
-                {"id": 5, "name": "식비"},
-            ]
-        elif url == "/api/expenses":
-            return [{"id": 101, "merchant": "맥도날드", "amount": 8000.0, "category_id": 5}]
-        return []
-
-    mock_get.side_effect = side_effect
+    mock_get.return_value = {
+        "total_count": 1,
+        "expenses": [{"id": 101, "merchant": "맥도날드", "amount": 8000.0, "category_id": 5}],
+    }
 
     res = await get_expenses(category_name="식비", year_month="2026-08")
 
-    assert mock_get.call_count == 2
-    # 첫 번째 호출: 카테고리 목록 조회
-    assert mock_get.call_args_list[0].args[0] == "/api/expenses/categories"
-    # 두 번째 호출: 매핑된 category_id=5로 지출 내역 조회
-    assert mock_get.call_args_list[1].args[0] == "/api/expenses"
-    assert mock_get.call_args_list[1].kwargs["params"] == {
-        "year_month": "2026-08",
-        "category_id": 5,
-        "limit": 50,
-        "offset": 0,
-    }
+    mock_get.assert_called_once_with(
+        "/api/expenses",
+        params={
+            "year_month": "2026-08",
+            "category_name": "식비",
+            "limit": 50,
+            "offset": 0,
+        },
+    )
     assert res == {
         "total_count": 1,
         "expenses": [{"id": 101, "merchant": "맥도날드", "amount": 8000.0, "category_id": 5}],
@@ -240,68 +230,21 @@ async def test_get_expenses_category_name_mapping_success(mock_api_client):
 
 
 @pytest.mark.asyncio
-async def test_get_expenses_category_name_whitespace_and_case(mock_api_client):
-    """category_name의 공백 및 대소문자가 달라도 정상 매핑되는지 테스트합니다."""
-    mock_get, _ = mock_api_client
-
-    async def side_effect(url, params=None):
-        if url == "/api/expenses/categories":
-            return [{"id": 7, "name": "Coffee & Tea"}]
-        elif url == "/api/expenses":
-            return [{"id": 201, "merchant": "스타벅스", "amount": 5000.0}]
-        return []
-
-    mock_get.side_effect = side_effect
-
-    res = await get_expenses(category_name="  coffee & tea  ")
-
-    assert mock_get.call_count == 2
-    assert mock_get.call_args_list[1].kwargs["params"]["category_id"] == 7
-    assert res["total_count"] == 1
-
-
-@pytest.mark.asyncio
-async def test_get_expenses_category_name_not_found(mock_api_client):
-    """일치하는 category_name이 없을 경우 백엔드 지출 조회를 생략하고 빈 목록을 반환하는지 테스트합니다."""
-    mock_get, _ = mock_api_client
-    mock_get.return_value = [
-        {"id": 1, "name": "식비"},
-        {"id": 2, "name": "교통"},
-    ]
-
-    res = await get_expenses(category_name="존재하지않는카테고리")
-
-    # 카테고리 목록만 1회 조회되고 /api/expenses는 호출되지 않아야 함
-    mock_get.assert_called_once_with("/api/expenses/categories")
-    assert res == {"total_count": 0, "expenses": []}
-
-
-@pytest.mark.asyncio
 async def test_get_expenses_category_id_overrides_category_name(mock_api_client):
-    """category_id와 category_name이 둘 다 주어지면 카테고리 조회 없이 category_id를 사용하는지 테스트합니다."""
+    """category_id와 category_name이 둘 다 주어지면 category_id만 전달하는지 테스트합니다."""
     mock_get, _ = mock_api_client
-    mock_get.return_value = [{"id": 99, "merchant": "테스트", "amount": 1000.0}]
+    mock_get.return_value = {
+        "total_count": 1,
+        "expenses": [{"id": 99, "merchant": "테스트", "amount": 1000.0}],
+    }
 
     res = await get_expenses(category_name="무시될이름", category_id=99)
 
-    # 카테고리 조회가 아닌 지출 내역 직접 조회 1회만 호출됨
     mock_get.assert_called_once_with(
         "/api/expenses",
         params={"category_id": 99, "limit": 50, "offset": 0},
     )
     assert res["total_count"] == 1
-
-
-@pytest.mark.asyncio
-async def test_get_expenses_category_fetch_api_error(mock_api_client):
-    """category_name 매핑 중 카테고리 API 오류 발생 시 해당 오류를 반환하는지 테스트합니다."""
-    mock_get, _ = mock_api_client
-    mock_get.return_value = {"error": "카테고리 API 오류"}
-
-    res = await get_expenses(category_name="식비")
-
-    mock_get.assert_called_once_with("/api/expenses/categories")
-    assert res == {"error": "카테고리 API 오류"}
 
 
 @pytest.mark.asyncio

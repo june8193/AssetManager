@@ -486,6 +486,12 @@ class RiskService:
                 comp_vol = 0.0
                 vol_share = 0.0
 
+            weight_pct = round(float(weights[idx] * 100.0), 2)
+            vol_share_pct = round(vol_share, 2)
+            risk_weight_ratio = (
+                round(vol_share_pct / weight_pct, 2) if weight_pct > 0.0 else 0.0
+            )
+
             assets_payload.append(
                 {
                     "ticker": entry["ticker"],
@@ -494,15 +500,25 @@ class RiskService:
                     "is_cash": entry["is_cash"],
                     "is_added": entry["is_added"],
                     "valuation_krw": round(entry["valuation_krw"], 2),
-                    "weight": round(float(weights[idx] * 100.0), 2),
+                    "weight": weight_pct,
                     "annualized_volatility": round(ind_vol, 2),
                     "component_volatility": round(comp_vol, 4),
-                    "volatility_share": round(vol_share, 2),
+                    "volatility_share": vol_share_pct,
+                    "risk_weight_ratio": risk_weight_ratio,
                 }
             )
 
         benchmarks_payload, drawdown_payload = self._build_benchmarks_and_drawdown(
             asset_entries, weights, asset_returns_by_ticker, benchmark_returns_by_key
+        )
+        portfolio_drawdown = drawdown_payload.get("portfolio_current") or []
+        portfolio_max_mdd = (
+            round(float(min(portfolio_drawdown)), 2) if portfolio_drawdown else 0.0
+        )
+        top_risk_contributors = sorted(
+            (asset for asset in assets_payload if not asset["is_cash"]),
+            key=lambda x: float(x["volatility_share"]),
+            reverse=True,
         )
 
         def _safe_ratio(bench_key: str) -> float:
@@ -517,11 +533,13 @@ class RiskService:
                 "annualized_volatility": round(portfolio_vol, 2),
                 "daily_volatility_pct": round(daily_vol_pct, 2),
                 "daily_volatility_krw": round(daily_vol_krw, 2),
+                "max_mdd": portfolio_max_mdd,
                 "sp500_ratio": _safe_ratio("sp500"),
                 "nasdaq_ratio": _safe_ratio("nasdaq"),
                 "kospi_ratio": _safe_ratio("kospi"),
             },
             "benchmarks": benchmarks_payload,
+            "top_risk_contributors": top_risk_contributors,
             "assets": assets_payload,
             "covariance_matrix": [[round(float(v), 6) for v in row] for row in cov_psd.tolist()],
             "drawdown_comparison": drawdown_payload,

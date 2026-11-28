@@ -46,10 +46,12 @@ class PriceResponse(BaseModel):
 
     Attributes:
         stock_code (str): 종목 코드
+        stock_name (str): 종목명
         current_price (float): 현재가
         change_rate (float): 등락률 (%)
     """
     stock_code: str
+    stock_name: str
     current_price: float
     change_rate: float
 
@@ -65,13 +67,23 @@ async def get_watchlist_prices(
     db: Session = Depends(get_db),
     provider: MarketDataProvider = Depends(get_market_provider),
 ):
-    """관심종목의 실시간 시세(현재가, 등락률)를 조회하여 반환합니다."""
+    """관심종목의 실시간 시세(종목명, 현재가, 등락률)를 조회하여 반환합니다."""
     items = db.query(Watchlist).filter(Watchlist.country == country.upper()).all()
     if not items:
         return []
 
+    name_map = {item.stock_code: item.stock_name for item in items}
     codes = [item.stock_code for item in items]
-    return await provider.get_current_prices_bulk(codes, country=country.upper())
+    prices = await provider.get_current_prices_bulk(codes, country=country.upper())
+    return [
+        {
+            "stock_code": p["stock_code"],
+            "stock_name": name_map.get(p["stock_code"], ""),
+            "current_price": p["current_price"],
+            "change_rate": p["change_rate"],
+        }
+        for p in prices
+    ]
 
 @router.post("", response_model=WatchlistResponse, status_code=status.HTTP_201_CREATED)
 async def add_to_watchlist(item: WatchlistCreate, db: Session = Depends(get_db)):

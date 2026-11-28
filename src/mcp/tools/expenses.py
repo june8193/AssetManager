@@ -92,31 +92,6 @@ async def get_expenses(
         Dict[str, Any]: 지출 거래 목록({"total_count": int, "expenses": List[Dict]}) 또는 오류 메시지({"error": str}).
     """
     try:
-        target_category_id: Optional[int] = category_id
-
-        # category_id가 없고 category_name이 전달된 경우 자동 매핑 수행
-        if target_category_id is None and category_name is not None:
-            categories_resp = await api_client.get("/api/expenses/categories")
-            if isinstance(categories_resp, dict) and "error" in categories_resp:
-                return categories_resp
-
-            categories_list = categories_resp if isinstance(categories_resp, list) else []
-            normalized_query_name = category_name.strip().lower()
-
-            matched = next(
-                (
-                    c for c in categories_list
-                    if isinstance(c, dict) and c.get("name", "").strip().lower() == normalized_query_name
-                ),
-                None,
-            )
-
-            if not matched:
-                # 일치하는 카테고리가 없는 경우 백엔드 호출 없이 빈 결과 반환
-                return {"total_count": 0, "expenses": []}
-
-            target_category_id = matched.get("id")
-
         params: Dict[str, Any] = {
             "limit": limit,
             "offset": offset,
@@ -129,16 +104,26 @@ async def get_expenses(
             params["end_month"] = end_month
         if owner:
             params["owner"] = owner
-        if target_category_id is not None:
-            params["category_id"] = target_category_id
+        if category_id is not None:
+            params["category_id"] = category_id
+        elif category_name is not None:
+            params["category_name"] = category_name
         if search:
             params["search"] = search
 
-        expenses = await api_client.get("/api/expenses", params=params)
-        if isinstance(expenses, dict) and "error" in expenses:
-            return expenses
+        resp = await api_client.get("/api/expenses", params=params)
+        if isinstance(resp, dict) and "error" in resp:
+            return resp
 
-        expenses_list = expenses if isinstance(expenses, list) else []
+        if isinstance(resp, dict):
+            expenses_list = resp.get("expenses") or []
+            total_count = int(resp.get("total_count", len(expenses_list)))
+            return {
+                "total_count": total_count,
+                "expenses": expenses_list,
+            }
+
+        expenses_list = resp if isinstance(resp, list) else []
         return {
             "total_count": len(expenses_list),
             "expenses": expenses_list,

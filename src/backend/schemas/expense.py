@@ -190,6 +190,12 @@ class ExpenseResponse(ExpenseBase):
     payment_method_alias: Optional[str] = None
 
 
+class ExpenseListResponse(BaseModel):
+    """지출 내역 페이징 목록 응답 스키마입니다."""
+    total_count: int
+    expenses: list[ExpenseResponse]
+
+
 # --- 명세서 업로드 미리보기 및 커밋 스키마 ---
 
 class ExpenseUploadPreviewTransaction(BaseModel):

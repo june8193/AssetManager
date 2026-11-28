@@ -16,6 +16,7 @@ from ..schemas.expense import (
     ExpenseClearResponse,
     ExpenseCommitRequest,
     ExpenseCommitResponse,
+    ExpenseListResponse,
     ExpenseResponse,
     ExpenseRuleCreate,
     ExpenseRuleResponse,
@@ -244,13 +245,14 @@ def commit_expenses(
 # ==========================================
 
 
-@router.get("", response_model=List[ExpenseResponse])
+@router.get("", response_model=ExpenseListResponse)
 def get_expenses(
     start_month: Optional[str] = Query(None, description="조회 시작년월 (YYYY-MM)"),
     end_month: Optional[str] = Query(None, description="조회 종료년월 (YYYY-MM)"),
     year_month: Optional[str] = Query(None, description="단일 정산년월 필터 (예: '2026-08')"),
     owner: Optional[str] = Query(None, description="소유주 필터 (예: '장준', '성은')"),
     category_id: Optional[int] = Query(None, description="카테고리 ID 필터"),
+    category_name: Optional[str] = Query(None, description="카테고리명 필터 (category_id 지정 시 무시)"),
     payment_method_id: Optional[int] = Query(None, description="결제수단 ID 필터"),
     institution: Optional[str] = Query(None, description="금융기관 필터 (예: '현대카드')"),
     is_excluded: Optional[bool] = Query(None, description="통계 제외 여부 필터"),
@@ -259,7 +261,7 @@ def get_expenses(
     offset: int = Query(0, ge=0, description="페이징 오프셋 (기본 0)"),
     db: Session = Depends(get_db),
 ):
-    """다양한 조건으로 지출 거래 내역 목록을 페이징 조회합니다."""
+    """다양한 조건으로 지출 거래 내역 목록과 전체 매칭 건수를 페이징 조회합니다."""
     return _call_domain(
         expense_service.list_expenses,
         db=db,
@@ -268,6 +270,7 @@ def get_expenses(
         year_month=year_month,
         owner=owner,
         category_id=category_id,
+        category_name=category_name,
         payment_method_id=payment_method_id,
         institution=institution,
         is_excluded=is_excluded,

@@ -192,70 +192,111 @@ def test_get_expenses_list_and_filters(client, sample_data):
     res = client.get("/api/expenses")
     assert res.status_code == 200
     data = res.json()
-    assert len(data) == 6
+    assert data["total_count"] == 6
+    assert len(data["expenses"]) == 6
     # 응답에 카테고리명과 결제수단 별칭이 포함되어야 함
-    first = data[0]
+    first = data["expenses"][0]
     assert "category_name" in first
     assert "payment_method_alias" in first
 
     # 2. year_month 필터 ('2026-08' -> 4건)
     res = client.get("/api/expenses?year_month=2026-08")
     assert res.status_code == 200
-    assert len(res.json()) == 4
+    assert res.json()["total_count"] == 4
+    assert len(res.json()["expenses"]) == 4
 
     # 3. owner 필터 ('장준' -> 5건, '성은' -> 1건)
     res_jj = client.get("/api/expenses?owner=장준")
     assert res_jj.status_code == 200
-    assert len(res_jj.json()) == 5
+    assert res_jj.json()["total_count"] == 5
+    assert len(res_jj.json()["expenses"]) == 5
 
     res_se = client.get("/api/expenses?owner=성은")
     assert res_se.status_code == 200
-    assert len(res_se.json()) == 1
-    assert res_se.json()[0]["merchant"] == "동네 마트"
+    assert res_se.json()["total_count"] == 1
+    assert len(res_se.json()["expenses"]) == 1
+    assert res_se.json()["expenses"][0]["merchant"] == "동네 마트"
 
     # 4. category_id 필터
     cat_food_id = sample_data["cat_food"].id
     res_cat = client.get(f"/api/expenses?category_id={cat_food_id}")
     assert res_cat.status_code == 200
-    for it in res_cat.json():
+    for it in res_cat.json()["expenses"]:
         assert it["category_id"] == cat_food_id
 
     # 5. institution 필터
     res_inst = client.get("/api/expenses?institution=카카오뱅크")
     assert res_inst.status_code == 200
-    assert len(res_inst.json()) == 1
-    assert res_inst.json()[0]["institution"] == "카카오뱅크"
+    assert res_inst.json()["total_count"] == 1
+    assert len(res_inst.json()["expenses"]) == 1
+    assert res_inst.json()["expenses"][0]["institution"] == "카카오뱅크"
 
     # 5-1. payment_method_id 필터 (신규 추가)
     pm_hyundai_id = sample_data["pm_hyundai"].id
     res_pm = client.get(f"/api/expenses?payment_method_id={pm_hyundai_id}")
     assert res_pm.status_code == 200
     # 전체 6건 중 현대카드로 등록된 건: e1, e2, e_prev, e_prev2 총 4건
-    assert len(res_pm.json()) == 4
-    for it in res_pm.json():
+    assert res_pm.json()["total_count"] == 4
+    assert len(res_pm.json()["expenses"]) == 4
+    for it in res_pm.json()["expenses"]:
         assert it["payment_method_id"] == pm_hyundai_id
 
     pm_kakao_id = sample_data["pm_kakao"].id
     res_pm_kakao = client.get(f"/api/expenses?payment_method_id={pm_kakao_id}")
     assert res_pm_kakao.status_code == 200
-    assert len(res_pm_kakao.json()) == 1
-    assert res_pm_kakao.json()[0]["payment_method_id"] == pm_kakao_id
+    assert res_pm_kakao.json()["total_count"] == 1
+    assert len(res_pm_kakao.json()["expenses"]) == 1
+    assert res_pm_kakao.json()["expenses"][0]["payment_method_id"] == pm_kakao_id
 
     # 6. is_excluded 필터
     res_excl = client.get("/api/expenses?is_excluded=true")
     assert res_excl.status_code == 200
-    assert len(res_excl.json()) == 1
-    assert res_excl.json()[0]["is_excluded"] is True
+    assert res_excl.json()["total_count"] == 1
+    assert len(res_excl.json()["expenses"]) == 1
+    assert res_excl.json()["expenses"][0]["is_excluded"] is True
 
     # 7. search 필터 (가맹점명 또는 메모)
     res_search = client.get("/api/expenses?search=스타벅스")
     assert res_search.status_code == 200
-    assert len(res_search.json()) == 1
-    assert "스타벅스" in res_search.json()[0]["merchant"]
+    assert res_search.json()["total_count"] == 1
+    assert len(res_search.json()["expenses"]) == 1
+    assert "스타벅스" in res_search.json()["expenses"][0]["merchant"]
 
     res_search_memo = client.get("/api/expenses?search=생필품")
     assert res_search_memo.status_code == 200
-    assert len(res_search_memo.json()) == 1
+    assert res_search_memo.json()["total_count"] == 1
+    assert len(res_search_memo.json()["expenses"]) == 1
+
+
+def test_get_expenses_total_count_and_category_name_filter(client, sample_data):
+    """페이징(limit/offset)과 무관한 total_count 및 category_name 필터를 검증합니다."""
+    # limit=2로 페이징해도 total_count는 전체 매칭 건수 6이어야 함
+    res_paged = client.get("/api/expenses?limit=2&offset=1")
+    assert res_paged.status_code == 200
+    paged_data = res_paged.json()
+    assert paged_data["total_count"] == 6
+    assert len(paged_data["expenses"]) == 2
+
+    # category_name 필터 (공백 포함)
+    res_cat_name = client.get("/api/expenses?category_name=%20%20식비/카페%20%20&limit=1")
+    assert res_cat_name.status_code == 200
+    cat_data = res_cat_name.json()
+    assert cat_data["total_count"] == 3
+    assert len(cat_data["expenses"]) == 1
+    assert cat_data["expenses"][0]["category_name"] == "식비/카페"
+
+    # 존재하지 않는 category_name -> 0건
+    res_missing = client.get("/api/expenses?category_name=없는카테고리")
+    assert res_missing.status_code == 200
+    assert res_missing.json() == {"total_count": 0, "expenses": []}
+
+    # category_id와 category_name이 동시에 주어지면 category_id 우선
+    shopping_id = sample_data["cat_shopping"].id
+    res_override = client.get(f"/api/expenses?category_id={shopping_id}&category_name=식비/카페")
+    assert res_override.status_code == 200
+    override_data = res_override.json()
+    assert override_data["total_count"] == 1
+    assert override_data["expenses"][0]["category_id"] == shopping_id
 
 
 def test_get_expense_stats_calculation(client, sample_data):
@@ -408,7 +449,7 @@ def test_delete_expense(client, sample_data):
 
     # 2. 목록 조회 시 e2가 없어야 함
     list_res = client.get(f"/api/expenses?year_month=2026-08")
-    ids = [it["id"] for it in list_res.json()]
+    ids = [it["id"] for it in list_res.json()["expenses"]]
     assert e2.id not in ids
 
     # 3. 통계에 반영되었는지 확인 (쿠팡 50,000원 삭제 -> 100,000에서 50,000으로 감소)

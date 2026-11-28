@@ -43,6 +43,7 @@ async def test_get_watchlist_prices_kr(db_session, fake_market_provider):
     data = response.json()
     assert len(data) == 1
     assert data[0]["stock_code"] == "005930"
+    assert data[0]["stock_name"] == "삼성전자"
     assert data[0]["current_price"] == 70000.0
 
 
@@ -62,6 +63,7 @@ async def test_get_watchlist_prices_us(db_session, fake_market_provider):
     data = response.json()
     assert len(data) == 1
     assert data[0]["stock_code"] == "AAPL"
+    assert data[0]["stock_name"] == "Apple"
     assert data[0]["current_price"] == 180.0
 
 

@@ -17,30 +17,22 @@ async def get_watchlist_prices(country: str = "KR") -> dict:
     """
     try:
         upper_country = country.upper()
-        # 1. 관심종목 기본 목록 조회 (이름 매핑용)
-        items = await api_client.get("/api/watchlist", params={"country": upper_country})
-        if isinstance(items, dict) and "error" in items:
-            return items
-
-        if not items:
-            return {"country": upper_country, "prices": []}
-
-        name_map = {item["stock_code"]: item["stock_name"] for item in items}
-
-        # 2. 관심종목 시세 정보 조회
         prices = await api_client.get("/api/watchlist/prices", params={"country": upper_country})
         if isinstance(prices, dict) and "error" in prices:
             return prices
 
-        result_prices = []
-        for p in prices:
-            code = p.get("stock_code")
-            result_prices.append({
-                "stock_name": name_map.get(code, ""),
-                "stock_code": code,
+        if not prices:
+            return {"country": upper_country, "prices": []}
+
+        result_prices = [
+            {
+                "stock_name": p.get("stock_name", ""),
+                "stock_code": p.get("stock_code"),
                 "current_price": p.get("current_price"),
-                "change_rate": p.get("change_rate")
-            })
+                "change_rate": p.get("change_rate"),
+            }
+            for p in prices
+        ]
 
         return {"country": upper_country, "prices": result_prices}
     except Exception as e:

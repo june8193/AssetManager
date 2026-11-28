@@ -3,7 +3,7 @@
 백엔드 API 서버를 호출하여 데이터를 가져옵니다.
 """
 
-from typing import Any, Dict, List
+from typing import Any, Dict
 from src.mcp.client import api_client
 
 VALID_PERIODS = {"1M", "3M", "1Y"}
@@ -40,38 +40,16 @@ async def get_portfolio_volatility(period: str = "1Y", top_n: int = 5) -> Dict[s
         if "error" in raw:
             return raw
 
-        drawdown_series = (raw.get("drawdown_comparison") or {}).get("portfolio_current") or []
-        portfolio_max_mdd = (
-            round(float(min(drawdown_series)), 2) if drawdown_series else 0.0
-        )
-
-        portfolio_summary = dict(raw.get("portfolio") or {})
-        portfolio_summary["max_mdd"] = portfolio_max_mdd
-
-        enriched_assets: List[Dict[str, Any]] = []
-        for asset in raw.get("assets") or []:
-            item = dict(asset)
-            weight = float(item.get("weight") or 0.0)
-            vol_share = float(item.get("volatility_share") or 0.0)
-            item["risk_weight_ratio"] = round(vol_share / weight, 2) if weight > 0.0 else 0.0
-            enriched_assets.append(item)
-
-        enriched_assets.sort(
-            key=lambda x: float(x.get("volatility_share") or 0.0),
-            reverse=True,
-        )
-        top_risk_contributors = [
-            item for item in enriched_assets if not item.get("is_cash", False)
-        ][:safe_top_n]
+        top_risk_contributors = (raw.get("top_risk_contributors") or [])[:safe_top_n]
 
         return {
             "period": raw.get("period", normalized_period),
             "as_of_date": raw.get("as_of_date"),
             "total_valuation_krw": raw.get("total_valuation_krw", 0.0),
-            "portfolio": portfolio_summary,
+            "portfolio": raw.get("portfolio") or {},
             "benchmarks": raw.get("benchmarks") or {},
             "top_risk_contributors": top_risk_contributors,
-            "assets": enriched_assets,
+            "assets": raw.get("assets") or [],
         }
     except Exception as e:
         return {"error": f"포트폴리오 변동성 조회 중 오류 발생: {str(e)}"}

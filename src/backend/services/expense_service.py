@@ -24,6 +24,7 @@ from src.backend.schemas.expense import (
     ExpenseClearResponse,
     ExpenseCommitRequest,
     ExpenseCommitResponse,
+    ExpenseListResponse,
     ExpenseResponse,
     ExpenseRuleCreate,
     ExpenseRuleResponse,
@@ -614,14 +615,15 @@ def list_expenses(
     year_month: Optional[str] = None,
     owner: Optional[str] = None,
     category_id: Optional[int] = None,
+    category_name: Optional[str] = None,
     payment_method_id: Optional[int] = None,
     institution: Optional[str] = None,
     is_excluded: Optional[bool] = None,
     search: Optional[str] = None,
     limit: int = 100,
     offset: int = 0,
-) -> List[ExpenseResponse]:
-    """필터 조건에 부합하는 지출 거래 내역 목록을 페이징 조회합니다.
+) -> ExpenseListResponse:
+    """필터 조건에 부합하는 지출 거래 내역 목록과 페이징 이전 전체 매칭 건수를 조회합니다.
 
     Args:
         db: SQLAlchemy 데이터베이스 세션.
@@ -629,7 +631,8 @@ def list_expenses(
         end_month: 조회 종료년월 ('YYYY-MM').
         year_month: 단일 정산년월 필터 ('YYYY-MM').
         owner: 소유주 필터 ('전체' 지정 시 전체).
-        category_id: 카테고리 ID 필터.
+        category_id: 카테고리 ID 필터 (category_name보다 우선).
+        category_name: 카테고리명 필터 (대소문자/양끝 공백 무시).
         payment_method_id: 결제수단 ID 필터.
         institution: 금융기관명 필터.
         is_excluded: 통계 제외 여부 필터.
@@ -638,7 +641,7 @@ def list_expenses(
         offset: 페이징 시작 오프셋.
 
     Returns:
-        List[ExpenseResponse]: 최신순 정렬된 지출 거래 응답 목록.
+        ExpenseListResponse: 전체 매칭 건수(`total_count`)와 최신순 정렬된 지출 거래 목록(`expenses`).
     """
     query = db.query(Expense).options(
         joinedload(Expense.category),
@@ -656,6 +659,13 @@ def list_expenses(
         query = query.filter(Expense.owner == owner)
     if category_id is not None:
         query = query.filter(Expense.category_id == category_id)
+    elif category_name is not None and category_name.strip():
+        normalized_cat = category_name.strip().lower()
+        query = query.filter(
+            Expense.category.has(
+                func.lower(func.trim(ExpenseCategory.name)) == normalized_cat
+            )
+        )
     if payment_method_id is not None:
         query = query.filter(Expense.payment_method_id == payment_method_id)
     if institution:
@@ -671,13 +681,17 @@ def list_expenses(
             )
         )
 
+    total_count = query.count()
     expenses = (
         query.order_by(Expense.transaction_date.desc(), Expense.id.desc())
         .offset(offset)
         .limit(limit)
         .all()
     )
-    return [_serialize_expense(exp) for exp in expenses]
+    return ExpenseListResponse(
+        total_count=total_count,
+        expenses=[_serialize_expense(exp) for exp in expenses],
+    )
 
 
 def get_expense_stats(

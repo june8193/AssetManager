@@ -178,25 +178,31 @@ def test_expenses_period_and_pagination(client, multi_period_data):
     # 1. 2026-06 ~ 2026-08 기간 조회 (총 6건: 8월 3건, 7월 2건, 6월 1건)
     res = client.get("/api/expenses?start_month=2026-06&end_month=2026-08")
     assert res.status_code == 200
-    items = res.json()
+    data = res.json()
+    assert data["total_count"] == 6
+    items = data["expenses"]
     assert len(items) == 6
 
     # 최신순 정렬 확인 (transaction_date desc)
     dates = [it["transaction_date"] for it in items]
     assert dates == sorted(dates, reverse=True)
 
-    # 2. limit=2, offset=0 페이징 (첫 페이지 2건)
+    # 2. limit=2, offset=0 페이징 (첫 페이지 2건, total_count는 전체 6건)
     res_p1 = client.get("/api/expenses?start_month=2026-06&end_month=2026-08&limit=2&offset=0")
     assert res_p1.status_code == 200
-    p1_items = res_p1.json()
+    p1_data = res_p1.json()
+    assert p1_data["total_count"] == 6
+    p1_items = p1_data["expenses"]
     assert len(p1_items) == 2
     assert p1_items[0]["id"] == items[0]["id"]
     assert p1_items[1]["id"] == items[1]["id"]
 
-    # 3. limit=2, offset=2 페이징 (두 번째 페이지 2건)
+    # 3. limit=2, offset=2 페이징 (두 번째 페이지 2건, total_count는 전체 6건)
     res_p2 = client.get("/api/expenses?start_month=2026-06&end_month=2026-08&limit=2&offset=2")
     assert res_p2.status_code == 200
-    p2_items = res_p2.json()
+    p2_data = res_p2.json()
+    assert p2_data["total_count"] == 6
+    p2_items = p2_data["expenses"]
     assert len(p2_items) == 2
     assert p2_items[0]["id"] == items[2]["id"]
     assert p2_items[1]["id"] == items[3]["id"]
