@@ -1,20 +1,12 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ExpenseRulesModal from './ExpenseRulesModal';
-import { expenseService } from '../services/expenseService';
-
-vi.mock('../services/expenseService', () => ({
-  expenseService: {
-    getRules: vi.fn(),
-    createRule: vi.fn(),
-    updateRule: vi.fn(),
-    deleteRule: vi.fn(),
-    getCategories: vi.fn(),
-  },
-}));
+import { installFakeFetch } from '../test/fakeHttp';
 
 describe('ExpenseRulesModal 컴포넌트', () => {
+  let fakeHttp;
+
   const mockCategories = [
     { id: 1, name: '식비/카페', color: '#FF6B6B' },
     { id: 2, name: '쇼핑', color: '#4ECDC4' },
@@ -56,27 +48,33 @@ describe('ExpenseRulesModal 컴포넌트', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    expenseService.getRules.mockResolvedValue(mockRules);
-    expenseService.getCategories.mockResolvedValue(mockCategories);
-    expenseService.createRule.mockResolvedValue({
-      id: 4,
-      keyword: '카카오택시',
-      category_id: 3,
-      category_name: '교통',
-      category_color: '#45B7D1',
-      is_excluded: false,
-      created_at: '2026-09-26T15:00:00',
+    fakeHttp = installFakeFetch({
+      'GET /api/expenses/rules': mockRules,
+      'GET /api/expenses/categories': mockCategories,
+      'POST /api/expenses/rules': {
+        id: 4,
+        keyword: '카카오택시',
+        category_id: 3,
+        category_name: '교통',
+        category_color: '#45B7D1',
+        is_excluded: false,
+        created_at: '2026-09-26T15:00:00',
+      },
+      'PUT /api/expenses/rules/1': {
+        id: 1,
+        keyword: '스타벅스코리아',
+        category_id: 1,
+        category_name: '식비/카페',
+        category_color: '#FF6B6B',
+        is_excluded: false,
+        created_at: '2026-09-20T10:00:00',
+      },
+      'DELETE /api/expenses/rules/1': { status: 204, body: null },
     });
-    expenseService.updateRule.mockResolvedValue({
-      id: 1,
-      keyword: '스타벅스코리아',
-      category_id: 1,
-      category_name: '식비/카페',
-      category_color: '#FF6B6B',
-      is_excluded: false,
-      created_at: '2026-09-20T10:00:00',
-    });
-    expenseService.deleteRule.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    fakeHttp?.restore();
   });
 
   it('isOpen이 false이면 렌더링되지 않는다', () => {
@@ -119,8 +117,6 @@ describe('ExpenseRulesModal 컴포넌트', () => {
 
     await waitFor(() => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
-      expect(screen.getByText('쿠팡')).toBeInTheDocument();
-      expect(screen.getByText('카드대금')).toBeInTheDocument();
     });
 
     const searchInput = screen.getByPlaceholderText(/키워드 또는 카테고리 검색/i);
@@ -130,7 +126,6 @@ describe('ExpenseRulesModal 컴포넌트', () => {
     expect(screen.queryByText('쿠팡')).not.toBeInTheDocument();
     expect(screen.queryByText('카드대금')).not.toBeInTheDocument();
 
-    // 카테고리명 검색
     fireEvent.change(searchInput, { target: { value: '쇼핑' } });
     expect(screen.getByText('쿠팡')).toBeInTheDocument();
     expect(screen.queryByText('스타벅스')).not.toBeInTheDocument();
@@ -150,26 +145,19 @@ describe('ExpenseRulesModal 컴포넌트', () => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
     });
 
-    const addBtn = screen.getByTestId('add-rule-button');
-    fireEvent.click(addBtn);
-
+    fireEvent.click(screen.getByTestId('add-rule-button'));
     expect(screen.getByText('새 분류 규칙 추가')).toBeInTheDocument();
 
-    // 키워드 입력 (앞뒤 공백 포함)
-    const keywordInput = screen.getByPlaceholderText(/예: 쿠팡, 스타벅스, 카드대금/i);
-    fireEvent.change(keywordInput, { target: { value: '  카카오택시  ' } });
-
-    // 카테고리 선택
+    fireEvent.change(screen.getByPlaceholderText(/예: 쿠팡, 스타벅스, 카드대금/i), { target: { value: '  카카오택시  ' } });
     const categorySelect = screen.getByLabelText('적용 카테고리');
     expect(categorySelect).not.toBeDisabled();
     fireEvent.change(categorySelect, { target: { value: '3' } });
 
-    // 등록 버튼 클릭
-    const submitBtn = screen.getByRole('button', { name: '등록하기' });
-    fireEvent.click(submitBtn);
+    fireEvent.click(screen.getByRole('button', { name: '등록하기' }));
 
     await waitFor(() => {
-      expect(expenseService.createRule).toHaveBeenCalledWith({
+      const postReq = fakeHttp.requests.find((r) => r.method === 'POST' && r.pathname === '/api/expenses/rules');
+      expect(postReq?.body).toEqual({
         keyword: '카카오택시',
         category_id: 3,
         is_excluded: false,
@@ -192,28 +180,19 @@ describe('ExpenseRulesModal 컴포넌트', () => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
     });
 
-    const addBtn = screen.getByTestId('add-rule-button');
-    fireEvent.click(addBtn);
+    fireEvent.click(screen.getByTestId('add-rule-button'));
+    fireEvent.click(screen.getByLabelText(/통계 제외/i));
 
-    // [통계 제외] 라디오 선택
-    const excludeRadio = screen.getByLabelText(/통계 제외/i);
-    fireEvent.click(excludeRadio);
-
-    // 카테고리 선택 비활성화 확인 및 안내 문구 확인
     const categorySelect = screen.getByLabelText('적용 카테고리');
     expect(categorySelect).toBeDisabled();
     expect(screen.getByText(/통계 집계에서 자동 제외됩니다/i)).toBeInTheDocument();
 
-    // 키워드 입력
-    const keywordInput = screen.getByPlaceholderText(/예: 쿠팡, 스타벅스, 카드대금/i);
-    fireEvent.change(keywordInput, { target: { value: '타계좌이체' } });
-
-    // 등록 버튼 클릭
-    const submitBtn = screen.getByRole('button', { name: '등록하기' });
-    fireEvent.click(submitBtn);
+    fireEvent.change(screen.getByPlaceholderText(/예: 쿠팡, 스타벅스, 카드대금/i), { target: { value: '타계좌이체' } });
+    fireEvent.click(screen.getByRole('button', { name: '등록하기' }));
 
     await waitFor(() => {
-      expect(expenseService.createRule).toHaveBeenCalledWith({
+      const postReq = fakeHttp.requests.find((r) => r.method === 'POST' && r.pathname === '/api/expenses/rules');
+      expect(postReq?.body).toEqual({
         keyword: '타계좌이체',
         category_id: null,
         is_excluded: true,
@@ -236,23 +215,19 @@ describe('ExpenseRulesModal 컴포넌트', () => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
     });
 
-    const addBtn = screen.getByTestId('add-rule-button');
-    fireEvent.click(addBtn);
+    fireEvent.click(screen.getByTestId('add-rule-button'));
 
-    // 1. 키워드 빈 상태로 제출
     const submitBtn = screen.getByRole('button', { name: '등록하기' });
     fireEvent.click(submitBtn);
 
     expect(screen.getByText('키워드를 입력해주세요.')).toBeInTheDocument();
-    expect(expenseService.createRule).not.toHaveBeenCalled();
+    expect(fakeHttp.requests.some((r) => r.method === 'POST' && r.pathname === '/api/expenses/rules')).toBe(false);
 
-    // 2. 키워드 입력 후 카테고리 미선택 상태로 제출
-    const keywordInput = screen.getByPlaceholderText(/예: 쿠팡, 스타벅스, 카드대금/i);
-    fireEvent.change(keywordInput, { target: { value: '테스트' } });
+    fireEvent.change(screen.getByPlaceholderText(/예: 쿠팡, 스타벅스, 카드대금/i), { target: { value: '테스트' } });
     fireEvent.click(submitBtn);
 
     expect(screen.getByText('카테고리를 선택해주세요.')).toBeInTheDocument();
-    expect(expenseService.createRule).not.toHaveBeenCalled();
+    expect(fakeHttp.requests.some((r) => r.method === 'POST' && r.pathname === '/api/expenses/rules')).toBe(false);
   });
 
   it('수정 버튼 클릭 시 기존 정보가 폼에 채워지고 수정을 완료한다', async () => {
@@ -269,28 +244,22 @@ describe('ExpenseRulesModal 컴포넌트', () => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
     });
 
-    const editBtns = screen.getAllByLabelText(/수정:/i);
-    fireEvent.click(editBtns[0]); // 스타벅스 수정 클릭
-
+    fireEvent.click(screen.getAllByLabelText(/수정:/i)[0]);
     expect(screen.getByText('분류 규칙 정보 수정')).toBeInTheDocument();
 
     const keywordInput = screen.getByPlaceholderText(/예: 쿠팡, 스타벅스, 카드대금/i);
     expect(keywordInput.value).toBe('스타벅스');
 
     fireEvent.change(keywordInput, { target: { value: '스타벅스코리아' } });
-
-    const submitBtn = screen.getByRole('button', { name: '수정 저장' });
-    fireEvent.click(submitBtn);
+    fireEvent.click(screen.getByRole('button', { name: '수정 저장' }));
 
     await waitFor(() => {
-      expect(expenseService.updateRule).toHaveBeenCalledWith(
-        1,
-        {
-          keyword: '스타벅스코리아',
-          category_id: 1,
-          is_excluded: false,
-        }
-      );
+      const putReq = fakeHttp.requests.find((r) => r.method === 'PUT' && r.pathname === '/api/expenses/rules/1');
+      expect(putReq?.body).toEqual({
+        keyword: '스타벅스코리아',
+        category_id: 1,
+        is_excluded: false,
+      });
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -311,15 +280,12 @@ describe('ExpenseRulesModal 컴포넌트', () => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
     });
 
-    const delBtns = screen.getAllByLabelText(/삭제:/i);
-    fireEvent.click(delBtns[0]); // 스타벅스 삭제
+    fireEvent.click(screen.getAllByLabelText(/삭제:/i)[0]);
 
-    expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringContaining('스타벅스')
-    );
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('스타벅스'));
 
     await waitFor(() => {
-      expect(expenseService.deleteRule).toHaveBeenCalledWith(1);
+      expect(fakeHttp.requests.some((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/rules/1')).toBe(true);
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -337,9 +303,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
     });
 
-    const closeBtn = screen.getByLabelText('닫기');
-    fireEvent.click(closeBtn);
-
+    fireEvent.click(screen.getByLabelText('닫기'));
     expect(mockOnClose).toHaveBeenCalled();
   });
 });

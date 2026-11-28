@@ -1,18 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import MobileRiskChartsCard from './MobileRiskChartsCard';
-
-vi.mock('recharts', async () => {
-  const actual = await vi.importActual('recharts');
-  return {
-    ...actual,
-    ResponsiveContainer: ({ children }) => (
-      <div data-testid="mock-responsive-container" style={{ width: 320, height: 280 }}>
-        {children}
-      </div>
-    ),
-  };
-});
 
 const makeAssets = (count) => {
   const list = [

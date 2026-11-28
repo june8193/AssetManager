@@ -430,8 +430,8 @@ export default function MobileExpensesPage() {
                         <span className="text-[#CBD5E1]">·</span>
                         <span className="text-[11px] font-medium text-[#6B7684] truncate">
                           {tx.owner}{' '}
-                          {tx.payment_method_name || tx.institution
-                            ? `(${tx.payment_method_name || tx.institution})`
+                          {tx.payment_method_alias || tx.institution
+                            ? `(${tx.payment_method_alias || tx.institution})`
                             : ''}
                         </span>
                       </div>

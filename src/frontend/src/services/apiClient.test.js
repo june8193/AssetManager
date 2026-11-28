@@ -44,7 +44,7 @@ describe('apiClient', () => {
 
   describe('HTTP 메서드 및 요청 처리', () => {
     it('GET 요청 성공 시 JSON 응답을 역직렬화하여 반환한다', async () => {
-      const mockData = { total_assets: 1000000 };
+      const mockData = { total_valuation_krw: 1000000 };
       globalThis.fetch.mockResolvedValueOnce({
         ok: true,
         status: 200,

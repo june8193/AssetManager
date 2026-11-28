@@ -3,18 +3,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MaskingProvider } from '../../contexts/MaskingContext';
 import MobileRiskSection from './MobileRiskSection';
 
-vi.mock('recharts', async () => {
-  const actual = await vi.importActual('recharts');
-  return {
-    ...actual,
-    ResponsiveContainer: ({ children }) => (
-      <div data-testid="mock-responsive-container" style={{ width: 320, height: 260 }}>
-        {children}
-      </div>
-    ),
-  };
-});
-
 const makeMockVolatilityResponse = (period = '1Y') => ({
   period,
   as_of_date: '2026-11-22',

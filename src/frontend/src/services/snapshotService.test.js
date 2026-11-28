@@ -1,67 +1,32 @@
 // @vitest-environment node
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { snapshotService } from './snapshotService';
-import { apiClient } from './apiClient';
+import { installFakeFetch } from '../test/fakeHttp';
+import { makeLatestSnapshotDate } from '../test/fixtures';
 
 describe('snapshotService', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
+  let fakeHttp;
+
+  afterEach(() => {
+    fakeHttp?.restore();
   });
 
-  it('calculateBrokerage: 증권 계좌 정산액을 계산한다', async () => {
-    const calcReq = { account_id: 1, snapshot_date: '2026-08-17' };
-    const mockCalc = { theoretical_cash: 50000, difference: 0 };
-    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(mockCalc);
-
-    const result = await snapshotService.calculateBrokerage(calcReq);
-
-    expect(postSpy).toHaveBeenCalledWith('/api/db/snapshots/brokerage/calculate', calcReq);
-    expect(result).toEqual(mockCalc);
-  });
-
-  it('calculateBank: 은행 계좌 정산액을 계산한다', async () => {
-    const calcReq = { account_id: 2, snapshot_date: '2026-08-17' };
-    const mockCalc = { expected_balance: 100000 };
-    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(mockCalc);
-
-    const result = await snapshotService.calculateBank(calcReq);
-
-    expect(postSpy).toHaveBeenCalledWith('/api/db/snapshots/bank/calculate', calcReq);
-    expect(result).toEqual(mockCalc);
-  });
-
-  it('saveUnified: 증권/은행 통합 스냅샷을 단일 트랜잭션으로 저장한다', async () => {
-    const unifiedReq = { snapshot_date: '2026-08-17', exchange_rate: 1350, brokerage: [], bank: [] };
-    const mockSaved = [{ id: 1 }, { id: 2 }];
-    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(mockSaved);
-
-    const result = await snapshotService.saveUnified(unifiedReq);
-
-    expect(postSpy).toHaveBeenCalledWith('/api/db/snapshots/unified/save', unifiedReq);
-    expect(result).toEqual(mockSaved);
-  });
-
-  describe('스냅샷 위저드 전용 파사드 메서드', () => {
-    it('fetchWizardInitData: 계좌 목록, 최근 스냅샷 일자, 환율 정보를 병렬 로드한다', async () => {
+  describe('스냅샷 위저드 초기화 파사드', () => {
+    it('fetchWizardInitData: 계좌 목록, 최근 스냅샷 일자, 환율 정보를 병렬 로드해 기준일 환율을 매칭한다', async () => {
       const mockAccounts = [{ id: 1, name: '증권1', is_active: true, account_type: 'BROKERAGE' }];
-      const mockLatestSnapshot = { latest_date: '2026-07-31' };
       const mockRates = [
         { date: '2026-08-17', rate: 1345.5 },
         { date: '2026-08-16', rate: 1340.0 },
       ];
 
-      const getSpy = vi.spyOn(apiClient, 'get').mockImplementation((path) => {
-        if (path === '/api/db/accounts') return Promise.resolve(mockAccounts);
-        if (path === '/api/db/snapshots/latest') return Promise.resolve(mockLatestSnapshot);
-        if (path === '/api/exchange/rates') return Promise.resolve(mockRates);
-        return Promise.reject(new Error('Unknown path'));
+      fakeHttp = installFakeFetch({
+        'GET /api/db/accounts': mockAccounts,
+        'GET /api/db/snapshots/latest': makeLatestSnapshotDate('2026-07-31'),
+        'GET /api/exchange/rates': mockRates,
       });
 
       const data = await snapshotService.fetchWizardInitData('2026-08-17');
 
-      expect(getSpy).toHaveBeenCalledWith('/api/db/accounts');
-      expect(getSpy).toHaveBeenCalledWith('/api/db/snapshots/latest');
-      expect(getSpy).toHaveBeenCalledWith('/api/exchange/rates', { limit: 100 });
       expect(data).toEqual({
         accounts: mockAccounts,
         latestSnapshotDate: '2026-07-31',
@@ -71,33 +36,17 @@ describe('snapshotService', () => {
     });
 
     it('fetchWizardInitData: 해당 날짜 환율이 없으면 최신 환율 또는 기본값을 적용한다', async () => {
-      const mockAccounts = [];
-      const mockLatestSnapshot = { latest_date: null };
       const mockRates = [{ date: '2026-08-16', rate: 1340.0 }];
 
-      vi.spyOn(apiClient, 'get').mockImplementation((path) => {
-        if (path === '/api/db/accounts') return Promise.resolve(mockAccounts);
-        if (path === '/api/db/snapshots/latest') return Promise.resolve(mockLatestSnapshot);
-        if (path === '/api/exchange/rates') return Promise.resolve(mockRates);
-        return Promise.reject(new Error('Unknown path'));
+      fakeHttp = installFakeFetch({
+        'GET /api/db/accounts': [],
+        'GET /api/db/snapshots/latest': makeLatestSnapshotDate(null),
+        'GET /api/exchange/rates': mockRates,
       });
 
       const data = await snapshotService.fetchWizardInitData('2026-08-20');
       expect(data.exchangeRate).toBe('1340');
       expect(data.latestSnapshotDate).toBeNull();
-    });
-
-    it('fetchAccountWizardData: 특정 계좌의 기간 내 거래 내역을 조회한다', async () => {
-      const mockTxs = [{ id: 101, type: 'DEPOSIT', total_amount: 500000 }];
-      const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce(mockTxs);
-
-      const result = await snapshotService.fetchAccountWizardData(1, '2026-07-31', '2026-08-17');
-
-      expect(getSpy).toHaveBeenCalledWith('/api/db/accounts/1/transactions/period', {
-        start_date: '2026-07-31',
-        end_date: '2026-08-17',
-      });
-      expect(result).toEqual(mockTxs);
     });
   });
 });

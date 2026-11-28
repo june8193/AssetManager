@@ -1,46 +1,43 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import TaskAlertBanner from './TaskAlertBanner';
-import { systemService } from '../services';
-
-vi.mock('../services', () => ({
-  systemService: {
-    getTaskStatus: vi.fn(),
-  },
-}));
+import { installFakeFetch } from '../test/fakeHttp';
 
 describe('TaskAlertBanner 컴포넌트 테스트', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks();
+  let fakeHttp;
+
+  afterEach(() => {
+    fakeHttp?.restore();
   });
 
   it('모든 백그라운드 태스크가 정상(success/pending)일 때 배너가 노출되지 않아야 합니다', async () => {
-    const mockStatus = {
-      price_update: { status: 'success', last_error: null },
-      db_backup: { status: 'pending', last_error: null },
-      stock_sync: { status: 'success', last_error: null },
-      exchange_rate_update: { status: 'success', last_error: null },
-    };
-
-    vi.mocked(systemService.getTaskStatus).mockResolvedValue(mockStatus);
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': {
+        price_update: { status: 'success', last_error: null },
+        db_backup: { status: 'pending', last_error: null },
+        stock_sync: { status: 'success', last_error: null },
+        exchange_rate_update: { status: 'success', last_error: null },
+      },
+    });
 
     render(<TaskAlertBanner />);
 
     await waitFor(() => {
+      expect(fakeHttp.requests.some((r) => r.pathname === '/api/v1/system/tasks/status')).toBe(true);
       expect(screen.queryByTestId('task-alert-banner')).not.toBeInTheDocument();
     });
   });
 
   it('백그라운드 태스크 실패(failed) 상태가 있을 때 경고 배너와 에러 메시지가 노출되어야 합니다', async () => {
-    const mockStatus = {
-      price_update: { status: 'success', last_error: null },
-      db_backup: { status: 'failed', last_error: '디스크 용량 부족' },
-      stock_sync: { status: 'pending', last_error: null },
-      exchange_rate_update: { status: 'failed', last_error: '키움 API 응답 오류' },
-    };
-
-    vi.mocked(systemService.getTaskStatus).mockResolvedValue(mockStatus);
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': {
+        price_update: { status: 'success', last_error: null },
+        db_backup: { status: 'failed', last_error: '디스크 용량 부족' },
+        stock_sync: { status: 'pending', last_error: null },
+        exchange_rate_update: { status: 'failed', last_error: '키움 API 응답 오류' },
+      },
+    });
 
     render(<TaskAlertBanner />);
 

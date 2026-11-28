@@ -1,16 +1,11 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import SystemLogPage from './SystemLogPage';
-import { systemService } from '../services';
-
-vi.mock('../services', () => ({
-  systemService: {
-    getLogFiles: vi.fn(),
-    getLogContent: vi.fn(),
-  },
-}));
+import { installFakeFetch } from '../test/fakeHttp';
 
 describe('SystemLogPage', () => {
+  let fakeHttp;
+
   const mockFiles = [
     { name: 'app.log', size_bytes: 1024, modified_at: '2026-08-03T10:00:00' },
   ];
@@ -24,9 +19,14 @@ describe('SystemLogPage', () => {
   };
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(systemService.getLogFiles).mockResolvedValue(mockFiles);
-    vi.mocked(systemService.getLogContent).mockResolvedValue(mockContent);
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/logs/files': mockFiles,
+      'GET /api/v1/system/logs/content': mockContent,
+    });
+  });
+
+  afterEach(() => {
+    fakeHttp?.restore();
   });
 
   it('로그 파일 목록 및 로그 라인을 정상적으로 렌더링한다', async () => {
@@ -40,34 +40,30 @@ describe('SystemLogPage', () => {
     });
   });
 
-  it('로그 레벨 필터 및 키워드 검색 시 systemService.getLogContent에 올바른 옵션을 전달한다', async () => {
+  it('로그 레벨 필터 및 키워드 검색 시 올바른 쿼리 파라미터로 조회한다', async () => {
     render(<SystemLogPage />);
 
     await waitFor(() => {
-      expect(systemService.getLogContent).toHaveBeenCalledWith('app.log', { lines: 100 });
+      const req = fakeHttp.requests.find((r) => r.pathname === '/api/v1/system/logs/content');
+      expect(req?.searchParams.get('filename')).toBe('app.log');
+      expect(req?.searchParams.get('lines')).toBe('100');
     });
 
-    // 로그 레벨 필터 변경
-    const levelSelect = screen.getByLabelText('로그 레벨 필터');
-    fireEvent.change(levelSelect, { target: { value: 'ERROR' } });
+    fireEvent.change(screen.getByLabelText('로그 레벨 필터'), { target: { value: 'ERROR' } });
 
     await waitFor(() => {
-      expect(systemService.getLogContent).toHaveBeenCalledWith('app.log', { lines: 100, level: 'ERROR' });
+      const req = fakeHttp.requests.filter((r) => r.pathname === '/api/v1/system/logs/content').at(-1);
+      expect(req?.searchParams.get('level')).toBe('ERROR');
     });
 
-    // 키워드 검색어 입력 후 제출
-    const keywordInput = screen.getByPlaceholderText('검색어 입력...');
-    fireEvent.change(keywordInput, { target: { value: 'connection' } });
-
-    const searchBtn = screen.getByLabelText('키워드 검색 실행');
-    fireEvent.click(searchBtn);
+    fireEvent.change(screen.getByPlaceholderText('검색어 입력...'), { target: { value: 'connection' } });
+    fireEvent.click(screen.getByLabelText('키워드 검색 실행'));
 
     await waitFor(() => {
-      expect(systemService.getLogContent).toHaveBeenCalledWith('app.log', {
-        lines: 100,
-        level: 'ERROR',
-        keyword: 'connection',
-      });
+      const req = fakeHttp.requests.filter((r) => r.pathname === '/api/v1/system/logs/content').at(-1);
+      expect(req?.searchParams.get('lines')).toBe('100');
+      expect(req?.searchParams.get('level')).toBe('ERROR');
+      expect(req?.searchParams.get('keyword')).toBe('connection');
     });
   });
 
@@ -75,14 +71,15 @@ describe('SystemLogPage', () => {
     render(<SystemLogPage />);
 
     await waitFor(() => {
-      expect(systemService.getLogContent).toHaveBeenCalled();
+      expect(fakeHttp.requests.some((r) => r.pathname === '/api/v1/system/logs/content')).toBe(true);
     });
 
-    const tailSelect = screen.getByLabelText('표시 줄 수 (Tail)');
-    fireEvent.change(tailSelect, { target: { value: '500' } });
+    fireEvent.change(screen.getByLabelText('표시 줄 수 (Tail)'), { target: { value: '500' } });
 
     await waitFor(() => {
-      expect(systemService.getLogContent).toHaveBeenCalledWith('app.log', { lines: 500 });
+      const req = fakeHttp.requests.filter((r) => r.pathname === '/api/v1/system/logs/content').at(-1);
+      expect(req?.searchParams.get('filename')).toBe('app.log');
+      expect(req?.searchParams.get('lines')).toBe('500');
     });
   });
 });

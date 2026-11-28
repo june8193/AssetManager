@@ -1,7 +1,6 @@
 import '@testing-library/jest-dom';
-import { vi } from 'vitest';
-
-import React from 'react';
+import { afterEach, vi } from 'vitest';
+import { MockResponsiveContainer } from './rechartsStub';
 
 // happy-dom + motion-dom 애니메이션 취소 AbortError Unhandled Rejection 방지
 if (typeof process !== 'undefined') {
@@ -42,34 +41,24 @@ if (typeof window !== 'undefined') {
       dispatchEvent: vi.fn(),
     };
   };
-}
 
-const DEFAULT_MOCK_WIDTH = 800;
-const DEFAULT_MOCK_HEIGHT = 400;
+  // SVGElement.getBBox polyfill (Recharts 라벨/축 계산 오류 방지)
+  if (window.SVGElement && !window.SVGElement.prototype.getBBox) {
+    window.SVGElement.prototype.getBBox = () => ({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+  }
+}
 
 // Recharts ResponsiveContainer 전역 모킹 (크기 계산 경고 방지 및 고속 렌더링)
 vi.mock('recharts', async (importOriginal) => {
   const original = await importOriginal();
   return {
     ...original,
-    ResponsiveContainer: ({ children, width = DEFAULT_MOCK_WIDTH, height = DEFAULT_MOCK_HEIGHT }) => {
-      const w = typeof width === 'number' ? width : DEFAULT_MOCK_WIDTH;
-      const h = typeof height === 'number' ? height : DEFAULT_MOCK_HEIGHT;
-
-      let childNode;
-      if (typeof children === 'function') {
-        childNode = children({ width: w, height: h });
-      } else if (React.isValidElement(children)) {
-        childNode = React.cloneElement(children, { width: w, height: h });
-      } else {
-        childNode = children;
-      }
-
-      return React.createElement('div', {
-        style: { width: w, height: h },
-        className: 'recharts-responsive-container'
-      }, childNode);
-    },
+    ResponsiveContainer: MockResponsiveContainer,
   };
 });
 
@@ -87,5 +76,9 @@ if (typeof window !== 'undefined') {
   Object.defineProperty(window, 'localStorage', {
     value: localStorageMock,
     writable: true
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
   });
 }

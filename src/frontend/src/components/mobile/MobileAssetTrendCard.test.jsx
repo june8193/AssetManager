@@ -6,22 +6,10 @@ import { MaskingProvider } from '../../contexts/MaskingContext';
 
 vi.mock('recharts', async (importOriginal) => {
   const original = await importOriginal();
+  const { MockResponsiveContainer } = await import('../../test/rechartsStub');
   return {
     ...original,
-    ResponsiveContainer: ({ children, width = 360, height = 220 }) => {
-      const w = typeof width === 'number' ? width : 360;
-      const h = typeof height === 'number' ? height : 220;
-      const childNode = typeof children === 'function'
-        ? children({ width: w, height: h })
-        : React.isValidElement(children)
-          ? React.cloneElement(children, { width: w, height: h })
-          : children;
-      return (
-        <div style={{ width: w, height: h }} className="recharts-responsive-container">
-          {childNode}
-        </div>
-      );
-    },
+    ResponsiveContainer: (props) => <MockResponsiveContainer width={360} height={220} {...props} />,
     AreaChart: ({ children, onMouseMove, onMouseLeave, ...props }) => {
       const OriginalAreaChart = original.AreaChart;
       return (

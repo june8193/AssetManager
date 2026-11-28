@@ -1,19 +1,12 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ExpenseCategoriesModal from './ExpenseCategoriesModal';
-import { expenseService } from '../services/expenseService';
-
-vi.mock('../services/expenseService', () => ({
-  expenseService: {
-    getCategories: vi.fn(),
-    createCategory: vi.fn(),
-    updateCategory: vi.fn(),
-    deleteCategory: vi.fn(),
-  },
-}));
+import { installFakeFetch } from '../test/fakeHttp';
 
 describe('ExpenseCategoriesModal 컴포넌트', () => {
+  let fakeHttp;
+
   const mockCategories = [
     { id: 1, name: '식비/카페', color: '#FF6B6B', is_default: true },
     { id: 2, name: '쇼핑', color: '#4ECDC4', is_default: true },
@@ -27,10 +20,16 @@ describe('ExpenseCategoriesModal 컴포넌트', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    expenseService.getCategories.mockResolvedValue(mockCategories);
-    expenseService.createCategory.mockResolvedValue({ id: 6, name: '반려동물', color: '#10B981' });
-    expenseService.updateCategory.mockResolvedValue({ id: 1, name: '식비', color: '#FF6B6B' });
-    expenseService.deleteCategory.mockResolvedValue(null);
+    fakeHttp = installFakeFetch({
+      'GET /api/expenses/categories': mockCategories,
+      'POST /api/expenses/categories': { id: 6, name: '반려동물', color: '#10B981' },
+      'PUT /api/expenses/categories/1': { id: 1, name: '식비', color: '#FF6B6B' },
+      'DELETE /api/expenses/categories/5': { status: 204, body: null },
+    });
+  });
+
+  afterEach(() => {
+    fakeHttp?.restore();
   });
 
   it('isOpen이 false이면 렌더링되지 않는다', () => {
@@ -46,8 +45,6 @@ describe('ExpenseCategoriesModal 컴포넌트', () => {
     );
 
     expect(screen.getByText('지출 카테고리 관리')).toBeInTheDocument();
-
-    // 1차/2차 탭이 존재하지 않아야 함
     expect(screen.queryByRole('tab', { name: /1차 카테고리/i })).toBeNull();
     expect(screen.queryByRole('tab', { name: /2차 카테고리/i })).toBeNull();
 
@@ -68,28 +65,17 @@ describe('ExpenseCategoriesModal 컴포넌트', () => {
       expect(screen.getByText('식비/카페')).toBeInTheDocument();
     });
 
-    const addBtn = screen.getByTestId('add-cat-button');
-    fireEvent.click(addBtn);
-
+    fireEvent.click(screen.getByTestId('add-cat-button'));
     expect(screen.getByText('새 카테고리 추가')).toBeInTheDocument();
 
-    const nameInput = screen.getByPlaceholderText(/예: 식비, 구독료, 반려동물/i);
-    fireEvent.change(nameInput, { target: { value: '반려동물' } });
-
-    // 색상 팔레트 클릭
-    const colorBtn = screen.getByLabelText('색상 선택: #10B981');
-    fireEvent.click(colorBtn);
-
-    const submitBtn = screen.getByRole('button', { name: '등록하기' });
-    fireEvent.click(submitBtn);
+    fireEvent.change(screen.getByPlaceholderText(/예: 식비, 구독료, 반려동물/i), { target: { value: '반려동물' } });
+    fireEvent.click(screen.getByLabelText('색상 선택: #10B981'));
+    fireEvent.click(screen.getByRole('button', { name: '등록하기' }));
 
     await waitFor(() => {
-      expect(expenseService.createCategory).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: '반려동물',
-          color: '#10B981',
-        })
-      );
+      const postReq = fakeHttp.requests.find((r) => r.method === 'POST' && r.pathname === '/api/expenses/categories');
+      expect(postReq).toBeDefined();
+      expect(postReq.body).toMatchObject({ name: '반려동물', color: '#10B981' });
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -103,24 +89,16 @@ describe('ExpenseCategoriesModal 컴포넌트', () => {
       expect(screen.getByText('식비/카페')).toBeInTheDocument();
     });
 
-    const editBtns = screen.getAllByLabelText(/수정:/i);
-    fireEvent.click(editBtns[0]);
-
+    fireEvent.click(screen.getAllByLabelText(/수정:/i)[0]);
     expect(screen.getByText('카테고리 정보 수정')).toBeInTheDocument();
 
-    const nameInput = screen.getByPlaceholderText(/예: 식비, 구독료, 반려동물/i);
-    fireEvent.change(nameInput, { target: { value: '외식/카페' } });
-
-    const submitBtn = screen.getByRole('button', { name: '수정 저장' });
-    fireEvent.click(submitBtn);
+    fireEvent.change(screen.getByPlaceholderText(/예: 식비, 구독료, 반려동물/i), { target: { value: '외식/카페' } });
+    fireEvent.click(screen.getByRole('button', { name: '수정 저장' }));
 
     await waitFor(() => {
-      expect(expenseService.updateCategory).toHaveBeenCalledWith(
-        1,
-        expect.objectContaining({
-          name: '외식/카페',
-        })
-      );
+      const putReq = fakeHttp.requests.find((r) => r.method === 'PUT' && r.pathname === '/api/expenses/categories/1');
+      expect(putReq).toBeDefined();
+      expect(putReq.body).toMatchObject({ name: '외식/카페' });
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -136,12 +114,11 @@ describe('ExpenseCategoriesModal 컴포넌트', () => {
       expect(screen.getByText('식비/카페')).toBeInTheDocument();
     });
 
-    const delBtns = screen.getAllByLabelText(/삭제:/i);
-    fireEvent.click(delBtns[4]); // '여행' 삭제
+    fireEvent.click(screen.getAllByLabelText(/삭제:/i)[4]);
 
     expect(window.confirm).toHaveBeenCalled();
     await waitFor(() => {
-      expect(expenseService.deleteCategory).toHaveBeenCalledWith(5);
+      expect(fakeHttp.requests.some((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/categories/5')).toBe(true);
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -155,8 +132,7 @@ describe('ExpenseCategoriesModal 컴포넌트', () => {
       expect(screen.getByText('식비/카페')).toBeInTheDocument();
     });
 
-    const closeBtn = screen.getByLabelText('닫기');
-    fireEvent.click(closeBtn);
+    fireEvent.click(screen.getByLabelText('닫기'));
     expect(mockOnClose).toHaveBeenCalled();
   });
 });

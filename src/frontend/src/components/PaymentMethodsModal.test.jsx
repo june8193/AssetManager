@@ -1,19 +1,12 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PaymentMethodsModal from './PaymentMethodsModal';
-import { expenseService } from '../services/expenseService';
-
-vi.mock('../services/expenseService', () => ({
-  expenseService: {
-    getPaymentMethods: vi.fn(),
-    createPaymentMethod: vi.fn(),
-    updatePaymentMethod: vi.fn(),
-    deletePaymentMethod: vi.fn(),
-  },
-}));
+import { installFakeFetch } from '../test/fakeHttp';
 
 describe('PaymentMethodsModal 컴포넌트', () => {
+  let fakeHttp;
+
   const mockMethods = [
     {
       id: 1,
@@ -38,10 +31,16 @@ describe('PaymentMethodsModal 컴포넌트', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    expenseService.getPaymentMethods.mockResolvedValue(mockMethods);
-    expenseService.createPaymentMethod.mockResolvedValue({ id: 3 });
-    expenseService.updatePaymentMethod.mockResolvedValue({ id: 1 });
-    expenseService.deletePaymentMethod.mockResolvedValue(null);
+    fakeHttp = installFakeFetch({
+      'GET /api/expenses/payment-methods': mockMethods,
+      'POST /api/expenses/payment-methods': { id: 3 },
+      'PUT /api/expenses/payment-methods/1': { id: 1 },
+      'DELETE /api/expenses/payment-methods/1': { status: 204, body: null },
+    });
+  });
+
+  afterEach(() => {
+    fakeHttp?.restore();
   });
 
   it('isOpen이 false이면 렌더링되지 않는다', () => {
@@ -64,7 +63,6 @@ describe('PaymentMethodsModal 컴포넌트', () => {
       expect(screen.getByText('3333')).toBeInTheDocument();
     });
 
-    // 테이블 헤더에 비밀번호 컬럼이 없어야 함
     expect(screen.queryByRole('columnheader', { name: /비밀번호/i })).not.toBeInTheDocument();
     expect(screen.queryByText('••••••')).not.toBeInTheDocument();
   });
@@ -78,34 +76,22 @@ describe('PaymentMethodsModal 컴포넌트', () => {
       expect(screen.getByText('장준 카카오뱅크')).toBeInTheDocument();
     });
 
-    const addBtn = screen.getByTestId('add-pm-button');
-    fireEvent.click(addBtn);
-
+    fireEvent.click(screen.getByTestId('add-pm-button'));
     expect(screen.getByText('새 결제수단 추가')).toBeInTheDocument();
-
-    // 폼 내에 기본 복호화 비밀번호 필드가 없어야 함
     expect(screen.queryByText(/기본 복호화 비밀번호/i)).not.toBeInTheDocument();
 
-    // 폼 입력
-    const instInput = screen.getByPlaceholderText('예: 현대카드, 카카오뱅크');
-    fireEvent.change(instInput, { target: { value: '신한카드' } });
-
-    const aliasInput = screen.getByPlaceholderText('예: 장준 현대카드');
-    fireEvent.change(aliasInput, { target: { value: '장준 신한카드' } });
-
-    const submitBtn = screen.getByRole('button', { name: '등록하기' });
-    fireEvent.click(submitBtn);
+    fireEvent.change(screen.getByPlaceholderText('예: 현대카드, 카카오뱅크'), { target: { value: '신한카드' } });
+    fireEvent.change(screen.getByPlaceholderText('예: 장준 현대카드'), { target: { value: '장준 신한카드' } });
+    fireEvent.click(screen.getByRole('button', { name: '등록하기' }));
 
     await waitFor(() => {
-      expect(expenseService.createPaymentMethod).toHaveBeenCalledWith(
-        expect.not.objectContaining({ default_password: expect.anything() })
-      );
-      expect(expenseService.createPaymentMethod).toHaveBeenCalledWith(
-        expect.objectContaining({
-          institution: '신한카드',
-          alias: '장준 신한카드',
-        })
-      );
+      const postReq = fakeHttp.requests.find((r) => r.method === 'POST' && r.pathname === '/api/expenses/payment-methods');
+      expect(postReq).toBeDefined();
+      expect(postReq.body).not.toHaveProperty('default_password');
+      expect(postReq.body).toMatchObject({
+        institution: '신한카드',
+        alias: '장준 신한카드',
+      });
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -119,29 +105,18 @@ describe('PaymentMethodsModal 컴포넌트', () => {
       expect(screen.getByText('장준 카카오뱅크')).toBeInTheDocument();
     });
 
-    const editBtns = screen.getAllByLabelText(/수정:/i);
-    fireEvent.click(editBtns[0]);
-
+    fireEvent.click(screen.getAllByLabelText(/수정:/i)[0]);
     expect(screen.getByText('결제수단 정보 수정')).toBeInTheDocument();
     expect(screen.queryByText(/기본 복호화 비밀번호/i)).not.toBeInTheDocument();
 
-    const aliasInput = screen.getByPlaceholderText('예: 장준 현대카드');
-    fireEvent.change(aliasInput, { target: { value: '장준 카뱅 수정' } });
-
-    const submitBtn = screen.getByRole('button', { name: '수정 저장' });
-    fireEvent.click(submitBtn);
+    fireEvent.change(screen.getByPlaceholderText('예: 장준 현대카드'), { target: { value: '장준 카뱅 수정' } });
+    fireEvent.click(screen.getByRole('button', { name: '수정 저장' }));
 
     await waitFor(() => {
-      expect(expenseService.updatePaymentMethod).toHaveBeenCalledWith(
-        1,
-        expect.not.objectContaining({ default_password: expect.anything() })
-      );
-      expect(expenseService.updatePaymentMethod).toHaveBeenCalledWith(
-        1,
-        expect.objectContaining({
-          alias: '장준 카뱅 수정',
-        })
-      );
+      const putReq = fakeHttp.requests.find((r) => r.method === 'PUT' && r.pathname === '/api/expenses/payment-methods/1');
+      expect(putReq).toBeDefined();
+      expect(putReq.body).not.toHaveProperty('default_password');
+      expect(putReq.body).toMatchObject({ alias: '장준 카뱅 수정' });
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -157,12 +132,11 @@ describe('PaymentMethodsModal 컴포넌트', () => {
       expect(screen.getByText('장준 카카오뱅크')).toBeInTheDocument();
     });
 
-    const delBtns = screen.getAllByLabelText(/삭제:/i);
-    fireEvent.click(delBtns[0]);
+    fireEvent.click(screen.getAllByLabelText(/삭제:/i)[0]);
 
     expect(window.confirm).toHaveBeenCalled();
     await waitFor(() => {
-      expect(expenseService.deletePaymentMethod).toHaveBeenCalledWith(1);
+      expect(fakeHttp.requests.some((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/payment-methods/1')).toBe(true);
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
@@ -176,9 +150,7 @@ describe('PaymentMethodsModal 컴포넌트', () => {
       expect(screen.getByText('장준 카카오뱅크')).toBeInTheDocument();
     });
 
-    const closeBtn = screen.getByLabelText('닫기');
-    fireEvent.click(closeBtn);
+    fireEvent.click(screen.getByLabelText('닫기'));
     expect(mockOnClose).toHaveBeenCalled();
   });
-
 });
