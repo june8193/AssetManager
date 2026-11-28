@@ -30,67 +30,58 @@ import {
 } from 'recharts';
 import { expenseService } from '../services/expenseService';
 import useFormatters from '../hooks/useFormatters';
+import { useExpenses } from '../hooks/useExpenses';
+import { EXPENSE_OWNER_OPTIONS } from '../utils/expenseDomain';
 import ExpensePeriodSelector from '../components/ExpensePeriodSelector';
 import ExpenseUploadModal from '../components/ExpenseUploadModal';
 import PaymentMethodsModal from '../components/PaymentMethodsModal';
 import ExpenseCategoriesModal from '../components/ExpenseCategoriesModal';
 import ExpenseRulesModal from '../components/ExpenseRulesModal';
 
-const OWNER_OPTIONS = ['전체', '장준', '성은'];
-const PAGE_SIZE = 100;
+const OWNER_OPTIONS = EXPENSE_OWNER_OPTIONS;
 
 /**
  * 지출 모니터링 대시보드 및 상세 거래 원장 관리 메인 페이지입니다.
  */
 export default function ExpensesPage() {
   const { formatCurrency, isMasked } = useFormatters();
+  const {
+    selectedOwner,
+    setSelectedOwner,
+    startMonth,
+    setStartMonth,
+    endMonth,
+    setEndMonth,
+    selectedCategory,
+    setSelectedCategory,
+    selectedPaymentMethod,
+    setSelectedPaymentMethod,
+    selectedExcludedFilter,
+    setSelectedExcludedFilter,
+    searchKeyword,
+    setSearchKeyword,
+    monthOptions,
+    stats,
+    expenses,
+    setExpenses,
+    hasMore,
+    loading,
+    loadingMore,
+    error,
+    fetchData,
+    loadMore,
+    refreshStats,
+  } = useExpenses();
 
-  // 대시보드 및 원장 데이터 상태
-  const [stats, setStats] = useState(null);
-  const [expenses, setExpenses] = useState([]);
+  // 마스터 데이터 상태
   const [categories, setCategories] = useState([]);
   const [paymentMethods, setPaymentMethods] = useState([]);
-
-  // 필터 상태
-  const [selectedOwner, setSelectedOwner] = useState('전체');
-  const [startMonth, setStartMonth] = useState('');
-  const [endMonth, setEndMonth] = useState('');
-  const [searchKeyword, setSearchKeyword] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('');
-  const [selectedExcludedFilter, setSelectedExcludedFilter] = useState('all'); // 'all' | 'included' | 'excluded'
-
-  // 페이징 상태
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  // 로딩 및 에러 상태
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
 
   // 모달 제어 상태
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isPaymentMethodsOpen, setIsPaymentMethodsOpen] = useState(false);
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
   const [isRulesOpen, setIsRulesOpen] = useState(false);
-
-  // 최근 24개월 옵션 생성
-  const monthOptions = useMemo(() => {
-    const list = [];
-    const now = new Date();
-    let y = now.getFullYear();
-    let m = now.getMonth() + 1;
-    for (let i = 0; i < 24; i++) {
-      const ym = `${y}-${String(m).padStart(2, '0')}`;
-      list.push(ym);
-      m -= 1;
-      if (m === 0) {
-        m = 12;
-        y -= 1;
-      }
-    }
-    return list;
-  }, []);
 
   // 마스터 데이터(카테고리, 결제수단) 조회
   const fetchMasters = useCallback(async () => {
@@ -106,104 +97,19 @@ export default function ExpensesPage() {
     }
   }, []);
 
-  // 통계 및 거래 목록 첫 페이지 조회
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setSelectedIds([]);
-    try {
-      const statsParams = {};
-      if (startMonth) statsParams.start_month = startMonth;
-      if (endMonth) statsParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') statsParams.owner = selectedOwner;
-
-      const statsData = await expenseService.getStats(statsParams);
-      setStats(statsData);
-
-      // 기간 상태가 비어 있다면 stats에서 반환된 시작/종료월로 동기화
-      if (!startMonth && statsData?.start_month) {
-        setStartMonth(statsData.start_month);
-      }
-      if (!endMonth && statsData?.end_month) {
-        setEndMonth(statsData.end_month);
-      }
-
-      // 거래 목록 필터 파라미터 구성 (첫 100건)
-      const expenseParams = {
-        limit: PAGE_SIZE,
-        offset: 0,
-      };
-      const activeStart = startMonth || statsData?.start_month;
-      const activeEnd = endMonth || statsData?.end_month;
-      if (activeStart) expenseParams.start_month = activeStart;
-      if (activeEnd) expenseParams.end_month = activeEnd;
-      if (selectedOwner && selectedOwner !== '전체') expenseParams.owner = selectedOwner;
-      if (selectedCategory) expenseParams.category_id = selectedCategory;
-      if (selectedPaymentMethod) expenseParams.payment_method_id = Number(selectedPaymentMethod);
-      if (selectedExcludedFilter === 'included') expenseParams.is_excluded = false;
-      if (selectedExcludedFilter === 'excluded') expenseParams.is_excluded = true;
-      if (searchKeyword.trim()) expenseParams.search = searchKeyword.trim();
-
-      const expenseList = await expenseService.getExpenses(expenseParams);
-      const items = expenseList || [];
-      setExpenses(items);
-      setHasMore(items.length >= PAGE_SIZE);
-    } catch (err) {
-      setError(err.message || '지출 데이터를 불러오는 중 오류가 발생했습니다.');
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    startMonth,
-    endMonth,
-    selectedOwner,
-    selectedCategory,
-    selectedPaymentMethod,
-    selectedExcludedFilter,
-    searchKeyword,
-  ]);
-
   // 거래 내역 더보기 (100건 단위 페이징)
   const handleLoadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
     try {
-      const expenseParams = {
-        limit: PAGE_SIZE,
-        offset: expenses.length,
-      };
-      if (startMonth) expenseParams.start_month = startMonth;
-      if (endMonth) expenseParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') expenseParams.owner = selectedOwner;
-      if (selectedCategory) expenseParams.category_id = selectedCategory;
-      if (selectedPaymentMethod) expenseParams.payment_method_id = Number(selectedPaymentMethod);
-      if (selectedExcludedFilter === 'included') expenseParams.is_excluded = false;
-      if (selectedExcludedFilter === 'excluded') expenseParams.is_excluded = true;
-      if (searchKeyword.trim()) expenseParams.search = searchKeyword.trim();
-
-      const nextList = await expenseService.getExpenses(expenseParams);
-      const nextItems = nextList || [];
-      if (nextItems.length > 0) {
-        setExpenses((prev) => [...prev, ...nextItems]);
-        setHasMore(nextItems.length >= PAGE_SIZE);
-      } else {
-        setHasMore(false);
-      }
+      await loadMore();
     } catch (err) {
       alert(`거래 추가 로드 실패: ${err.message}`);
-    } finally {
-      setLoadingMore(false);
     }
   };
 
-  // 최초 로드 시 마스터 및 데이터 조회
+  // 최초 로드 시 마스터 조회
   useEffect(() => {
     fetchMasters();
   }, [fetchMasters]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
 
   // 인라인 카테고리 수정 핸들러
   const handleCategoryChange = async (expenseId, newCategoryId) => {
@@ -222,12 +128,7 @@ export default function ExpensesPage() {
       );
 
       // 대시보드 통계 새로고침
-      const statsParams = {};
-      if (startMonth) statsParams.start_month = startMonth;
-      if (endMonth) statsParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') statsParams.owner = selectedOwner;
-      const newStats = await expenseService.getStats(statsParams);
-      setStats(newStats);
+      await refreshStats();
     } catch (err) {
       alert(`카테고리 변경 실패: ${err.message}`);
     }
@@ -246,19 +147,26 @@ export default function ExpensesPage() {
       );
 
       // 대시보드 통계 새로고침
-      const statsParams = {};
-      if (startMonth) statsParams.start_month = startMonth;
-      if (endMonth) statsParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') statsParams.owner = selectedOwner;
-      const newStats = await expenseService.getStats(statsParams);
-      setStats(newStats);
+      await refreshStats();
     } catch (err) {
       alert(`통계 제외 설정 실패: ${err.message}`);
     }
   };
 
-  // 다중 선택 상태 (거래 ID Set 또는 Array)
+  // 다중 선택 상태 (거래 ID Array)
   const [selectedIds, setSelectedIds] = useState([]);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [
+    startMonth,
+    endMonth,
+    selectedOwner,
+    selectedCategory,
+    selectedPaymentMethod,
+    selectedExcludedFilter,
+    searchKeyword,
+  ]);
 
   // 단일 거래 삭제 핸들러
   const handleDeleteExpense = async (expenseId) => {
@@ -270,12 +178,7 @@ export default function ExpensesPage() {
       setSelectedIds((prev) => prev.filter((id) => id !== expenseId));
 
       // 통계 새로고침
-      const statsParams = {};
-      if (startMonth) statsParams.start_month = startMonth;
-      if (endMonth) statsParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') statsParams.owner = selectedOwner;
-      const newStats = await expenseService.getStats(statsParams);
-      setStats(newStats);
+      await refreshStats();
     } catch (err) {
       alert(`거래 삭제 실패: ${err.message}`);
     }

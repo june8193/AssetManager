@@ -3,6 +3,16 @@ import { useRatios } from '../hooks/useRatios';
 import { useMasking } from '../contexts/MaskingContext';
 import { PieChart as ReChartsPieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { PieChart, ChevronRight, ChevronDown, ChevronUp, Home, RotateCcw, AlertCircle, Loader2, Save, Calculator, DollarSign, Sparkles } from 'lucide-react';
+import {
+  calculateRealtimeRebalancing,
+  isRatioTotalValid,
+  flattenRatioTargets,
+  parseRatioInput,
+  getItemsAtLevel,
+  calculateAutoFillPercentage,
+} from '../utils/ratioDomain';
+
+export { calculateRealtimeRebalancing };
 
 // 대분류 기본 테마 색상 정의
 const MAJOR_COLORS = {
@@ -27,48 +37,6 @@ const SUB_LEVEL_COLORS = [
   '#14b8a6', // Teal
   '#6366f1', // Indigo
 ];
-
-
-/**
- * 실시간 리밸런싱 계산 로직
- */
-export const calculateRealtimeRebalancing = (hierarchy, additionalCash) => {
-  if (!hierarchy || hierarchy.length === 0) return [];
-
-  const totalCurrentValue = hierarchy.reduce((sum, major) => sum + (major.current_value || 0), 0);
-  const totalTargetValue = totalCurrentValue + additionalCash;
-
-  return hierarchy.map(major => {
-    const majorTargetAmt = totalTargetValue * ((major.target_percentage || 0) / 100);
-    const majorDiffAmt = majorTargetAmt - (major.current_value || 0);
-
-    return {
-      ...major,
-      target_amt: majorTargetAmt,
-      diff_amt: majorDiffAmt,
-      children: (major.children || []).map(sub => {
-        const subTargetAmt = majorTargetAmt * ((sub.target_percentage || 0) / 100);
-        const subDiffAmt = subTargetAmt - (sub.current_value || 0);
-
-        return {
-          ...sub,
-          target_amt: subTargetAmt,
-          diff_amt: subDiffAmt,
-          children: (sub.children || []).map(stock => {
-            const stockTargetAmt = subTargetAmt * ((stock.target_percentage || 0) / 100);
-            const stockDiffAmt = stockTargetAmt - (stock.valuation_krw || 0);
-
-            return {
-              ...stock,
-              target_amt: stockTargetAmt,
-              diff_amt: stockDiffAmt
-            };
-          })
-        };
-      })
-    };
-  });
-};
 
 /**
  * 파이차트의 각 조각 바깥으로 지시선과 텍스트 라벨을 그립니다.
@@ -357,13 +325,7 @@ const RatioCheckPage = () => {
 
   // 실시간 목표 비중 변경 헨들러
   const handleTargetChange = (name, value) => {
-    // 소수점 한자릿수까지만 입력 허용 (소수 둘째자리 이하 절사)
-    let valStr = value.toString();
-    const dotIdx = valStr.indexOf('.');
-    if (dotIdx !== -1 && valStr.length - dotIdx - 1 > 1) {
-      valStr = valStr.substring(0, dotIdx + 2);
-    }
-    const numValue = parseFloat(valStr) || 0;
+    const numValue = parseRatioInput(value);
     setEditingHierarchy(prev => prev.map(major => {
       if (level === 'root' && major.category_name === name) {
         return { ...major, target_percentage: numValue };
@@ -402,78 +364,25 @@ const RatioCheckPage = () => {
 
   // 잔여 비중 자동 채우기
   const handleAutoFill = (name) => {
-    let currentItems = [];
-    if (level === 'root') {
-      currentItems = editingHierarchy;
-    } else if (level === 'major') {
-      const majorNode = editingHierarchy.find(m => m.category_name === selectedMajorName);
-      currentItems = majorNode ? majorNode.children : [];
-    } else if (level === 'sub') {
-      const majorNode = editingHierarchy.find(m => m.category_name === selectedMajorName);
-      const subNode = majorNode ? majorNode.children.find(s => s.category_name === selectedSubName) : null;
-      currentItems = subNode ? subNode.children : [];
-    }
-
-    const otherSum = currentItems.reduce((sum, item) => {
-      const itemName = level === 'sub' ? (item.ticker || item.name) : item.category_name;
-      if (itemName === name) return sum;
-      return sum + (item.target_percentage || 0);
-    }, 0);
-
-    const fillValue = Math.round(Math.max(0, 100 - otherSum) * 10) / 10;
+    const currentItems = getItemsAtLevel(editingHierarchy, level, selectedMajorName, selectedSubName);
+    const fillValue = calculateAutoFillPercentage(currentItems, name, level);
     handleTargetChange(name, fillValue);
   };
 
   // 현재 레벨의 편집 중인 목표 비중 합산 계산
   const currentTotalPercentage = useMemo(() => {
-    let currentItems = [];
-    if (level === 'root') {
-      currentItems = editingHierarchy;
-    } else if (level === 'major') {
-      const majorNode = editingHierarchy.find(m => m.category_name === selectedMajorName);
-      currentItems = majorNode ? majorNode.children : [];
-    } else if (level === 'sub') {
-      const majorNode = editingHierarchy.find(m => m.category_name === selectedMajorName);
-      const subNode = majorNode ? majorNode.children.find(s => s.category_name === selectedSubName) : null;
-      currentItems = subNode ? subNode.children : [];
-    }
+    const currentItems = getItemsAtLevel(editingHierarchy, level, selectedMajorName, selectedSubName);
     return currentItems.reduce((sum, item) => sum + (item.target_percentage || 0), 0);
   }, [editingHierarchy, level, selectedMajorName, selectedSubName]);
 
   // 목표 비중 저장 핸들러
   const handleSaveTargets = async () => {
-    if (Math.abs(currentTotalPercentage - 100) > 0.001) {
+    if (!isRatioTotalValid(currentTotalPercentage)) {
       alert('비중 합계가 100%여야 저장이 가능합니다.');
       return;
     }
 
-    const flatTargets = [];
-    editingHierarchy.forEach(major => {
-      flatTargets.push({
-        category_name: major.category_name,
-        category_type: 'major',
-        target_percentage: major.target_percentage,
-        parent_category: null
-      });
-      
-      major.children.forEach(sub => {
-        flatTargets.push({
-          category_name: sub.category_name,
-          category_type: 'sub',
-          target_percentage: sub.target_percentage,
-          parent_category: major.category_name
-        });
-
-        sub.children.forEach(stock => {
-          flatTargets.push({
-            category_name: stock.ticker,
-            category_type: 'stock',
-            target_percentage: stock.target_percentage,
-            parent_category: sub.category_name
-          });
-        });
-      });
-    });
+    const flatTargets = flattenRatioTargets(editingHierarchy);
 
     try {
       await updateTargets(flatTargets);

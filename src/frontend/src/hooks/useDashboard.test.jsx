@@ -1,6 +1,6 @@
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { useDashboard } from './useDashboard';
+import { useDashboard, usePortfolioSummary } from './useDashboard';
 import { dashboardService } from '../services';
 
 vi.mock('../services', () => ({
@@ -105,5 +105,29 @@ describe('useDashboard 훅 테스트', () => {
     });
 
     expect(result.current.error).toBe('서버 통신 장애');
+  });
+
+  it('usePortfolioSummary는 getSummary만 호출하고 yearly/monthly/daily/snapshots는 호출하지 않아야 한다', async () => {
+    const { result } = renderHook(() => usePortfolioSummary());
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(dashboardService.getSummary).toHaveBeenCalledTimes(1);
+    expect(dashboardService.getYearly).not.toHaveBeenCalled();
+    expect(dashboardService.getMonthly).not.toHaveBeenCalled();
+    expect(dashboardService.getDaily).not.toHaveBeenCalled();
+    expect(dashboardService.getSnapshots).not.toHaveBeenCalled();
+    expect(result.current.data).toEqual(mockSummary);
+
+    await act(async () => {
+      const res = await result.current.refresh(true);
+      expect(res).toEqual({ status: 'success', message: '성공' });
+    });
+
+    expect(dashboardService.refresh).toHaveBeenCalledTimes(1);
+    expect(dashboardService.getSummary).toHaveBeenCalledTimes(2);
+    expect(dashboardService.getYearly).not.toHaveBeenCalled();
   });
 });

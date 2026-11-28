@@ -24,7 +24,7 @@ import {
   formatShortDateTick,
   renderNullTooltip,
   useAssetChartState,
-} from '../Dashboard/AssetChart';
+} from '../../utils/assetTrendDomain';
 
 /**
  * 모바일 자산 추이 및 수익 지수(Index) 시계열 차트 카드 컴포넌트 (클린 라이트 톤)

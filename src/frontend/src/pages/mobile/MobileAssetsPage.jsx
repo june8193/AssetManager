@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { RefreshCw, Wallet } from 'lucide-react';
-import { useDashboard } from '../../hooks/useDashboard';
+import { usePortfolioSummary } from '../../hooks/useDashboard';
 import { dbService } from '../../services';
 import { useMasking } from '../../contexts/MaskingContext';
 import { useMobileHeaderRefresh } from '../../contexts/MobileHeaderContext';
@@ -16,7 +16,7 @@ import MobileTransactionList from '../../components/mobile/MobileTransactionList
  * - 단일 헤더 새로고침 버튼 및 마스킹 연동
  */
 export default function MobileAssetsPage() {
-  const { data: dashboardData, loading: dashboardLoading, error: dashboardError, refresh } = useDashboard();
+  const { data: dashboardData, loading: dashboardLoading, error: dashboardError, refresh } = usePortfolioSummary();
   const [activeTab, setActiveTab] = useState('accounts'); // 'accounts' | 'transactions'
   const [transactions, setTransactions] = useState([]);
   const [assets, setAssets] = useState([]);

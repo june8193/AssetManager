@@ -914,4 +914,21 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
       });
     });
   });
+
+  it('최초 마운트 시 기준월 동기화로 인한 중복 API 호출이 발생하지 않아야 한다', async () => {
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByText('스타벅스 강남점')).toBeInTheDocument();
+    });
+
+    expect(expenseService.getStats).toHaveBeenCalledTimes(1);
+    expect(expenseService.getExpenses).toHaveBeenCalledTimes(1);
+    expect(expenseService.getExpenses).toHaveBeenCalledWith({
+      limit: 100,
+      offset: 0,
+      start_month: '2026-08',
+      end_month: '2026-08',
+    });
+  });
 });

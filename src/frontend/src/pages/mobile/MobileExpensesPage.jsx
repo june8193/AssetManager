@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Receipt,
   RefreshCw,
@@ -10,21 +10,21 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { expenseService } from '../../services/expenseService';
 import useFormatters from '../../hooks/useFormatters';
-import { getPastMonth } from '../../components/ExpensePeriodSelector';
+import { useExpenses } from '../../hooks/useExpenses';
+import {
+  EXPENSE_OWNER_OPTIONS,
+  EXPENSE_PRESET_OPTIONS,
+  normalizeCustomRange,
+} from '../../utils/expenseDomain';
 import { useMobileHeaderRefresh } from '../../contexts/MobileHeaderContext';
 import { MobileToast } from '../../components/mobile/MobileStatusFeedback';
 
-const OWNER_OPTIONS = ['전체', '장준', '성은'];
-const PRESET_OPTIONS = [
-  { id: '1m', label: '당월' },
-  { id: '3m', label: '3개월' },
-  { id: '6m', label: '6개월' },
-  { id: '1y', label: '1년' },
-  { id: 'ytd', label: '올해' },
-];
-const PAGE_SIZE = 100;
+const OWNER_OPTIONS = EXPENSE_OWNER_OPTIONS;
+const PRESET_OPTIONS = EXPENSE_PRESET_OPTIONS.map((p) => ({
+  id: p.id,
+  label: p.mobileLabel,
+}));
 
 /**
  * 모바일 전용 지출 관리 페이지 컴포넌트 (`/m/expenses`, 클린 라이트 톤)
@@ -38,11 +38,24 @@ const PAGE_SIZE = 100;
  */
 export default function MobileExpensesPage() {
   const { formatCurrency } = useFormatters();
+  const {
+    selectedOwner,
+    setSelectedOwner,
+    startMonth,
+    endMonth,
+    monthOptions,
+    stats,
+    expenses,
+    hasMore,
+    loading,
+    loadingMore,
+    error,
+    fetchData,
+    loadMore,
+    applyPreset,
+    applyPeriod,
+  } = useExpenses();
 
-  // 필터 상태
-  const [selectedOwner, setSelectedOwner] = useState('전체');
-  const [startMonth, setStartMonth] = useState('');
-  const [endMonth, setEndMonth] = useState('');
   const [activePreset, setActivePreset] = useState('1m');
 
   // 직접 지정 패널 상태
@@ -50,35 +63,10 @@ export default function MobileExpensesPage() {
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
-  // 데이터 상태
-  const [stats, setStats] = useState(null);
-  const [expenses, setExpenses] = useState([]);
-  const [hasMore, setHasMore] = useState(false);
-
-  // 로딩 및 인터랙션 상태
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  // 인터랙션 상태
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [error, setError] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
   const toastTimerRef = useRef(null);
-
-  // 최근 24개월 옵션 목록
-  const monthOptions = useMemo(() => {
-    const list = [];
-    const now = new Date();
-    let y = now.getFullYear();
-    let m = now.getMonth() + 1;
-    for (let i = 0; i < 24; i++) {
-      list.push(`${y}-${String(m).padStart(2, '0')}`);
-      m -= 1;
-      if (m === 0) {
-        m = 12;
-        y -= 1;
-      }
-    }
-    return list;
-  }, []);
 
   // 토스트 타이머 언마운트 시 클린업
   useEffect(() => {
@@ -88,44 +76,6 @@ export default function MobileExpensesPage() {
       }
     };
   }, []);
-
-  // 통계 및 거래 내역 데이터 로드 (첫 페이지)
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const statsParams = {};
-      if (startMonth) statsParams.start_month = startMonth;
-      if (endMonth) statsParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') statsParams.owner = selectedOwner;
-
-      const expenseParams = {
-        limit: PAGE_SIZE,
-        offset: 0,
-      };
-      if (startMonth) expenseParams.start_month = startMonth;
-      if (endMonth) expenseParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') expenseParams.owner = selectedOwner;
-
-      const [statsData, expenseList] = await Promise.all([
-        expenseService.getStats(statsParams),
-        expenseService.getExpenses(expenseParams),
-      ]);
-
-      setStats(statsData);
-      const items = expenseList || [];
-      setExpenses(items);
-      setHasMore(items.length >= PAGE_SIZE);
-    } catch (err) {
-      setError(err.message || '지출 데이터를 불러오는 중 오류가 발생했습니다.');
-    } finally {
-      setLoading(false);
-    }
-  }, [startMonth, endMonth, selectedOwner]);
-
-  useEffect(() => {
-    fetchData();
-  }, [startMonth, endMonth, selectedOwner]);
 
   // 새로고침 핸들러
   const handleRefresh = async () => {
@@ -158,26 +108,7 @@ export default function MobileExpensesPage() {
   const handlePresetClick = (presetId) => {
     setActivePreset(presetId);
     setIsCustomOpen(false);
-
-    const baseEnd = endMonth || stats?.end_month || monthOptions[0];
-    let newStart = baseEnd;
-    let newEnd = baseEnd;
-
-    if (presetId === '1m') {
-      newStart = baseEnd;
-    } else if (presetId === '3m') {
-      newStart = getPastMonth(baseEnd, 2);
-    } else if (presetId === '6m') {
-      newStart = getPastMonth(baseEnd, 5);
-    } else if (presetId === '1y') {
-      newStart = getPastMonth(baseEnd, 11);
-    } else if (presetId === 'ytd') {
-      const year = baseEnd.split('-')[0];
-      newStart = `${year}-01`;
-    }
-
-    setStartMonth(newStart);
-    setEndMonth(newEnd);
+    const { startMonth: newStart, endMonth: newEnd } = applyPreset(presetId);
     setCustomStart(newStart);
     setCustomEnd(newEnd);
   };
@@ -194,42 +125,18 @@ export default function MobileExpensesPage() {
 
   // 직접 지정 조회 실행
   const handleCustomApply = () => {
-    let finalStart = customStart;
-    let finalEnd = customEnd;
-    if (finalStart > finalEnd) {
-      finalEnd = finalStart;
-    }
-    setStartMonth(finalStart);
-    setEndMonth(finalEnd);
+    const { startMonth: finalStart, endMonth: finalEnd } = normalizeCustomRange(customStart, customEnd);
+    applyPeriod(finalStart, finalEnd);
     setActivePreset('custom');
     setIsCustomOpen(false);
   };
 
   // 거래 내역 더보기 (Load More 100건)
   const handleLoadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
     try {
-      const expenseParams = {
-        limit: PAGE_SIZE,
-        offset: expenses.length,
-      };
-      if (startMonth) expenseParams.start_month = startMonth;
-      if (endMonth) expenseParams.end_month = endMonth;
-      if (selectedOwner && selectedOwner !== '전체') expenseParams.owner = selectedOwner;
-
-      const nextList = await expenseService.getExpenses(expenseParams);
-      const nextItems = nextList || [];
-      if (nextItems.length > 0) {
-        setExpenses((prev) => [...prev, ...nextItems]);
-        setHasMore(nextItems.length >= PAGE_SIZE);
-      } else {
-        setHasMore(false);
-      }
+      await loadMore();
     } catch (err) {
       alert(`거래 추가 로드 실패: ${err.message}`);
-    } finally {
-      setLoadingMore(false);
     }
   };
 

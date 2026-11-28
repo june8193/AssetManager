@@ -4,7 +4,10 @@ import { useRatios } from '../../hooks/useRatios';
 import { useMasking } from '../../contexts/MaskingContext';
 import { useMobileHeaderRefresh } from '../../contexts/MobileHeaderContext';
 import { MobileToast, MobileErrorCard } from '../../components/mobile/MobileStatusFeedback';
-import { calculateRealtimeRebalancing } from '../RatioCheckPage';
+import {
+  calculateRealtimeRebalancing,
+  summarizeRebalancing,
+} from '../../utils/ratioDomain';
 import MobileRatioCard from '../../components/mobile/MobileRatioCard';
 import MobileRiskSection from '../../components/mobile/MobileRiskSection';
 
@@ -41,24 +44,10 @@ export default function MobileRatiosPage() {
     return calculateRealtimeRebalancing(hierarchy || [], 0);
   }, [hierarchy]);
 
-  const { totalCurrentValue, rebalanceAmount } = useMemo(() => {
-    if (!rebalancingResult || rebalancingResult.length === 0) {
-      return { totalCurrentValue: 0, rebalanceAmount: 0 };
-    }
-    const currentVal = rebalancingResult.reduce((sum, item) => sum + (item.current_value || 0), 0);
-
-    let needBuy = 0;
-    let overSold = 0;
-    rebalancingResult.forEach((major) => {
-      if (major.diff_amt > 0) needBuy += major.diff_amt;
-      else if (major.diff_amt < 0) overSold += Math.abs(major.diff_amt);
-    });
-
-    return {
-      totalCurrentValue: currentVal,
-      rebalanceAmount: Math.max(needBuy, overSold),
-    };
-  }, [rebalancingResult]);
+  const { totalCurrentValue, rebalanceAmount } = useMemo(
+    () => summarizeRebalancing(rebalancingResult),
+    [rebalancingResult]
+  );
 
   const handleRefresh = async () => {
     if (isRefreshing) return;

@@ -355,5 +355,22 @@ describe('MobileExpensesPage', () => {
       expect(screen.getByText('가맹점 1')).toBeInTheDocument();
     });
   });
+
+  it('최초 진입 시 통계 API가 반환한 기준월 범위로 거래 내역을 동기화 조회해야 한다', async () => {
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByText('스타벅스 강남점')).toBeInTheDocument();
+    });
+
+    expect(expenseService.getStats).toHaveBeenCalledTimes(1);
+    expect(expenseService.getExpenses).toHaveBeenCalledTimes(1);
+    expect(expenseService.getExpenses).toHaveBeenCalledWith({
+      limit: 100,
+      offset: 0,
+      start_month: '2026-08',
+      end_month: '2026-08',
+    });
+  });
 });
 

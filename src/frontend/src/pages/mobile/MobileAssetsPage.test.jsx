@@ -94,7 +94,7 @@ describe('MobileAssetsPage', () => {
   });
 
   it('로딩 중일 때 로딩 인디케이터/스켈레톤이 표시되어야 한다', async () => {
-    vi.spyOn(useDashboardModule, 'useDashboard').mockReturnValue({
+    vi.spyOn(useDashboardModule, 'usePortfolioSummary').mockReturnValue({
       data: null,
       loading: true,
       error: null,
@@ -118,7 +118,7 @@ describe('MobileAssetsPage', () => {
   });
 
   it('에러 발생 시 에러 메시지와 다시 시도 버튼이 표시되어야 한다', async () => {
-    vi.spyOn(useDashboardModule, 'useDashboard').mockReturnValue({
+    vi.spyOn(useDashboardModule, 'usePortfolioSummary').mockReturnValue({
       data: null,
       loading: false,
       error: '자산 정보 로드 실패',
@@ -145,7 +145,7 @@ describe('MobileAssetsPage', () => {
   });
 
   it('기본 [계좌별 자산] 탭에서 계좌 목록 카드들이 정상 렌더링되어야 한다', async () => {
-    vi.spyOn(useDashboardModule, 'useDashboard').mockReturnValue({
+    vi.spyOn(useDashboardModule, 'usePortfolioSummary').mockReturnValue({
       data: mockDashboardData,
       loading: false,
       error: null,
@@ -172,7 +172,7 @@ describe('MobileAssetsPage', () => {
   });
 
   it('[거래내역] 서브탭을 클릭하면 거래내역 목록이 표시되어야 한다', async () => {
-    vi.spyOn(useDashboardModule, 'useDashboard').mockReturnValue({
+    vi.spyOn(useDashboardModule, 'usePortfolioSummary').mockReturnValue({
       data: mockDashboardData,
       loading: false,
       error: null,
@@ -205,7 +205,7 @@ describe('MobileAssetsPage', () => {
   it('마스킹 활성화 시 상단 전체 자산 및 계좌 잔고가 마스킹(***)되어야 한다', async () => {
     localStorage.setItem('isMasked', 'true');
 
-    vi.spyOn(useDashboardModule, 'useDashboard').mockReturnValue({
+    vi.spyOn(useDashboardModule, 'usePortfolioSummary').mockReturnValue({
       data: mockDashboardData,
       loading: false,
       error: null,
@@ -237,7 +237,7 @@ describe('MobileAssetsPage', () => {
       message: '시세가 최신화되었습니다.',
     });
 
-    vi.spyOn(useDashboardModule, 'useDashboard').mockReturnValue({
+    vi.spyOn(useDashboardModule, 'usePortfolioSummary').mockReturnValue({
       data: mockDashboardData,
       loading: false,
       error: null,
@@ -269,7 +269,7 @@ describe('MobileAssetsPage', () => {
   });
 
   it('읽기 전용 페이지로 CUD(추가, 수정, 삭제) 버튼이 없어야 한다', async () => {
-    vi.spyOn(useDashboardModule, 'useDashboard').mockReturnValue({
+    vi.spyOn(useDashboardModule, 'usePortfolioSummary').mockReturnValue({
       data: mockDashboardData,
       loading: false,
       error: null,
