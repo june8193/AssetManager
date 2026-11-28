@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-"""티켓 05 마이그레이션 검증 테스트: PriceService 및 BenchmarkService의 MarketDataProvider 위임 전환.
-
-PriceService와 BenchmarkService가 MarketDataProvider, MarketCalendar, 어댑터들을 올바르게 활용하여
-기존의 모든 공개 메서드 시그니처와 반환 형식을 완벽하게 보장하는지 검증합니다.
-"""
+"""BenchmarkService 및 MarketDataProvider 마이그레이션 검증 테스트."""
 
 import pytest
 import datetime
@@ -12,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from src.backend.models import Asset, Watchlist, HistoricalPrice, ExchangeRate
 from src.backend.market import MarketDataProvider, MarketCalendar, FakeMarketAdapter
-from src.backend.services.price_service import PriceService
 from src.backend.services.benchmark_service import BenchmarkService
 
 
@@ -73,96 +68,6 @@ def fake_provider(db_session: Session):
 
 
 @pytest.mark.asyncio
-async def test_price_service_market_open_delegation():
-    """PriceService의 장운영 여부 판별이 MarketCalendar로 위임되는지 검증합니다."""
-    service = PriceService()
-    assert isinstance(service.is_us_market_open(), bool)
-    assert isinstance(service.is_kr_market_open(), bool)
-
-
-@pytest.mark.asyncio
-async def test_price_service_get_prices_via_provider(db_session: Session, fake_provider: MarketDataProvider):
-    """PriceService의 get_kr_prices 및 get_us_prices가 Provider를 통해 정상 동작하는지 검증합니다."""
-    service = PriceService(provider=fake_provider)
-
-    kr_prices = await service.get_kr_prices(["005930", "000660"], force_update=True)
-    assert len(kr_prices) == 2
-    assert kr_prices[0]["stock_code"] == "005930"
-    assert kr_prices[0]["current_price"] == 70000.0
-    assert kr_prices[1]["stock_code"] == "000660"
-    assert kr_prices[1]["current_price"] == 180000.0
-
-    us_prices = await service.get_us_prices(["AAPL", "MSFT"], force_update=True)
-    assert len(us_prices) == 2
-    assert us_prices[0]["stock_code"] == "AAPL"
-    assert us_prices[0]["current_price"] == 180.0
-    assert us_prices[1]["stock_code"] == "MSFT"
-    assert us_prices[1]["current_price"] == 420.0
-
-
-@pytest.mark.asyncio
-async def test_price_service_get_historical_single_price(fake_provider: MarketDataProvider):
-    """PriceService의 get_kr_historical_price 및 get_us_historical_price 검증."""
-    service = PriceService(provider=fake_provider)
-
-    kr_price = await service.get_kr_historical_price("005930", "2026-06-16")
-    assert kr_price == 71000.0
-
-    us_price = await service.get_us_historical_price("AAPL", "2026-06-16")
-    assert us_price == 182.0
-
-
-@pytest.mark.asyncio
-async def test_price_service_get_stock_name(fake_provider: MarketDataProvider):
-    """PriceService의 get_stock_name이 Provider를 통해 정상 조회되는지 검증."""
-    service = PriceService(provider=fake_provider)
-
-    kr_name = await service.get_stock_name("005930", country="KR")
-    assert kr_name == "삼성전자"
-
-    us_name = await service.get_stock_name("AAPL", country="US")
-    assert us_name == "Apple Inc."
-
-
-@pytest.mark.asyncio
-async def test_price_service_get_historical_prices_with_cache(db_session: Session, fake_provider: MarketDataProvider):
-    """PriceService의 get_historical_prices_with_cache가 날짜 오름차순 리스트를 정상 반환하는지 검증."""
-    service = PriceService(provider=fake_provider)
-
-    start_date = datetime.date(2026, 6, 15)
-    end_date = datetime.date(2026, 6, 17)
-
-    kr_hist = await service.get_historical_prices_with_cache(
-        db=db_session,
-        ticker="005930",
-        start_date=start_date,
-        end_date=end_date,
-        country="KR",
-    )
-    assert len(kr_hist) == 3
-    assert kr_hist[0]["price_date"] == start_date
-    assert kr_hist[0]["close_price"] == 70000.0
-    assert kr_hist[1]["price_date"] == datetime.date(2026, 6, 16)
-    assert kr_hist[1]["close_price"] == 71000.0
-    assert kr_hist[2]["price_date"] == end_date
-    assert kr_hist[2]["close_price"] == 72000.0
-
-
-@pytest.mark.asyncio
-async def test_price_service_fetch_and_save_exchange_rate(db_session: Session, fake_provider: MarketDataProvider):
-    """PriceService의 fetch_and_save_exchange_rate가 환율을 조회하고 DB에 저장하는지 검증."""
-    service = PriceService(provider=fake_provider)
-    target_date = datetime.date(2026, 6, 15)
-
-    rate = await service.fetch_and_save_exchange_rate(db_session, target_date)
-    assert rate == 1350.0
-
-    saved = db_session.query(ExchangeRate).filter_by(date=target_date, currency="USD").first()
-    assert saved is not None
-    assert saved.rate == 1350.0
-
-
-@pytest.mark.asyncio
 async def test_benchmark_service_get_historical_prices_via_provider(db_session: Session, fake_provider: MarketDataProvider):
     """BenchmarkService가 MarketDataProvider를 통해 시세를 조회하고 List[HistoricalPrice]를 반환하는지 검증."""
     service = BenchmarkService(db=db_session, provider=fake_provider)
@@ -204,21 +109,6 @@ async def test_benchmark_service_cumulative_returns_with_provider(db_session: Se
     assert "datasets" in result
     assert "alpha_summaries" in result
     assert len(result["datasets"]) == 2
-
-
-@pytest.mark.asyncio
-async def test_price_service_get_historical_price_forward_fill_on_weekend(fake_provider: MarketDataProvider):
-    """주말(2026-06-20 토요일) 단일 일자 종가 요청 시 직전 금요일(2026-06-19) 종가가 Forward-fill되어 반환되는지 검증."""
-    # 금요일 종가 주입
-    fri_date = datetime.date(2026, 6, 19)
-    sat_date = datetime.date(2026, 6, 20)
-    adapter = fake_provider.get_adapter("KR")
-    if isinstance(adapter, FakeMarketAdapter):
-        adapter.set_historical_price("005930", fri_date, 73500.0)
-
-    service = PriceService(provider=fake_provider)
-    price = await service.get_kr_historical_price("005930", "2026-06-20")
-    assert price == 73500.0
 
 
 @pytest.mark.asyncio

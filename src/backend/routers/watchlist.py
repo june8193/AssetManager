@@ -4,8 +4,8 @@ from pydantic import BaseModel, ConfigDict
 from typing import List, Dict, Any
 
 from ..database import get_db
+from ..market import MarketDataProvider, get_market_provider
 from ..models import Watchlist
-from ..services.price_service import price_service
 
 router = APIRouter(
     prefix="/api/watchlist",
@@ -60,18 +60,18 @@ def get_watchlist(country: str = "KR", db: Session = Depends(get_db)):
     return db.query(Watchlist).filter(Watchlist.country == country.upper()).all()
 
 @router.get("/prices", response_model=List[PriceResponse])
-async def get_watchlist_prices(country: str = "KR", db: Session = Depends(get_db)):
+async def get_watchlist_prices(
+    country: str = "KR",
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
+):
     """관심종목의 실시간 시세(현재가, 등락률)를 조회하여 반환합니다."""
     items = db.query(Watchlist).filter(Watchlist.country == country.upper()).all()
     if not items:
         return []
-    
+
     codes = [item.stock_code for item in items]
-    
-    if country.upper() == "US":
-        return await price_service.get_us_prices(codes)
-    else:
-        return await price_service.get_kr_prices(codes)
+    return await provider.get_current_prices_bulk(codes, country=country.upper())
 
 @router.post("", response_model=WatchlistResponse, status_code=status.HTTP_201_CREATED)
 async def add_to_watchlist(item: WatchlistCreate, db: Session = Depends(get_db)):

@@ -98,25 +98,13 @@ def setup_benchmark_data(db_session):
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.price_service.price_service.get_kr_prices")
-@patch("src.backend.services.price_service.price_service.get_us_prices")
 async def test_get_benchmark_dashboard_api(
-    mock_get_us_prices,
-    mock_get_kr_prices,
     setup_benchmark_data,
     db_session
 ):
     """대시보드 API 엔드포인트(/api/benchmark)가 정상 데이터를 반환하는지 테스트합니다."""
     today = datetime.date.today()
     d3 = today
-
-    # 실시간 현재가 모킹
-    mock_get_kr_prices.return_value = [
-        {"stock_code": "005930", "current_price": 72000.0}
-    ]
-    mock_get_us_prices.return_value = [
-        {"stock_code": "AAPL", "current_price": 180.0}
-    ]
 
     response = client.get("/api/benchmark?period=1M")
 
@@ -155,11 +143,7 @@ async def test_get_benchmark_dashboard_api(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.price_service.price_service.get_kr_prices")
-@patch("src.backend.services.price_service.price_service.get_us_prices")
 async def test_get_benchmark_dashboard_api_with_missing_last_snapshot(
-    mock_get_us_prices,
-    mock_get_kr_prices,
     db_session
 ):
     """최종일에 포트폴리오 스냅샷이 누락된 경우, API 응답의 portfolio.ytd_return이 None이 아니라 최근 유효값을 반환하는지 테스트합니다."""
@@ -196,9 +180,6 @@ async def test_get_benchmark_dashboard_api_with_missing_last_snapshot(
             db_session.add(p)
 
     db_session.commit()
-
-    mock_get_kr_prices.return_value = []
-    mock_get_us_prices.return_value = []
 
     response = client.get("/api/benchmark?period=1M")
     assert response.status_code == 200

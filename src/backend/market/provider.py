@@ -8,6 +8,7 @@
 import datetime
 import logging
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,8 @@ class MarketDataProvider:
     """통합 마켓 데이터 단일 진입점 파사드 클래스입니다."""
 
     CASH_TICKERS = {"KRW", "USD"}
+    EXCHANGE_RATE_FETCH_START_HOUR = 9
+    EXCHANGE_RATE_FETCH_START_MINUTE = 30
 
     @classmethod
     def is_cash_ticker(cls, ticker: str) -> bool:
@@ -224,6 +227,7 @@ class MarketDataProvider:
         country: Optional[str] = None,
         force_update: bool = False,
         country_map: Optional[Dict[str, str]] = None,
+        price_date: Optional[datetime.date] = None,
     ) -> List[Dict[str, Any]]:
         """복수 종목의 현재가를 일괄 조회하고 입력된 티커 순서를 보존하여 반환합니다.
 
@@ -232,6 +236,7 @@ class MarketDataProvider:
             country (Optional[str]): 공통 국가 코드 (미지정 시 종목별 자동 판정)
             force_update (bool): 캐시 무시 및 강제 갱신 여부
             country_map (Optional[Dict[str, str]]): 티커별 명시적 국가 코드 매핑
+            price_date (Optional[datetime.date]): 캐시 저장 기준일 (미지정 시 오늘 날짜)
 
         Returns:
             List[Dict[str, Any]]: 현재가 정보 목록
@@ -239,6 +244,7 @@ class MarketDataProvider:
         if not tickers:
             return []
 
+        cache_date = price_date or datetime.date.today()
         result_map: Dict[str, Dict[str, Any]] = {}
         to_fetch: Dict[str, List[str]] = {}
 
@@ -257,7 +263,7 @@ class MarketDataProvider:
 
             hit_cache = False
             if not force_update and not is_open:
-                last_price = self.cache.get_last_known_price(ticker, datetime.date.today())
+                last_price = self.cache.get_last_known_price(ticker, cache_date)
                 if last_price is not None and last_price > 0:
                     result_map[ticker] = {
                         "stock_code": ticker,
@@ -282,7 +288,7 @@ class MarketDataProvider:
                 change_rate = float(item.get("change_rate", 0.0))
                 if code:
                     if price > 0:
-                        self.cache.upsert_prices(code, [{"price_date": datetime.date.today(), "close_price": price}])
+                        self.cache.upsert_prices(code, [{"price_date": cache_date, "close_price": price}])
                     result_map[code] = {
                         "stock_code": code,
                         "current_price": price,
@@ -691,6 +697,130 @@ class MarketDataProvider:
         resolved_country = self.resolve_country(ticker, country)
         adapter = self.get_adapter(resolved_country)
         return await adapter.get_shares_outstanding(ticker)
+
+    async def refresh_all_market_prices(
+        self,
+        is_manual: bool = False,
+        now: Optional[datetime.datetime] = None,
+        task_manager: Any = None,
+    ) -> Dict[str, Any]:
+        """지수, 보유 자산, 관심 종목 시세 및 환율을 국가별 기준일에 맞춰 일괄 갱신합니다.
+
+        Args:
+            is_manual (bool): 수동 시세 새로고침 여부 (True일 경우 환율 자동 수집 제외)
+            now (Optional[datetime.datetime]): 기준 일시 (미지정 시 현재 KST 시각)
+            task_manager (Any): 환율 수집 상태 기록용 태스크 매니저 (선택)
+
+        Returns:
+            Dict[str, Any]: {"kr_updated": int, "us_updated": int, "skipped": bool}
+        """
+        from src.backend.models import Asset, ExchangeRate, Watchlist
+
+        seoul_tz = ZoneInfo("Asia/Seoul")
+        ny_tz = ZoneInfo("America/New_York")
+        if now is None:
+            now_kst = datetime.datetime.now(seoul_tz)
+        elif now.tzinfo is None:
+            now_kst = now.replace(tzinfo=seoul_tz)
+        else:
+            now_kst = now.astimezone(seoul_tz)
+        now_est = now_kst.astimezone(ny_tz)
+
+        today_kr = now_kst.date()
+        today_us = now_est.date()
+
+        is_kr_holiday = self.calendar.is_market_holiday(today_kr, "KR")
+        is_us_holiday = self.calendar.is_market_holiday(today_us, "US")
+
+        # 한국시간 오전 9시 30분 이후이며 수동 갱신이 아니고 한국 영업일일 때 당일 환율 자동 수집
+        is_after_fetch_time = (
+            now_kst.hour > self.EXCHANGE_RATE_FETCH_START_HOUR
+            or (
+                now_kst.hour == self.EXCHANGE_RATE_FETCH_START_HOUR
+                and now_kst.minute >= self.EXCHANGE_RATE_FETCH_START_MINUTE
+            )
+        )
+        if not is_manual and is_after_fetch_time and not is_kr_holiday:
+            try:
+                exists = (
+                    self.db.query(ExchangeRate)
+                    .filter(
+                        ExchangeRate.date == today_kr,
+                        ExchangeRate.currency == "USD",
+                    )
+                    .first()
+                )
+                if not exists:
+                    rate_res = await self.get_exchange_rate(
+                        sell_currency="USD",
+                        buy_currency="KRW",
+                        target_date=today_kr,
+                        force_update=True,
+                    )
+                    if task_manager is not None:
+                        if rate_res is not None and rate_res > 0.0:
+                            task_manager.update_task_success("exchange_rate_update")
+                        else:
+                            err_msg = f"{today_kr} 자 키움 API 환율 자동 수집 실패 (오전 9시 30분 시도)"
+                            task_manager.update_task_error("exchange_rate_update", err_msg)
+            except Exception as e:
+                logger.error("백그라운드 환율 업데이트 중 오류: %s", e)
+                if task_manager is not None:
+                    task_manager.update_task_error("exchange_rate_update", str(e))
+
+        if is_kr_holiday and is_us_holiday:
+            logger.info("한국(%s) 및 미국(%s) 모두 휴장일입니다. 백그라운드 시세 업데이트를 생략합니다.", today_kr, today_us)
+            return {"kr_updated": 0, "us_updated": 0, "skipped": True}
+
+        db_assets = self.db.query(Asset).filter(Asset.major_category != "현금").all()
+        db_watchlist = self.db.query(Watchlist).all()
+
+        kr_codes = set()
+        us_symbols = set()
+
+        if not is_kr_holiday:
+            kr_codes.update(["^KS11", "^KQ11"])
+        if not is_us_holiday:
+            us_symbols.update(["^GSPC", "^IXIC"])
+
+        for asset in db_assets:
+            if asset.country == "KR" and not is_kr_holiday:
+                kr_codes.add(asset.ticker)
+            elif asset.country == "US" and not is_us_holiday:
+                us_symbols.add(asset.ticker)
+
+        for item in db_watchlist:
+            if item.country == "KR" and not is_kr_holiday:
+                kr_codes.add(item.stock_code)
+            elif item.country == "US" and not is_us_holiday:
+                us_symbols.add(item.stock_code)
+
+        updated_counts = {"KR": 0, "US": 0}
+        market_batches = (
+            ("KR", kr_codes, today_kr, "한국"),
+            ("US", us_symbols, today_us, "미국"),
+        )
+        for country_code, codes, ref_date, label in market_batches:
+            if not codes:
+                continue
+            try:
+                res = await self.get_current_prices_bulk(
+                    sorted(codes),
+                    country=country_code,
+                    force_update=True,
+                    price_date=ref_date,
+                )
+                updated_counts[country_code] = sum(
+                    1 for item in res if item.get("current_price", 0.0) > 0.0
+                )
+            except Exception as e:
+                logger.error("%s 주식/지수 백그라운드 시세 업데이트 실패: %s", label, e)
+
+        return {
+            "kr_updated": updated_counts["KR"],
+            "us_updated": updated_counts["US"],
+            "skipped": False,
+        }
 
 
 def create_default_market_provider(db: Session) -> MarketDataProvider:

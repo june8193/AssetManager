@@ -4,8 +4,8 @@
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 
+from ..market import MarketDataProvider, create_default_market_provider
 from ..models import Asset, VALID_CATEGORIES
-from .price_service import price_service
 
 
 # 현금 자산 티커에 대한 기본 명칭 매핑
@@ -18,13 +18,15 @@ CASH_TICKER_NAMES = {
 class AssetService:
     """자산(Asset) 마스터의 생성, 조회, 수정, 삭제 및 도메인 유효성 검증을 캡슐화한 서비스 클래스입니다."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, provider: Optional[MarketDataProvider] = None):
         """AssetService를 초기화합니다.
 
         Args:
             db (Session): SQLAlchemy 데이터베이스 세션
+            provider (Optional[MarketDataProvider]): 마켓 데이터 프로바이더 (선택)
         """
         self.db = db
+        self.provider = provider or create_default_market_provider(db)
 
     def get_all_assets(self) -> List[Asset]:
         """전체 자산 마스터 목록을 ID 내림차순으로 조회합니다.
@@ -220,7 +222,7 @@ class AssetService:
             raise ValueError("지원하지 않는 현금 티커입니다.")
 
         # 3. 주식 시장 실시간 종목명 조회
-        name = await price_service.get_stock_name(ticker, country)
+        name = await self.provider.get_stock_name(ticker, country=country)
         if not name:
             raise LookupError("해당 국가의 주식시장에서 종목을 찾을 수 없습니다.")
 

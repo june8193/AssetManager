@@ -23,9 +23,6 @@ def sector_service(db_session: Session):
 async def test_manage_sector_etf(sector_service: SectorService, db_session: Session):
     """대표 ETF 추가, 조회, 삭제 기능을 테스트합니다."""
     # 1. ETF 추가 테스트
-    # Mock price_service.get_stock_name이 동작한다고 가정하고 추가
-    # 실제 API 호출을 방지하기 위해 가짜 메서드 래핑 또는 mock 사용 필요할 수 있음
-    # 여기서는 직접 추가 로직을 호출
     # 단일 종목 추가
     etf = await sector_service.add_sector_etf(ticker="069500", name="KODEX 200", country="KR")
     assert etf.ticker == "069500"

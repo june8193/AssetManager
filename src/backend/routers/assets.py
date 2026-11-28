@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..market import MarketDataProvider, get_market_provider
 from ..schemas import AssetSchema
 from ..services.asset_service import AssetService
 
@@ -15,16 +16,20 @@ router = APIRouter(
 )
 
 
-def get_asset_service(db: Session = Depends(get_db)) -> AssetService:
+def get_asset_service(
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
+) -> AssetService:
     """AssetService 인스턴스를 주입하는 의존성 팩토리 함수입니다.
 
     Args:
         db (Session): 데이터베이스 세션
+        provider (MarketDataProvider): 마켓 데이터 프로바이더
 
     Returns:
-        AssetService: 데이터베이스 세션이 바인딩된 자산 서비스 인스턴스
+        AssetService: 데이터베이스 세션과 프로바이더가 바인딩된 자산 서비스 인스턴스
     """
-    return AssetService(db)
+    return AssetService(db, provider=provider)
 
 
 @router.get("/assets", response_model=List[AssetSchema])

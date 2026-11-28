@@ -1,16 +1,19 @@
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch
+
 from src.backend.main import app
+from src.backend.market import get_market_provider
 from src.backend.models import Watchlist
 
 client = TestClient(app)
+
 
 def test_get_watchlist_empty(db_session):
     """관심종목이 없을 때 빈 리스트를 반환하는지 확인합니다."""
     response = client.get("/api/watchlist?country=KR")
     assert response.status_code == 200
     assert response.json() == []
+
 
 def test_add_to_watchlist(db_session):
     """관심종목 추가 기능이 정상 동작하는지 확인합니다."""
@@ -23,55 +26,52 @@ def test_add_to_watchlist(db_session):
     assert response.status_code == 201
     assert response.json()["stock_code"] == "005930"
 
+
 @pytest.mark.asyncio
-@patch("src.backend.services.price_service.price_service.get_kr_prices")
-async def test_get_watchlist_prices_kr(mock_get_prices, db_session):
-    """국내 주식 시세 조회 API가 정상 동작하는지 확인합니다."""
-    # 데이터 준비
+async def test_get_watchlist_prices_kr(db_session, fake_market_provider):
+    """국내 주식 시세 조회 API가 MarketDataProvider를 통해 정상 동작하는지 확인합니다."""
     db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
     db_session.commit()
-    
-    # Mock 설정
-    mock_get_prices.return_value = [
-        {"stock_code": "005930", "current_price": 70000.0, "change_rate": 1.5}
-    ]
-    
-    response = client.get("/api/watchlist/prices?country=KR")
+
+    app.dependency_overrides[get_market_provider] = lambda: fake_market_provider
+    try:
+        response = client.get("/api/watchlist/prices?country=KR")
+    finally:
+        app.dependency_overrides.pop(get_market_provider, None)
+
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 1
     assert data[0]["stock_code"] == "005930"
     assert data[0]["current_price"] == 70000.0
 
+
 @pytest.mark.asyncio
-@patch("src.backend.services.price_service.price_service.get_us_prices")
-async def test_get_watchlist_prices_us(mock_get_prices, db_session):
-    """미국 주식 시세 조회 API가 정상 동작하는지 확인합니다."""
-    # 데이터 준비
+async def test_get_watchlist_prices_us(db_session, fake_market_provider):
+    """미국 주식 시세 조회 API가 MarketDataProvider를 통해 정상 동작하는지 확인합니다."""
     db_session.add(Watchlist(stock_code="AAPL", stock_name="Apple", country="US"))
     db_session.commit()
-    
-    # Mock 설정
-    mock_get_prices.return_value = [
-        {"stock_code": "AAPL", "current_price": 180.0, "change_rate": 0.5}
-    ]
-    
-    response = client.get("/api/watchlist/prices?country=US")
+
+    app.dependency_overrides[get_market_provider] = lambda: fake_market_provider
+    try:
+        response = client.get("/api/watchlist/prices?country=US")
+    finally:
+        app.dependency_overrides.pop(get_market_provider, None)
+
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 1
     assert data[0]["stock_code"] == "AAPL"
     assert data[0]["current_price"] == 180.0
 
+
 def test_remove_from_watchlist(db_session):
     """관심종목 삭제 기능이 정상 동작하는지 확인합니다."""
-    # 데이터 준비
     db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
     db_session.commit()
-    
+
     response = client.delete("/api/watchlist/005930")
     assert response.status_code == 204
-    
-    # 삭제 확인
+
     check_res = client.get("/api/watchlist?country=KR")
     assert len(check_res.json()) == 0

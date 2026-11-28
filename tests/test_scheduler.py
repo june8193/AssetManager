@@ -1,124 +1,142 @@
-import pytest
 import datetime
-from unittest.mock import patch, AsyncMock, MagicMock
+import pytest
 from sqlalchemy.orm import Session
 
-from src.backend.models import Asset, Watchlist, HistoricalPrice
-from src.backend.services.price_service import price_service
+from src.backend.market import FakeMarketAdapter, MarketDataProvider
+from src.backend.models import Asset, HistoricalPrice, Watchlist
 
 
 @pytest.mark.asyncio
-async def test_is_market_holiday():
-    """휴장일 판별 헬퍼 함수가 정상적으로 동작하는지 검증합니다."""
-    # 1. 주말 판정 (외부 API 호출 없이 주말 판정)
-    sat = datetime.date(2026, 6, 27)  # 토요일
-    assert await price_service.is_market_holiday(sat, "KR") is True
-    assert await price_service.is_market_holiday(sat, "US") is True
-
-    # 2. 키움 API 질의 시 영업일(False) 리턴
-    wed = datetime.date(2026, 6, 24)  # 수요일
-    with patch.object(price_service, "_query_kiwoom_holiday_api", new_callable=AsyncMock, return_value=False):
-        assert await price_service.is_market_holiday(wed, "KR") is False
-        assert await price_service.is_market_holiday(wed, "US") is False
-
-    # 3. 키움 API 질의 시 휴장일(True) 리턴
-    labor_day = datetime.date(2026, 5, 1)
-    with patch.object(price_service, "_query_kiwoom_holiday_api", new_callable=AsyncMock, return_value=True):
-        assert await price_service.is_market_holiday(labor_day, "KR") is True
-        assert await price_service.is_market_holiday(labor_day, "US") is True
-
-    # 4. 키움 API 호출 실패(None) 시 RuntimeError 예외 발생 검증
-    with patch.object(price_service, "_query_kiwoom_holiday_api", new_callable=AsyncMock, return_value=None):
-        with pytest.raises(RuntimeError):
-            await price_service.is_market_holiday(wed, "KR")
-
-
-@pytest.mark.asyncio
-async def test_update_all_market_prices_normal_day(db_session: Session):
-    """영업일일 때 지수, 보유자산, 관심종목의 가격 정보가 DB에 정상 적재되는지 검증합니다."""
+async def test_refresh_all_market_prices_normal_day_no_duplicate_writes(
+    db_session: Session,
+    spy_market_adapter,
+):
+    """영업일 일괄 갱신 시 KR/US 기준일별로 1회씩만 조회·적재되고 현금 티커는 제외되는지 검증합니다."""
     asset_kr = Asset(ticker="005930", name="삼성전자", major_category="주식", sub_category="알파(성장)", country="KR")
     asset_us = Asset(ticker="AAPL", name="애플", major_category="주식", sub_category="코어(지수)", country="US")
     asset_cash = Asset(ticker="KRW", name="원화예수금", major_category="현금", sub_category="원화예수금", country="KR")
-    
+
     watchlist_kr = Watchlist(stock_code="000660", stock_name="SK하이닉스", country="KR")
     watchlist_us = Watchlist(stock_code="MSFT", stock_name="마이크로소프트", country="US")
 
     db_session.add_all([asset_kr, asset_us, asset_cash, watchlist_kr, watchlist_us])
     db_session.commit()
 
-    today = datetime.date(2026, 6, 24)
+    kr_adapter = spy_market_adapter()
+    kr_adapter.set_current_price("005930", 75000.0, 1.2)
+    kr_adapter.set_current_price("000660", 180000.0, -0.5)
 
-    mock_get_kr = AsyncMock(return_value=[
-        {"stock_code": "005930", "current_price": 75000.0, "change_rate": 1.2},
-        {"stock_code": "000660", "current_price": 180000.0, "change_rate": -0.5}
-    ])
-    mock_get_us = AsyncMock(return_value=[
-        {"stock_code": "^KS11", "current_price": 2750.0, "change_rate": 0.5},
-        {"stock_code": "^KQ11", "current_price": 850.0, "change_rate": -0.2},
-        {"stock_code": "^GSPC", "current_price": 5400.0, "change_rate": 0.8},
-        {"stock_code": "^IXIC", "current_price": 17500.0, "change_rate": 1.1},
-        {"stock_code": "AAPL", "current_price": 185.0, "change_rate": 0.3},
-        {"stock_code": "MSFT", "current_price": 420.0, "change_rate": -0.4}
-    ])
+    us_adapter = spy_market_adapter()
+    us_adapter.set_current_price("^KS11", 2750.0, 0.5)
+    us_adapter.set_current_price("^KQ11", 850.0, -0.2)
+    us_adapter.set_current_price("^GSPC", 5400.0, 0.8)
+    us_adapter.set_current_price("^IXIC", 17500.0, 1.1)
+    us_adapter.set_current_price("AAPL", 185.0, 0.3)
+    us_adapter.set_current_price("MSFT", 420.0, -0.4)
 
-    with patch.object(price_service, "get_kr_prices", mock_get_kr), \
-         patch.object(price_service, "get_us_prices", mock_get_us), \
-         patch.object(price_service, "_get_today", return_value=today), \
-         patch.object(price_service, "_get_now", return_value=datetime.datetime(2026, 6, 24, 10, 0, 0)), \
-         patch.object(price_service, "_query_kiwoom_holiday_api", new_callable=AsyncMock, return_value=False):
+    provider = MarketDataProvider(
+        db=db_session,
+        kr_adapter=kr_adapter,
+        us_adapter=us_adapter,
+    )
 
-        await price_service.update_all_market_prices()
+    # KST 2026-06-24 10:00 -> 한국 기준일 2026-06-24, 미국(EDT) 기준일 2026-06-23
+    now_kst = datetime.datetime(2026, 6, 24, 10, 0, 0)
+    today_kr = datetime.date(2026, 6, 24)
+    today_us = datetime.date(2026, 6, 23)
 
-        ks = db_session.query(HistoricalPrice).filter_by(ticker="^KS11", price_date=today).first()
-        assert ks is not None
-        assert ks.close_price == 2750.0
+    await provider.refresh_all_market_prices(is_manual=True, now=now_kst)
 
-        samsung = db_session.query(HistoricalPrice).filter_by(ticker="005930", price_date=today).first()
-        assert samsung is not None
-        assert samsung.close_price == 75000.0
+    # 한국 주식/지수는 today_kr로, 미국 주식/지수는 today_us로만 1건씩 적재되어야 함 (중복 적재 없음)
+    ks_rows = db_session.query(HistoricalPrice).filter_by(ticker="^KS11").all()
+    assert len(ks_rows) == 1
+    assert ks_rows[0].price_date == today_kr
+    assert ks_rows[0].close_price == 2750.0
 
-        aapl = db_session.query(HistoricalPrice).filter_by(ticker="AAPL", price_date=today).first()
-        assert aapl is not None
-        assert aapl.close_price == 185.0
+    samsung_rows = db_session.query(HistoricalPrice).filter_by(ticker="005930").all()
+    assert len(samsung_rows) == 1
+    assert samsung_rows[0].price_date == today_kr
+    assert samsung_rows[0].close_price == 75000.0
 
-        krw = db_session.query(HistoricalPrice).filter_by(ticker="KRW", price_date=today).first()
-        assert krw is None
+    aapl_rows = db_session.query(HistoricalPrice).filter_by(ticker="AAPL").all()
+    assert len(aapl_rows) == 1
+    assert aapl_rows[0].price_date == today_us
+    assert aapl_rows[0].close_price == 185.0
+
+    gspc_rows = db_session.query(HistoricalPrice).filter_by(ticker="^GSPC").all()
+    assert len(gspc_rows) == 1
+    assert gspc_rows[0].price_date == today_us
+    assert gspc_rows[0].close_price == 5400.0
+
+    # 현금 티커는 적재되지 않아야 함
+    assert db_session.query(HistoricalPrice).filter_by(ticker="KRW").first() is None
+
+    # 어댑터 호출 횟수 검증: KR 1회(주식), US 2회(KR 지수 1회 + US 주식/지수 1회)
+    assert len(kr_adapter.current_price_calls) == 1
+    assert set(kr_adapter.current_price_calls[0]) == {"005930", "000660"}
+    assert len(us_adapter.current_price_calls) == 2
 
 
 @pytest.mark.asyncio
-async def test_update_all_market_prices_kr_holiday(db_session: Session):
-    """한국 휴장일인 경우 한국 지수/자산 업데이트는 생략하고 미국 지수/자산만 업데이트되는지 검증합니다."""
+async def test_refresh_all_market_prices_kr_holiday(
+    db_session: Session,
+    spy_market_adapter,
+):
+    """한국 휴장일(근로자의 날)인 경우 한국 지수/자산은 생략하고 미국 지수/자산만 갱신되는지 검증합니다."""
     asset_kr = Asset(ticker="005930", name="삼성전자", major_category="주식", sub_category="알파(성장)", country="KR")
     asset_us = Asset(ticker="AAPL", name="애플", major_category="주식", sub_category="코어(지수)", country="US")
     db_session.add_all([asset_kr, asset_us])
     db_session.commit()
 
-    today = datetime.date(2026, 5, 1)
+    kr_adapter = spy_market_adapter()
+    us_adapter = spy_market_adapter()
+    us_adapter.set_current_price("^GSPC", 5000.0, 0.5)
+    us_adapter.set_current_price("^IXIC", 16000.0, 0.8)
+    us_adapter.set_current_price("AAPL", 170.0, 0.2)
 
-    mock_get_kr = AsyncMock()
-    mock_get_us = AsyncMock(return_value=[
-        {"stock_code": "^GSPC", "current_price": 5000.0, "change_rate": 0.5},
-        {"stock_code": "^IXIC", "current_price": 16000.0, "change_rate": 0.8},
-        {"stock_code": "AAPL", "current_price": 170.0, "change_rate": 0.2}
-    ])
+    provider = MarketDataProvider(
+        db=db_session,
+        kr_adapter=kr_adapter,
+        us_adapter=us_adapter,
+    )
 
-    async def mock_kiwoom_holiday(target_date, country):
-        return True if country == "KR" else False
+    # KST 2026-05-01 23:00 (한국: 5/1 근로자의 날 휴장, 미국 EDT: 5/1 10:00 영업일)
+    now_kst = datetime.datetime(2026, 5, 1, 23, 0, 0)
+    today_us = datetime.date(2026, 5, 1)
 
-    with patch.object(price_service, "get_kr_prices", mock_get_kr), \
-         patch.object(price_service, "get_us_prices", mock_get_us), \
-         patch.object(price_service, "_get_today", return_value=today), \
-         patch.object(price_service, "_get_now", return_value=datetime.datetime(2026, 5, 1, 10, 0, 0)), \
-         patch.object(price_service, "_query_kiwoom_holiday_api", side_effect=mock_kiwoom_holiday):
+    await provider.refresh_all_market_prices(is_manual=True, now=now_kst)
 
-        await price_service.update_all_market_prices()
+    assert len(kr_adapter.current_price_calls) == 0
+    assert len(us_adapter.current_price_calls) == 1
+    assert set(us_adapter.current_price_calls[0]) == {"^GSPC", "^IXIC", "AAPL"}
 
-        mock_get_kr.assert_not_called()
-        mock_get_us.assert_called_once()
+    aapl = db_session.query(HistoricalPrice).filter_by(ticker="AAPL", price_date=today_us).first()
+    assert aapl is not None
+    assert aapl.close_price == 170.0
 
-        aapl = db_session.query(HistoricalPrice).filter_by(ticker="AAPL", price_date=today).first()
-        assert aapl is not None
-        assert aapl.close_price == 170.0
+    assert db_session.query(HistoricalPrice).filter_by(ticker="005930").first() is None
+    assert db_session.query(HistoricalPrice).filter_by(ticker="^KS11").first() is None
 
-        samsung = db_session.query(HistoricalPrice).filter_by(ticker="005930", price_date=today).first()
-        assert samsung is None
+
+@pytest.mark.asyncio
+async def test_refresh_all_market_prices_both_holidays_skips_all(
+    db_session: Session,
+    spy_market_adapter,
+):
+    """한국과 미국 모두 주말 휴장일일 때 외부 어댑터 호출 없이 즉시 종료되는지 검증합니다."""
+    db_session.add(Asset(ticker="005930", name="삼성전자", major_category="주식", sub_category="알파(성장)", country="KR"))
+    db_session.add(Asset(ticker="AAPL", name="애플", major_category="주식", sub_category="코어(지수)", country="US"))
+    db_session.commit()
+
+    kr_adapter = spy_market_adapter()
+    us_adapter = spy_market_adapter()
+    provider = MarketDataProvider(db=db_session, kr_adapter=kr_adapter, us_adapter=us_adapter)
+
+    # KST 2026-06-27 15:00 (토요일) -> NY 2026-06-27 02:00 (토요일)
+    await provider.refresh_all_market_prices(
+        is_manual=False,
+        now=datetime.datetime(2026, 6, 27, 15, 0, 0),
+    )
+
+    assert len(kr_adapter.current_price_calls) == 0
+    assert len(us_adapter.current_price_calls) == 0

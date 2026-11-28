@@ -11,6 +11,8 @@ router = APIRouter(
     tags=["dashboard"]
 )
 
+_last_manual_refresh_time: Optional[datetime.datetime] = None
+
 @router.get("/summary", response_model=Dict[str, Any])
 async def get_dashboard_summary(
     force_update: bool = False,
@@ -86,23 +88,25 @@ async def get_snapshots(
 
 
 @router.post("/refresh", response_model=Dict[str, Any])
-async def refresh_dashboard_prices(db: Session = Depends(get_db)):
+async def refresh_dashboard_prices(
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
+):
     """대시보드 시세 정보를 즉시 외부 API로부터 조회하여 DB를 업데이트합니다. (1분 Rate Limit 적용)"""
+    global _last_manual_refresh_time
     try:
-        from ..services.price_service import price_service
         now = datetime.datetime.now()
-        last_refresh = price_service.last_manual_refresh_time
-        
+
         # 1분 이내에 재요청한 경우, 업데이트를 스킵하고 기존 데이터 유지
-        if last_refresh and (now - last_refresh) < datetime.timedelta(minutes=1):
+        if _last_manual_refresh_time and (now - _last_manual_refresh_time) < datetime.timedelta(minutes=1):
             return {
                 "status": "skipped",
                 "message": "최근 1분 이내에 시세를 업데이트했습니다. 잠시 후 다시 시도해 주세요."
             }
-            
-        await price_service.update_all_market_prices(is_manual=True)
-        price_service.last_manual_refresh_time = now
-        
+
+        await provider.refresh_all_market_prices(is_manual=True)
+        _last_manual_refresh_time = now
+
         return {
             "status": "success",
             "message": "모든 지수, 보유 자산, 관심 종목의 시세가 최신화되었습니다."

@@ -187,9 +187,9 @@ def test_asset_service_cash_asset_helpers(db_session):
 
 
 @pytest.mark.asyncio
-async def test_asset_service_verify_asset(db_session):
+async def test_asset_service_verify_asset(db_session, fake_market_provider):
     """실시간 종목 검증 시 현금 자산과 주식 시장 조회가 올바르게 동작하는지 검증합니다."""
-    service = AssetService(db_session)
+    service = AssetService(db_session, provider=fake_market_provider)
 
     # 1. 현금 자산 검증 (KRW, USD)
     krw_result = await service.verify_asset(ticker="KRW", country="KR", major_category="현금")
@@ -203,19 +203,14 @@ async def test_asset_service_verify_asset(db_session):
         await service.verify_asset(ticker="EUR", country="EU", major_category="현금")
     assert "지원하지 않는 현금 티커" in str(excinfo.value)
 
-    # 2. 주식 종목 실시간 검증 (Mocking price_service)
-    with patch("src.backend.services.asset_service.price_service.get_stock_name", new_callable=AsyncMock) as mock_get_name:
-        mock_get_name.return_value = "삼성전자"
-        stock_result = await service.verify_asset(ticker="005930", country="KR", major_category="주식")
-        assert stock_result == {"name": "삼성전자"}
-        mock_get_name.assert_called_once_with("005930", "KR")
+    # 2. 주식 종목 실시간 검증 (FakeMarketAdapter 기반 Provider)
+    stock_result = await service.verify_asset(ticker="005930", country="KR", major_category="주식")
+    assert stock_result == {"name": "삼성전자"}
 
     # 주식 종목 미발견 시 -> LookupError
-    with patch("src.backend.services.asset_service.price_service.get_stock_name", new_callable=AsyncMock) as mock_get_name:
-        mock_get_name.return_value = None
-        with pytest.raises(LookupError) as excinfo:
-            await service.verify_asset(ticker="INVALID", country="US", major_category="주식")
-        assert "찾을 수 없습니다" in str(excinfo.value)
+    with pytest.raises(LookupError) as excinfo:
+        await service.verify_asset(ticker="INVALID", country="US", major_category="주식")
+    assert "찾을 수 없습니다" in str(excinfo.value)
 
     # 이미 DB에 등록된 자산 중복 검증 시 -> ValueError
     service.create_asset(

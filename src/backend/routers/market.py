@@ -12,9 +12,9 @@ from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from ..database import get_db
+from ..market import MarketCalendar, MarketDataProvider, get_market_provider
 from ..services.market_analysis_service import MarketAnalysisService
 from ..services.benchmark_service import BenchmarkService
-from ..services.price_service import price_service
 
 router = APIRouter(prefix="/api/market", tags=["market"])
 
@@ -54,8 +54,6 @@ class MarketHolidayResponse(BaseModel):
     is_holiday: bool = Field(..., description="휴장일 여부")
     description: str = Field(..., description="휴장 사유 또는 영업일")
 
-from ..market import MarketCalendar
-
 # 국가별 시장 기준 시간대 및 공휴일 매핑 (MarketCalendar 참조)
 COUNTRY_TIMEZONES = MarketCalendar.COUNTRY_TIMEZONES
 HOLIDAY_NAME_MAP = MarketCalendar.HOLIDAY_NAME_MAP
@@ -63,12 +61,14 @@ HOLIDAY_NAME_MAP = MarketCalendar.HOLIDAY_NAME_MAP
 
 @router.get("/indices", response_model=List[MarketIndexItem])
 async def get_market_indices(
-    country: str = Query("KR", description="국가 코드 (KR 또는 US)")
+    country: str = Query("KR", description="국가 코드 (KR 또는 US)"),
+    provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """지정된 국가의 주요 시장 지수와 전일 대비 등락률을 조회합니다.
 
     Args:
         country (str): 국가 코드 ('KR' 또는 'US', 대소문자 구분 없음).
+        provider (MarketDataProvider): 마켓 데이터 프로바이더
 
     Returns:
         List[MarketIndexItem]: 시장 지수 데이터 리스트
@@ -82,7 +82,7 @@ async def get_market_indices(
         )
 
     try:
-        raw_indices = await price_service.get_market_indices(country=country_upper)
+        raw_indices = await provider.get_market_indices(country=country_upper)
         return [
             MarketIndexItem(
                 index_name=item.get("index_name", ""),
@@ -144,8 +144,8 @@ async def check_market_holiday(
                 detail="날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요."
             )
 
-    # 3. 공통 헬퍼 함수를 통한 휴장일 판정
-    holiday_reason = await price_service.get_market_holiday_info(target_date, country_upper)
+    # 3. 공통 캘린더를 통한 휴장일 판정
+    holiday_reason = MarketCalendar.get_market_holiday_info(target_date, country=country_upper)
     if holiday_reason:
         return MarketHolidayResponse(
             date=target_date.strftime("%Y-%m-%d"),

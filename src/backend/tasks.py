@@ -10,9 +10,10 @@ import logging
 import datetime
 import sys
 import os
+from typing import Callable, Optional
 from sqlalchemy.orm import Session
 from .database import SessionLocal
-from .services.price_service import price_service
+from .market import MarketDataProvider, create_default_market_provider
 from .services.backup_service import BackupService
 from .services.kiwoom_service import KiwoomStockService
 
@@ -22,8 +23,16 @@ logger = logging.getLogger("BackgroundTaskManager")
 class BackgroundTaskManager:
     """백그라운드 주기적 태스크들의 생명주기와 실행 상태를 관리하는 클래스입니다."""
 
-    def __init__(self):
-        """BackgroundTaskManager를 초기화합니다."""
+    def __init__(
+        self,
+        provider_factory: Optional[Callable[[Session], MarketDataProvider]] = None,
+    ):
+        """BackgroundTaskManager를 초기화합니다.
+
+        Args:
+            provider_factory: DB 세션을 받아 MarketDataProvider를 생성하는 팩토리 (선택)
+        """
+        self._provider_factory = provider_factory or create_default_market_provider
         self._tasks = []
         self._running = False
         self._task_status = {
@@ -122,7 +131,15 @@ class BackgroundTaskManager:
         while self._running:
             try:
                 logger.info("백그라운드 시세 업데이트 태스크 시작")
-                await price_service.update_all_market_prices()
+                db = SessionLocal()
+                try:
+                    provider = self._provider_factory(db)
+                    await provider.refresh_all_market_prices(
+                        is_manual=False,
+                        task_manager=self,
+                    )
+                finally:
+                    db.close()
                 self.update_task_success("price_update")
                 logger.info("백그라운드 시세 업데이트 완료")
             except asyncio.CancelledError:
