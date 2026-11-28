@@ -1,33 +1,7 @@
 import { useState, useMemo } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
-
-const TARGET_BENCHMARKS = [
-  {
-    key: 'sp500',
-    name: 'S&P 500',
-    ticker: '^GSPC',
-    aliases: ['S&P 500', 'sp500', '^GSPC', 'S&P500', 'sp_500'],
-  },
-  {
-    key: 'nasdaq',
-    name: 'NASDAQ',
-    ticker: '^IXIC',
-    aliases: ['NASDAQ', 'nasdaq', '^IXIC', '^NDX', 'nasdaq_100'],
-  },
-  {
-    key: 'kospi',
-    name: 'KOSPI',
-    ticker: '^KS11',
-    aliases: ['KOSPI', 'kospi', '^KS11'],
-  },
-  {
-    key: 'kosdaq',
-    name: 'KOSDAQ',
-    ticker: '^KQ11',
-    aliases: ['KOSDAQ', 'kosdaq', '^KQ11'],
-  },
-];
+import { MAJOR_INDICES, resolveIndexValueByAliases } from '../../utils/marketDomain';
 
 function formatPercent(val, showSign = true) {
   if (val === null || val === undefined || isNaN(Number(val))) {
@@ -76,7 +50,7 @@ export default function MobileAlphaCardList({
       return [];
     }
 
-    return TARGET_BENCHMARKS.map((benchmark) => {
+    return MAJOR_INDICES.map((benchmark) => {
       const matchedAlpha = hasAlphaAnalysis
         ? alphaAnalysis.find((item) => {
             if (!item) return false;
@@ -92,12 +66,7 @@ export default function MobileAlphaCardList({
 
       let matchedIndex = null;
       if (hasIndices) {
-        for (const alias of benchmark.aliases) {
-          if (indices[alias]) {
-            matchedIndex = indices[alias];
-            break;
-          }
-        }
+        matchedIndex = resolveIndexValueByAliases(indices, benchmark.aliases);
         if (!matchedIndex) {
           matchedIndex = Object.values(indices).find(
             (idxItem) => idxItem?.name && benchmark.aliases.some((a) => a.toLowerCase() === idxItem.name.toLowerCase())
@@ -113,15 +82,7 @@ export default function MobileAlphaCardList({
         alphaVal = Number(portReturn) - Number(benchReturn);
       }
 
-      let mddVal = matchedIndex?.mdd ?? null;
-      if (mddVal === null) {
-        for (const alias of benchmark.aliases) {
-          if (indicesMdd[alias] !== undefined && indicesMdd[alias] !== null) {
-            mddVal = indicesMdd[alias];
-            break;
-          }
-        }
-      }
+      const mddVal = matchedIndex?.mdd ?? resolveIndexValueByAliases(indicesMdd, benchmark.aliases);
 
       const alphaNum = alphaVal !== null && !isNaN(Number(alphaVal)) ? Number(alphaVal) : null;
       const isAlphaPositive = alphaNum !== null && alphaNum > 0;

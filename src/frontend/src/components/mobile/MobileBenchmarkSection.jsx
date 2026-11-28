@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -11,47 +11,23 @@ import {
 import { RefreshCw, AlertCircle } from 'lucide-react';
 import MobileMddSummaryCard from './MobileMddSummaryCard';
 import MobileAlphaCardList from './MobileAlphaCardList';
-import { apiClient } from '../../services/apiClient';
 import { marketService } from '../../services/marketService';
+import {
+  BENCHMARK_PERIODS,
+  BENCHMARK_SERIES_META as SERIES_META,
+  buildBenchmarkChartData,
+  extractBenchmarkSummary,
+} from '../../utils/marketDomain';
 
-export const BENCHMARK_PERIODS = [
-  { value: 'YTD', label: 'YTD', testId: 'benchmark-period-ytd' },
-  { value: '1M', label: '1M', testId: 'benchmark-period-1m' },
-  { value: '3M', label: '3M', testId: 'benchmark-period-3m' },
-  { value: '1Y', label: '1Y', testId: 'benchmark-period-1y' },
-];
-
-export const SERIES_META = [
-  { key: '내 포트폴리오', label: '내 포트폴리오', color: '#3182F6', strokeWidth: 2.5, isPortfolio: true },
-  { key: 'S&P 500', label: 'S&P 500', color: '#00A870', strokeWidth: 1.5 },
-  { key: 'NASDAQ', label: 'NASDAQ', color: '#6366F1', strokeWidth: 1.5 },
-  { key: 'KOSPI', label: 'KOSPI', color: '#F04452', strokeWidth: 1.5 },
-  { key: 'KOSDAQ', label: 'KOSDAQ', color: '#F59E0B', strokeWidth: 1.5 },
-];
-
-function calculateMddFromReturns(returns) {
-  if (!returns || !Array.isArray(returns) || returns.length === 0) return 0.0;
-  let peak = 100.0;
-  let maxMdd = 0.0;
-
-  for (const r of returns) {
-    if (r === null || r === undefined || isNaN(r)) continue;
-    const price = 100.0 + Number(r);
-    if (price > peak) {
-      peak = price;
-    }
-    const dd = peak > 0 ? ((price - peak) / peak) * 100.0 : 0.0;
-    if (dd < maxMdd) {
-      maxMdd = dd;
-    }
-  }
-  return Math.round(maxMdd * 100) / 100;
-}
+export { BENCHMARK_PERIODS, SERIES_META };
 
 /**
  * 모바일 포트폴리오 비교 섹션 컴포넌트 (클린 라이트 톤)
  */
-export default function MobileBenchmarkSection({ isMasked, refreshTrigger = 0 }) {
+const MobileBenchmarkSection = forwardRef(function MobileBenchmarkSection(
+  { isMasked, refreshTrigger = 0 },
+  ref
+) {
   const [period, setPeriod] = useState('YTD');
   const [benchmarkData, setBenchmarkData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -65,36 +41,28 @@ export default function MobileBenchmarkSection({ isMasked, refreshTrigger = 0 })
     'KOSDAQ': true,
   });
 
-  // 데이터 로드 (벤치마크 통합 API 조회)
+  // 데이터 로드 (단일 /api/benchmark 엔드포인트 조회)
   const fetchData = useCallback(
-    async (isCancelledCheck = () => false) => {
+    async (isCancelledCheck = () => false, { throwOnError = false } = {}) => {
       setLoading(true);
       setError(null);
 
       try {
-        // 벤치마크 데이터 로드 (/api/market/benchmark 우선 시도, 실패 시 /api/benchmark fallback)
-        const fetchBenchmark = async () => {
-          try {
-            return await apiClient.get('/api/market/benchmark', { period });
-          } catch {
-            // fallback
-          }
-          try {
-            return await marketService.getBenchmark({ period });
-          } catch {
-            throw new Error('벤치마크 데이터를 가져오는데 실패했습니다.');
-          }
-        };
-
-        const benchRes = await fetchBenchmark();
+        const benchRes = await marketService.getBenchmark({ period });
 
         if (!isCancelledCheck()) {
           setBenchmarkData(benchRes);
         }
+        return benchRes;
       } catch (err) {
+        const message = err?.message || '벤치마크 데이터를 가져오는데 실패했습니다.';
         if (!isCancelledCheck()) {
-          setError(err.message || '데이터를 불러오는 중 오류가 발생했습니다.');
+          setError(message);
         }
+        if (throwOnError) {
+          throw err instanceof Error ? err : new Error(message);
+        }
+        return null;
       } finally {
         if (!isCancelledCheck()) {
           setLoading(false);
@@ -102,6 +70,14 @@ export default function MobileBenchmarkSection({ isMasked, refreshTrigger = 0 })
       }
     },
     [period]
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      refresh: () => fetchData(() => false, { throwOnError: true }),
+    }),
+    [fetchData]
   );
 
   useEffect(() => {
@@ -119,74 +95,12 @@ export default function MobileBenchmarkSection({ isMasked, refreshTrigger = 0 })
     }));
   };
 
-  const chartData = useMemo(() => {
-    if (!benchmarkData?.chart?.labels || !benchmarkData?.chart?.datasets) {
-      return [];
-    }
+  const chartData = useMemo(() => buildBenchmarkChartData(benchmarkData), [benchmarkData]);
 
-    const { labels, datasets } = benchmarkData.chart;
-    return labels.map((label, idx) => {
-      const row = { date: label };
-      datasets.forEach((ds) => {
-        if (ds && ds.label) {
-          row[ds.label] = ds.data?.[idx] !== undefined ? ds.data[idx] : null;
-        }
-      });
-      return row;
-    });
-  }, [benchmarkData]);
-
-  const indicesMdd = useMemo(() => {
-    const result = {
-      'S&P 500': null,
-      'NASDAQ': null,
-      'KOSPI': null,
-      'KOSDAQ': null,
-    };
-
-    if (!benchmarkData) return result;
-
-    if (benchmarkData.indices) {
-      Object.values(benchmarkData.indices).forEach((idxItem) => {
-        if (idxItem && idxItem.name && idxItem.mdd !== undefined) {
-          result[idxItem.name] = idxItem.mdd;
-        }
-      });
-    }
-
-    if (benchmarkData.chart?.datasets) {
-      benchmarkData.chart.datasets.forEach((ds) => {
-        if (ds && ds.label && ds.label !== '내 포트폴리오') {
-          const matchedKey = Object.keys(result).find(
-            (k) => k.toLowerCase() === ds.label.toLowerCase()
-          );
-          if (matchedKey && result[matchedKey] === null && Array.isArray(ds.data)) {
-            result[matchedKey] = calculateMddFromReturns(ds.data);
-          }
-        }
-      });
-    }
-
-    return result;
-  }, [benchmarkData]);
-
-  const portfolioReturn = useMemo(() => {
-    if (benchmarkData?.portfolio?.ytd_return !== undefined) {
-      return benchmarkData.portfolio.ytd_return;
-    }
-    return null;
-  }, [benchmarkData]);
-
-  // 포트폴리오 기간 MDD 추출 (벤치마크 차트 시계열 기반 계산)
-  const portfolioMdd = useMemo(() => {
-    const portfolioDs = benchmarkData?.chart?.datasets?.find(
-      (ds) => ds.label === '내 포트폴리오'
-    );
-    if (portfolioDs?.data) {
-      return calculateMddFromReturns(portfolioDs.data);
-    }
-    return null;
-  }, [benchmarkData]);
+  const { indicesMdd, portfolioReturn, portfolioMdd } = useMemo(
+    () => extractBenchmarkSummary(benchmarkData),
+    [benchmarkData]
+  );
 
   return (
     <div className="space-y-3">
@@ -365,4 +279,6 @@ export default function MobileBenchmarkSection({ isMasked, refreshTrigger = 0 })
       )}
     </div>
   );
-}
+});
+
+export default MobileBenchmarkSection;

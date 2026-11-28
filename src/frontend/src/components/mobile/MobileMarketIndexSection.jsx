@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import {
   ResponsiveContainer,
   LineChart,
@@ -14,14 +14,22 @@ import {
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import MobileMarketExtremeStatsCards from './MobileMarketExtremeStatsCards';
 import { marketService } from '../../services/marketService';
+import {
+  MAJOR_INDICES,
+  VIX_REFERENCE_LINES,
+  getVixStatus,
+  calculateMarketDateRange as calculateDateRange,
+  buildMarketChartData,
+  extractLatestVix,
+} from '../../utils/marketDomain';
 
-// 4대 대표 시장 지수 정의
-export const INDICES = [
-  { ticker: '^GSPC', name: 'S&P 500', region: 'US', color: '#3182F6' },
-  { ticker: '^IXIC', name: 'NASDAQ', region: 'US', color: '#6366F1' },
-  { ticker: '^KS11', name: 'KOSPI', region: 'KR', color: '#00A870' },
-  { ticker: '^KQ11', name: 'KOSDAQ', region: 'KR', color: '#F59E0B' },
-];
+export { getVixStatus, calculateDateRange };
+
+// 4대 대표 시장 지수 정의 (모바일 컬러 어댑터)
+export const INDICES = MAJOR_INDICES.map((idx) => ({
+  ...idx,
+  color: idx.mobileColor,
+}));
 
 // 기간 필터 정의
 export const PERIODS = [
@@ -56,76 +64,6 @@ export const CHART_TABS = [
     bulletColor: () => '#6366F1',
   },
 ];
-
-/**
- * VIX 지수 수치에 따라 4단계 리스크 상태를 산출합니다.
- * (안정 <20, 주의 20~25, 경고 25~30, 위기 >=30)
- */
-export function getVixStatus(vix) {
-  if (vix === null || vix === undefined || isNaN(vix)) return null;
-
-  if (vix < 20) {
-    return {
-      level: 'stable',
-      label: '안정',
-      badgeClass: 'bg-[#E8F8F2] text-[#00A870]',
-      color: '#00A870',
-      description: '시장 심리 안정 국면',
-    };
-  }
-  if (vix < 25) {
-    return {
-      level: 'caution',
-      label: '주의',
-      badgeClass: 'bg-[#FFF8E6] text-[#D97706]',
-      color: '#D97706',
-      description: '단기 변동성 확대 주의',
-    };
-  }
-  if (vix < 30) {
-    return {
-      level: 'warning',
-      label: '경고',
-      badgeClass: 'bg-[#FFF4ED] text-[#EA580C]',
-      color: '#EA580C',
-      description: '시장 불안 및 경고 국면',
-    };
-  }
-  return {
-    level: 'crisis',
-    label: '위기',
-    badgeClass: 'bg-[#FFF0F1] text-[#F04452]',
-    color: '#F04452',
-    description: '극단적 공포/위기 국면',
-  };
-}
-
-/**
- * 선택된 기간 문자열을 바탕으로 시작일과 종료일을 계산합니다.
- */
-export function calculateDateRange(period) {
-  const today = new Date();
-  const endStr = today.toISOString().split('T')[0];
-  let startStr = '2020-01-01';
-
-  if (period === '1Y') {
-    today.setFullYear(today.getFullYear() - 1);
-    startStr = today.toISOString().split('T')[0];
-  } else if (period === '3Y') {
-    today.setFullYear(today.getFullYear() - 3);
-    startStr = today.toISOString().split('T')[0];
-  } else if (period === '5Y') {
-    today.setFullYear(today.getFullYear() - 5);
-    startStr = today.toISOString().split('T')[0];
-  } else if (period === '10Y') {
-    today.setFullYear(today.getFullYear() - 10);
-    startStr = today.toISOString().split('T')[0];
-  } else if (period === 'ALL') {
-    startStr = '1989-01-01';
-  }
-
-  return { start_date: startStr, end_date: endStr };
-}
 
 /**
  * 모바일 차트 상단 고정 통합 초슬림 인스펙터 바 (클린 라이트 톤)
@@ -230,7 +168,7 @@ function ChartTooltipSync({ active, payload, onSync }) {
 /**
  * 모바일 시장 지수 분석 섹션 컴포넌트 (클린 라이트 톤)
  */
-export default function MobileMarketIndexSection() {
+const MobileMarketIndexSection = forwardRef(function MobileMarketIndexSection(_, ref) {
   const [selectedTicker, setSelectedTicker] = useState('^GSPC');
   const [selectedPeriod, setSelectedPeriod] = useState('3Y');
   const [activeChartTab, setActiveChartTab] = useState('price'); // 'price' | 'mdd' | 'vix'
@@ -252,12 +190,16 @@ export default function MobileMarketIndexSection() {
     return CHART_TABS.find((tab) => tab.id === activeChartTab) || CHART_TABS[0];
   }, [activeChartTab]);
 
-  const fetchIndicesPrices = useCallback(async () => {
+  const fetchIndicesPrices = useCallback(async ({ throwOnError = false } = {}) => {
     try {
       const [krResult, usResult] = await Promise.allSettled([
         marketService.getMarketIndices({ country: 'KR' }),
         marketService.getMarketIndices({ country: 'US' }),
       ]);
+
+      if (throwOnError && krResult.status === 'rejected' && usResult.status === 'rejected') {
+        throw krResult.reason || usResult.reason;
+      }
 
       const priceMap = {};
       [krResult, usResult].forEach((result) => {
@@ -275,34 +217,53 @@ export default function MobileMarketIndexSection() {
 
       setIndicesPrices(priceMap);
     } catch (err) {
+      if (throwOnError) throw err;
       console.warn('지수 시세 요약 패칭 실패:', err);
     }
   }, []);
 
-  const fetchHistoricalData = useCallback(async (isCancelledCheck = () => false) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const { start_date, end_date } = calculateDateRange(selectedPeriod);
-      const data = await marketService.getMarketAnalysisHistorical({
-        ticker: selectedTicker,
-        start_date,
-        end_date,
-      });
-      if (!isCancelledCheck()) {
-        setHistoricalData(data);
+  const fetchHistoricalData = useCallback(
+    async (isCancelledCheck = () => false, { throwOnError = false } = {}) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const { start_date, end_date } = calculateDateRange(selectedPeriod);
+        const data = await marketService.getMarketAnalysisHistorical({
+          ticker: selectedTicker,
+          start_date,
+          end_date,
+        });
+        if (!isCancelledCheck()) {
+          setHistoricalData(data);
+        }
+        return data;
+      } catch (err) {
+        if (!isCancelledCheck()) {
+          console.error(err);
+          setError(err.message || '데이터 로딩 오류가 발생했습니다.');
+        }
+        if (throwOnError) throw err;
+        return null;
+      } finally {
+        if (!isCancelledCheck()) {
+          setLoading(false);
+        }
       }
-    } catch (err) {
-      if (!isCancelledCheck()) {
-        console.error(err);
-        setError(err.message || '데이터 로딩 오류가 발생했습니다.');
-      }
-    } finally {
-      if (!isCancelledCheck()) {
-        setLoading(false);
-      }
-    }
-  }, [selectedTicker, selectedPeriod]);
+    },
+    [selectedTicker, selectedPeriod]
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      refresh: () =>
+        Promise.all([
+          fetchIndicesPrices({ throwOnError: true }),
+          fetchHistoricalData(() => false, { throwOnError: true }),
+        ]),
+    }),
+    [fetchIndicesPrices, fetchHistoricalData]
+  );
 
   useEffect(() => {
     fetchIndicesPrices();
@@ -316,21 +277,9 @@ export default function MobileMarketIndexSection() {
     };
   }, [fetchHistoricalData]);
 
-  const chartData = useMemo(() => {
-    if (!historicalData || !historicalData.labels) return [];
-    return historicalData.labels.map((label, idx) => ({
-      date: label,
-      value: historicalData.prices ? historicalData.prices[idx] : null,
-      mdd: historicalData.mdd ? historicalData.mdd[idx] : null,
-      vix: historicalData.vix ? historicalData.vix[idx] : null,
-    }));
-  }, [historicalData]);
+  const chartData = useMemo(() => buildMarketChartData(historicalData), [historicalData]);
 
-  const latestVix = useMemo(() => {
-    if (!historicalData?.vix || historicalData.vix.length === 0) return null;
-    const valid = historicalData.vix.filter((v) => v !== null && v !== undefined && !isNaN(v));
-    return valid.length > 0 ? valid[valid.length - 1] : null;
-  }, [historicalData]);
+  const latestVix = useMemo(() => extractLatestVix(historicalData), [historicalData]);
 
   const vixStatus = useMemo(() => getVixStatus(latestVix), [latestVix]);
 
@@ -633,18 +582,15 @@ export default function MobileMarketIndexSection() {
           </div>
           {activeChartTab === 'vix' && (
             <div data-testid="vix-legend-badges" className="flex items-center gap-1.5">
-              <span
-                data-testid="vix-legend-badge-caution"
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-full text-[#D97706] bg-[#FFF8E6] flex items-center gap-1"
-              >
-                주의 20
-              </span>
-              <span
-                data-testid="vix-legend-badge-warning"
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-full text-[#F04452] bg-[#FFF0F1] flex items-center gap-1"
-              >
-                경고 30
-              </span>
+              {VIX_REFERENCE_LINES.map((line) => (
+                <span
+                  key={line.y}
+                  data-testid={line.testId}
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${line.mobileBadgeClass}`}
+                >
+                  {line.label}
+                </span>
+              ))}
             </div>
           )}
         </div>
@@ -845,18 +791,15 @@ export default function MobileMarketIndexSection() {
                     cursor={{ stroke: '#CBD5E1', strokeWidth: 1, strokeDasharray: '3 3' }}
                     content={<ChartTooltipSync onSync={handleTooltipSync} />}
                   />
-                  <ReferenceLine
-                    y={20}
-                    stroke="#F59E0B"
-                    strokeDasharray="4 3"
-                    strokeWidth={1.2}
-                  />
-                  <ReferenceLine
-                    y={30}
-                    stroke="#F04452"
-                    strokeDasharray="4 3"
-                    strokeWidth={1.2}
-                  />
+                  {VIX_REFERENCE_LINES.map((line) => (
+                    <ReferenceLine
+                      key={line.y}
+                      y={line.y}
+                      stroke={line.mobileStroke || line.stroke}
+                      strokeDasharray="4 3"
+                      strokeWidth={1.2}
+                    />
+                  ))}
                   <Line
                     type="monotone"
                     dataKey="vix"
@@ -878,4 +821,6 @@ export default function MobileMarketIndexSection() {
       <MobileMarketExtremeStatsCards chartData={chartData} />
     </div>
   );
-}
+});
+
+export default MobileMarketIndexSection;

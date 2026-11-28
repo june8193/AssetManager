@@ -10,14 +10,17 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { marketService } from '../services/marketService';
 import { getApiErrorMessage } from '../services/apiClient';
+import {
+  MAJOR_INDICES as INDICES,
+  VIX_REFERENCE_LINES,
+  getVixStatus,
+  calculateMarketDateRange,
+  buildMarketChartData,
+  extractLatestVix,
+  calculateExtremeStats,
+} from '../utils/marketDomain';
 
-// 지수 정보 정의
-const INDICES = [
-  { ticker: '^GSPC', name: 'S&P 500', region: 'US', color: '#3b82f6', bgGradient: 'from-blue-500/10 to-transparent' },
-  { ticker: '^IXIC', name: 'NASDAQ', region: 'US', color: '#8b5cf6', bgGradient: 'from-purple-500/10 to-transparent' },
-  { ticker: '^KS11', name: 'KOSPI', region: 'KR', color: '#10b981', bgGradient: 'from-emerald-500/10 to-transparent' },
-  { ticker: '^KQ11', name: 'KOSDAQ', region: 'KR', color: '#f59e0b', bgGradient: 'from-amber-500/10 to-transparent' }
-];
+export { getVixStatus };
 
 // 기간 정의
 const PERIODS = [
@@ -29,53 +32,6 @@ const PERIODS = [
   { value: '30Y', label: '30년' },
   { value: 'ALL', label: '전체' }
 ];
-
-/**
- * VIX 지수 값에 따라 4단계 시장 리스크 상태(안정/주의/경고/위기) 정보를 반환합니다.
- * @param {number|null|undefined} vix 
- * @returns {{ level: string, label: string, color: string, bg: string, text: string, border: string } | null}
- */
-export function getVixStatus(vix) {
-  if (vix === null || vix === undefined || isNaN(vix)) return null;
-  if (vix < 20) {
-    return {
-      level: 'stable',
-      label: '안정',
-      color: '#10B981',
-      bg: 'bg-emerald-50',
-      text: 'text-emerald-700',
-      border: 'border-emerald-200'
-    };
-  }
-  if (vix < 30) {
-    return {
-      level: 'caution',
-      label: '주의',
-      color: '#F59E0B',
-      bg: 'bg-amber-50',
-      text: 'text-amber-700',
-      border: 'border-amber-200'
-    };
-  }
-  if (vix < 40) {
-    return {
-      level: 'warning',
-      label: '경고',
-      color: '#EF4444',
-      bg: 'bg-rose-50',
-      text: 'text-rose-700',
-      border: 'border-rose-200'
-    };
-  }
-  return {
-    level: 'crisis',
-    label: '위기',
-    color: '#991B1B',
-    bg: 'bg-red-100',
-    text: 'text-[#991B1B]',
-    border: 'border-red-300'
-  };
-}
 
 /**
  * 3개 서브플롯(지수, MDD, VIX) 공통 통합 툴팁 컴포넌트입니다.
@@ -167,35 +123,7 @@ export default function MarketAnalysisPage() {
   }, [selectedTicker]);
 
   // 기간에 따른 날짜 계산
-  const dateRange = useMemo(() => {
-    const today = new Date();
-    const endStr = today.toISOString().split('T')[0];
-    let startStr = '2020-01-01'; // Default
-
-    if (selectedPeriod === '1Y') {
-      today.setFullYear(today.getFullYear() - 1);
-      startStr = today.toISOString().split('T')[0];
-    } else if (selectedPeriod === '3Y') {
-      today.setFullYear(today.getFullYear() - 3);
-      startStr = today.toISOString().split('T')[0];
-    } else if (selectedPeriod === '5Y') {
-      today.setFullYear(today.getFullYear() - 5);
-      startStr = today.toISOString().split('T')[0];
-    } else if (selectedPeriod === '10Y') {
-      today.setFullYear(today.getFullYear() - 10);
-      startStr = today.toISOString().split('T')[0];
-    } else if (selectedPeriod === '20Y') {
-      today.setFullYear(today.getFullYear() - 20);
-      startStr = today.toISOString().split('T')[0];
-    } else if (selectedPeriod === '30Y') {
-      today.setFullYear(today.getFullYear() - 30);
-      startStr = today.toISOString().split('T')[0];
-    } else if (selectedPeriod === 'ALL') {
-      startStr = '1989-01-01'; // DB 최하단 데이터까지 커버할 수 있도록 넓게 잡음
-    }
-
-    return { start_date: startStr, end_date: endStr };
-  }, [selectedPeriod]);
+  const dateRange = useMemo(() => calculateMarketDateRange(selectedPeriod), [selectedPeriod]);
 
   // 1. 지수별 역사적 데이터 및 통계 가져오기
   const fetchIndividualData = async () => {
@@ -262,47 +190,13 @@ export default function MarketAnalysisPage() {
   };
 
   // 차트 데이터셋 포맷팅
-  const chartData = useMemo(() => {
-    if (!historicalData || !historicalData.labels) return [];
-    return historicalData.labels.map((label, idx) => ({
-      date: label,
-      value: historicalData.prices[idx],
-      mdd: historicalData.mdd[idx],
-      vix: historicalData.vix ? historicalData.vix[idx] : null
-    }));
-  }, [historicalData]);
+  const chartData = useMemo(() => buildMarketChartData(historicalData), [historicalData]);
 
   // 기간 내 최대 공포(VIX 최고치) 및 최대 낙폭(MDD 바닥) 상관관계 통계 계산
-  const correlationStats = useMemo(() => {
-    if (!chartData || chartData.length === 0) return null;
-
-    let maxVixItem = null;
-    let worstMddItem = null;
-
-    for (const item of chartData) {
-      if (item.vix !== null && item.vix !== undefined && !isNaN(item.vix)) {
-        if (!maxVixItem || item.vix > maxVixItem.vix) {
-          maxVixItem = item;
-        }
-      }
-      if (item.mdd !== null && item.mdd !== undefined && !isNaN(item.mdd)) {
-        if (!worstMddItem || item.mdd < worstMddItem.mdd) {
-          worstMddItem = item;
-        }
-      }
-    }
-
-    return {
-      maxVix: maxVixItem,
-      worstMdd: worstMddItem
-    };
-  }, [chartData]);
+  const correlationStats = useMemo(() => calculateExtremeStats(chartData), [chartData]);
 
   // 최근 VIX 수치
-  const latestVix = useMemo(() => {
-    if (!historicalData?.vix || historicalData.vix.length === 0) return null;
-    return historicalData.vix[historicalData.vix.length - 1];
-  }, [historicalData]);
+  const latestVix = useMemo(() => extractLatestVix(historicalData), [historicalData]);
 
   // VIX 위험도 상태 (안정/주의/경고/위기)
   const vixStatus = useMemo(() => getVixStatus(latestVix), [latestVix]);
@@ -774,24 +668,15 @@ export default function MarketAnalysisPage() {
                           <Tooltip 
                             content={<IntegratedChartTooltip activeIndexInfo={activeIndexInfo} chartData={chartData} />}
                           />
-                          <ReferenceLine 
-                            y={20} 
-                            stroke="#F59E0B" 
-                            strokeDasharray="3 3" 
-                            label={{ value: '주의 20', position: 'insideTopRight', fill: '#F59E0B', fontSize: 10, fontWeight: 'bold' }} 
-                          />
-                          <ReferenceLine 
-                            y={30} 
-                            stroke="#EF4444" 
-                            strokeDasharray="3 3" 
-                            label={{ value: '경고 30', position: 'insideTopRight', fill: '#EF4444', fontSize: 10, fontWeight: 'bold' }} 
-                          />
-                          <ReferenceLine 
-                            y={40} 
-                            stroke="#991B1B" 
-                            strokeDasharray="3 3" 
-                            label={{ value: '위기 40', position: 'insideTopRight', fill: '#991B1B', fontSize: 10, fontWeight: 'bold' }} 
-                          />
+                          {VIX_REFERENCE_LINES.map((line) => (
+                            <ReferenceLine
+                              key={line.y}
+                              y={line.y}
+                              stroke={line.stroke}
+                              strokeDasharray="3 3"
+                              label={{ value: line.label, position: 'insideTopRight', fill: line.stroke, fontSize: 10, fontWeight: 'bold' }}
+                            />
+                          ))}
                           <Line 
                             type="monotone" 
                             dataKey="vix" 

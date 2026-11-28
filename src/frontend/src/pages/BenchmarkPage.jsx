@@ -3,14 +3,13 @@ import { useBenchmark } from '../hooks/useBenchmark';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { TrendingUp, RefreshCw, AlertCircle, HelpCircle, X } from 'lucide-react';
 import PerformanceTable from '../components/PerformanceTable';
+import { BENCHMARK_PERIODS, buildBenchmarkChartData } from '../utils/marketDomain';
 
 // 벤치마크 조회 기간 탭 옵션 정의
-const PERIOD_TABS = [
-  { value: 'YTD', label: '올해 누적 (YTD)' },
-  { value: '1M', label: '1개월' },
-  { value: '3M', label: '3개월' },
-  { value: '1Y', label: '1년' },
-];
+const PERIOD_TABS = BENCHMARK_PERIODS.map((p) => ({
+  value: p.value,
+  label: p.desktopLabel,
+}));
 
 /**
  * 벤치마크 비교 대시보드 페이지 컴포넌트입니다.
@@ -86,22 +85,7 @@ const BenchmarkPage = () => {
 
 
   // Recharts 형식에 맞게 데이터셋 가공
-  const chartData = useMemo(() => {
-    if (!data?.chart?.labels) return [];
-
-    const { labels, datasets } = data.chart;
-    
-    return labels.map((label, idx) => {
-      const row = { date: label };
-      
-      // 내 포트폴리오 및 기본 지수 데이터 매핑
-      datasets.forEach(ds => {
-        row[ds.label] = ds.data[idx] !== undefined ? ds.data[idx] : null;
-      });
-
-      return row;
-    });
-  }, [data]);
+  const chartData = useMemo(() => buildBenchmarkChartData(data), [data]);
 
   if (loading) {
     return (

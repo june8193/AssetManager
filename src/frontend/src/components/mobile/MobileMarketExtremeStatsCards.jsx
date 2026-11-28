@@ -1,44 +1,7 @@
 import { useMemo } from 'react';
+import { calculateExtremeStats } from '../../utils/marketDomain';
 
-/**
- * 차트 시계열 데이터로부터 기간 내 2대 극단값(최대 공포 피크 & 최대 낙폭 바닥)을 산출합니다.
- *
- * @param {Array<{ date: string, value: number, mdd: number, vix: number }>} chartData
- * @returns {{ maxVix: object|null, worstMdd: object|null } | null}
- */
-export function calculateExtremeStats(chartData) {
-  if (!chartData || !Array.isArray(chartData) || chartData.length === 0) {
-    return null;
-  }
-
-  let maxVixItem = null;
-  let worstMddItem = null;
-
-  for (const item of chartData) {
-    if (!item) continue;
-
-    if (item.vix !== null && item.vix !== undefined && !isNaN(item.vix)) {
-      if (!maxVixItem || item.vix > maxVixItem.vix) {
-        maxVixItem = item;
-      }
-    }
-
-    if (item.mdd !== null && item.mdd !== undefined && !isNaN(item.mdd)) {
-      if (!worstMddItem || item.mdd < worstMddItem.mdd) {
-        worstMddItem = item;
-      }
-    }
-  }
-
-  if (!maxVixItem && !worstMddItem) {
-    return null;
-  }
-
-  return {
-    maxVix: maxVixItem,
-    worstMdd: worstMddItem,
-  };
-}
+export { calculateExtremeStats };
 
 /**
  * 개별 극단값 인사이트 카드 서브 컴포넌트 (클린 라이트 톤)

@@ -160,8 +160,12 @@ describe('MobileMarketPage', () => {
     });
   });
 
-  it('새로고침 버튼 클릭 시 최신화 토스트 알림이 표시되어야 한다', async () => {
+  it('새로고침 버튼 클릭 시 실제 하위 요청이 완료된 후 최신화 토스트 알림이 표시되고, 실패 시 오류 토스트가 표시된다', async () => {
     renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('index-chip-^GSPC')).toBeInTheDocument();
+    });
 
     const refreshBtn = screen.getByRole('button', { name: /새로고침/i });
     fireEvent.click(refreshBtn);
@@ -169,6 +173,29 @@ describe('MobileMarketPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('market-toast')).toBeInTheDocument();
       expect(screen.getByTestId('market-toast')).toHaveTextContent('지수 및 시장 데이터가 최신화되었습니다.');
+    });
+
+    // 하위 요청 실패 시 오류 토스트 표시 검증
+    global.fetch.mockImplementation((url) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/api/market/analysis/historical')) {
+        return Promise.resolve({
+          ok: false,
+          status: 500,
+          json: () => Promise.resolve({ detail: '시세 서버 응답 오류' }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(urlStr.includes('country=US') ? mockIndicesUS : mockIndicesKR),
+      });
+    });
+
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('market-toast')).toBeInTheDocument();
+      expect(screen.getByTestId('market-toast')).toHaveTextContent('시세 서버 응답 오류');
     });
   });
 

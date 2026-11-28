@@ -47,7 +47,7 @@ describe('MobileBenchmarkSection', () => {
     vi.clearAllMocks();
     global.fetch = vi.fn((url) => {
       const urlStr = String(url);
-      if (urlStr.includes('/api/market/benchmark') || urlStr.includes('/api/benchmark')) {
+      if (urlStr.includes('/api/benchmark')) {
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve(mockBenchmarkData),
@@ -58,6 +58,18 @@ describe('MobileBenchmarkSection', () => {
         json: () => Promise.resolve({}),
       });
     });
+  });
+
+  it('유령 /api/market/benchmark 폴백 없이 단일 /api/benchmark 엔드포인트만 호출한다', async () => {
+    renderComponent();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('benchmark-period-ytd')).toBeInTheDocument();
+    });
+
+    const calledUrls = global.fetch.mock.calls.map((call) => String(call[0]));
+    expect(calledUrls.some((url) => url.includes('/api/benchmark'))).toBe(true);
+    expect(calledUrls.some((url) => url.includes('/api/market/benchmark'))).toBe(false);
   });
 
   it('기간 선택기(YTD, 1M, 3M, 1Y)가 렌더링되고 기본값은 YTD이다', async () => {

@@ -14,7 +14,7 @@ const SUB_TABS = [
  * 모바일 지수분석 쉘 페이지 컴포넌트 (`/m/market`, 클린 라이트 톤)
  *
  * - 상단 서브탭 스위처: [시장 지수] (기본) | [포트폴리오 비교]
- * - 단일 헤더 새로고침 버튼 연동, 토스트 알림, 마스킹 연동
+ * - 단일 헤더 새로고침 버튼 연동 (하위 섹션 실제 비동기 완료/실패 기반 토스트), 마스킹 연동
  * - 서브 탭 전환 시 화면 전환 지연 없이 클라이언트 상태로 즉각적인 뷰 전환
  */
 export default function MobileMarketPage() {
@@ -22,9 +22,9 @@ export default function MobileMarketPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const toastTimeoutRef = useRef(null);
+  const marketSectionRef = useRef(null);
+  const benchmarkSectionRef = useRef(null);
   const { isMasked } = useMasking();
-
-  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     return () => {
@@ -39,13 +39,15 @@ export default function MobileMarketPage() {
     setIsRefreshing(true);
     setToastMessage(null);
     try {
-      setRefreshKey((prev) => prev + 1);
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      const targetRef = activeTab === 'market' ? marketSectionRef : benchmarkSectionRef;
+      if (targetRef.current?.refresh) {
+        await targetRef.current.refresh();
+      }
       setToastMessage({ type: 'success', text: '지수 및 시장 데이터가 최신화되었습니다.' });
     } catch (err) {
       setToastMessage({
         type: 'error',
-        text: err.message || '새로고침 중 오류가 발생했습니다.',
+        text: err?.message || '새로고침 중 오류가 발생했습니다.',
       });
     } finally {
       setIsRefreshing(false);
@@ -103,7 +105,7 @@ export default function MobileMarketPage() {
           data-testid="market-indices-view"
           className="space-y-3"
         >
-          <MobileMarketIndexSection key={refreshKey} />
+          <MobileMarketIndexSection ref={marketSectionRef} />
         </section>
       )}
 
@@ -117,7 +119,7 @@ export default function MobileMarketPage() {
           className="space-y-3"
         >
           <MobileBenchmarkSection
-            key={refreshKey}
+            ref={benchmarkSectionRef}
             isMasked={isMasked}
           />
         </section>

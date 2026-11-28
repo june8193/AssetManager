@@ -1,35 +1,6 @@
 import { useMemo } from 'react';
 import { useMasking } from '../../contexts/MaskingContext';
-
-/**
- * 4대 대표 시장 지수 정의 (순서, 표시명, 별칭 목록, testId 매핑)
- */
-const TARGET_INDICES = [
-  {
-    key: 'sp500',
-    name: 'S&P 500',
-    testId: 'index-mdd-sp500',
-    aliases: ['S&P 500', 'sp500', '^GSPC', 'S&P500', 'sp_500'],
-  },
-  {
-    key: 'nasdaq',
-    name: 'NASDAQ',
-    testId: 'index-mdd-nasdaq',
-    aliases: ['NASDAQ', 'nasdaq', '^IXIC', '^NDX', 'nasdaq_100'],
-  },
-  {
-    key: 'kospi',
-    name: 'KOSPI',
-    testId: 'index-mdd-kospi',
-    aliases: ['KOSPI', 'kospi', '^KS11'],
-  },
-  {
-    key: 'kosdaq',
-    name: 'KOSDAQ',
-    testId: 'index-mdd-kosdaq',
-    aliases: ['KOSDAQ', 'kosdaq', '^KQ11'],
-  },
-];
+import { MAJOR_INDICES, resolveIndexValueByAliases } from '../../utils/marketDomain';
 
 function formatPercent(val, showSign = true) {
   if (val === null || val === undefined || isNaN(Number(val))) {
@@ -73,14 +44,8 @@ export default function MobileMddSummaryCard({
 
   const indexMddMap = useMemo(() => {
     const result = {};
-    TARGET_INDICES.forEach((idx) => {
-      let matchedVal;
-      for (const alias of idx.aliases) {
-        if (indicesMdd[alias] !== undefined && indicesMdd[alias] !== null) {
-          matchedVal = indicesMdd[alias];
-          break;
-        }
-      }
+    MAJOR_INDICES.forEach((idx) => {
+      const matchedVal = resolveIndexValueByAliases(indicesMdd, idx.aliases);
       result[idx.key] = formatPercent(matchedVal, false);
     });
     return result;
@@ -134,7 +99,7 @@ export default function MobileMddSummaryCard({
           4대 주요 지수 MDD
         </span>
         <div className="grid grid-cols-4 gap-1.5 tabular-nums">
-          {TARGET_INDICES.map((idx) => {
+          {MAJOR_INDICES.map((idx) => {
             const mddText = indexMddMap[idx.key];
             return (
               <div
@@ -145,7 +110,7 @@ export default function MobileMddSummaryCard({
                   {idx.name}
                 </span>
                 <span
-                  data-testid={idx.testId}
+                  data-testid={idx.testIdMdd}
                   className="text-xs font-bold text-[#3182F6] block"
                 >
                   {mddText}

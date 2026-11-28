@@ -71,18 +71,22 @@ describe('MobileMarketIndexSection', () => {
       expect(stable.level).toBe('stable');
       expect(stable.label).toBe('안정');
 
-      // 20 <= vix < 25: 주의
+      // 20 <= vix < 30: 주의
       const caution = getVixStatus(22.0);
       expect(caution.level).toBe('caution');
       expect(caution.label).toBe('주의');
 
-      // 25 <= vix < 30: 경고
-      const warning = getVixStatus(27.5);
+      const cautionUpper = getVixStatus(27.5);
+      expect(cautionUpper.level).toBe('caution');
+      expect(cautionUpper.label).toBe('주의');
+
+      // 30 <= vix < 40: 경고
+      const warning = getVixStatus(34.0);
       expect(warning.level).toBe('warning');
       expect(warning.label).toBe('경고');
 
-      // >= 30: 위기
-      const crisis = getVixStatus(34.0);
+      // >= 40: 위기
+      const crisis = getVixStatus(42.0);
       expect(crisis.level).toBe('crisis');
       expect(crisis.label).toBe('위기');
     });
@@ -263,6 +267,10 @@ describe('MobileMarketIndexSection', () => {
       expect(warningBadge.className).toContain('text-[#F04452]');
       expect(warningBadge.className).toContain('bg-[#FFF0F1]');
 
+      const crisisBadge = screen.getByTestId('vix-legend-badge-crisis');
+      expect(crisisBadge).toBeInTheDocument();
+      expect(crisisBadge).toHaveTextContent('위기 40');
+
       // 다시 MDD 탭으로 전환하면 범례 뱃지가 사라져야 함
       const tabMdd = screen.getByTestId('chart-tab-mdd');
       fireEvent.click(tabMdd);
@@ -287,9 +295,9 @@ describe('MobileMarketIndexSection', () => {
       const chartInnerLabels = vixChart.querySelectorAll('.recharts-reference-line-text');
       expect(chartInnerLabels.length).toBe(0);
 
-      // 기준선 라인 요소 확인 (strokeDasharray="4 3", strokeWidth="1.2")
+      // 기준선 라인 요소 확인 (20, 30, 40 3개 기준선, strokeDasharray="4 3", strokeWidth="1.2")
       const refLines = vixChart.querySelectorAll('.recharts-reference-line-line');
-      expect(refLines.length).toBe(2);
+      expect(refLines.length).toBe(3);
       refLines.forEach((line) => {
         expect(line.getAttribute('stroke-dasharray')).toBe('4 3');
         expect(line.getAttribute('stroke-width')).toBe('1.2');

@@ -6,7 +6,6 @@ import { marketService } from '../services';
 vi.mock('../services', () => ({
   marketService: {
     getBenchmark: vi.fn(),
-    getHistoricalBenchmark: vi.fn(),
   },
 }));
 
@@ -20,10 +19,9 @@ describe('useBenchmark 훅 테스트', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(marketService.getBenchmark).mockResolvedValue(mockBenchmarkData);
-    vi.mocked(marketService.getHistoricalBenchmark).mockResolvedValue({ labels: [], data: [1.2] });
   });
 
-  it('마운트 시 marketService.getBenchmark를 호출하여 벤치마크 데이터를 로드한다', async () => {
+  it('마운트 시 marketService.getBenchmark를 호출하여 벤치마크 데이터를 로드하고 미사용 관심종목 상태는 노출하지 않는다', async () => {
     const { result } = renderHook(() => useBenchmark());
 
     expect(result.current.loading).toBe(true);
@@ -34,28 +32,31 @@ describe('useBenchmark 훅 테스트', () => {
 
     expect(marketService.getBenchmark).toHaveBeenCalledWith({ period: 'YTD' });
     expect(result.current.data).toEqual(mockBenchmarkData);
+    expect(result.current).not.toHaveProperty('activeWatchlistDataset');
+    expect(result.current).not.toHaveProperty('toggleWatchlistStock');
   });
 
-  it('toggleWatchlistStock 호출 시 종목의 과거 시계열 데이터를 로드하여 데이터셋에 추가/삭제한다', async () => {
+  it('refresh 호출 시 실제 API 요청 완료 후 데이터를 반환하고, 실패 시 에러 상태와 함께 예외를 전파할 수 있다', async () => {
     const { result } = renderHook(() => useBenchmark());
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
 
-    // 토글 추가
+    const refreshedData = { ...mockBenchmarkData, portfolio: { ytd_return: 7.2 } };
+    vi.mocked(marketService.getBenchmark).mockResolvedValueOnce(refreshedData);
+
     await act(async () => {
-      await result.current.toggleWatchlistStock('005930');
+      const res = await result.current.refresh({ throwOnError: true });
+      expect(res).toEqual(refreshedData);
     });
+    expect(result.current.data).toEqual(refreshedData);
 
-    expect(marketService.getHistoricalBenchmark).toHaveBeenCalledWith('005930', 'YTD');
-    expect(result.current.activeWatchlistDataset['005930']).toEqual({ labels: [], data: [1.2] });
+    vi.mocked(marketService.getBenchmark).mockRejectedValueOnce(new Error('네트워크 오류'));
 
-    // 토글 해제
     await act(async () => {
-      await result.current.toggleWatchlistStock('005930');
+      await expect(result.current.refresh({ throwOnError: true })).rejects.toThrow('네트워크 오류');
     });
-
-    expect(result.current.activeWatchlistDataset['005930']).toBeUndefined();
+    expect(result.current.error).toBe('네트워크 오류');
   });
 });
