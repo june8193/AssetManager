@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 import pandas as pd
@@ -262,3 +263,67 @@ def downsample_weekly(
             item[col] = None if pd.isna(val) else val
         sampled.append(item)
     return sampled, True
+
+
+def compute_cagr(
+    start_value: float,
+    end_value: float,
+    start_date: datetime.date,
+    end_date: datetime.date,
+) -> float:
+    """시작 가치와 종료 가치, 기간으로부터 기하 연평균 수익률(CAGR, %)을 계산합니다.
+
+    Args:
+        start_value: 초기 평가액 (양수).
+        end_value: 최종 평가액 (양수).
+        start_date: 시작일.
+        end_date: 종료일.
+
+    Returns:
+        연평균 복리 수익률(%, 소수점 둘째 자리 반올림). 기간이 0일 이하이거나 값이 0 이하이면 0.0.
+    """
+    total_days = (end_date - start_date).days
+    if total_days <= 0 or start_value <= 0.0 or end_value <= 0.0:
+        return 0.0
+    cagr = ((end_value / start_value) ** (365.25 / total_days) - 1.0) * 100.0
+    return round(cagr, 2)
+
+
+def compute_annualized_volatility(
+    portfolio_values: Sequence[float],
+    invested_values: Optional[Sequence[float]] = None,
+    trading_days_per_year: int = 252,
+) -> float:
+    """일별 평가액 시계열로부터 연율화 변동성(%)을 계산합니다.
+
+    ``invested_values``가 주어지면 일별 추가 입금(``invested[i] - invested[i-1]``)을
+    제외한 순수 일별 수익률로 변동성을 계산합니다.
+
+    Args:
+        portfolio_values: 일별 포트폴리오 평가액 시퀀스.
+        invested_values: 일별 누적 투자원금 시퀀스. ``None``이면 입금 보정 없이 계산합니다.
+        trading_days_per_year: 연율화 계수(기본 252거래일).
+
+    Returns:
+        연율화 변동성(%, 소수점 둘째 자리 반올림). 유효 수익률이 2개 미만이면 0.0.
+    """
+    if len(portfolio_values) < 2:
+        return 0.0
+
+    daily_returns: List[float] = []
+    for idx in range(1, len(portfolio_values)):
+        prev_val = portfolio_values[idx - 1]
+        curr_val = portfolio_values[idx]
+        if prev_val <= 0.0:
+            continue
+        deposit = 0.0
+        if invested_values is not None:
+            deposit = invested_values[idx] - invested_values[idx - 1]
+        daily_returns.append((curr_val - prev_val - deposit) / prev_val)
+
+    if len(daily_returns) < 2:
+        return 0.0
+
+    mean_ret = sum(daily_returns) / len(daily_returns)
+    variance = sum((r - mean_ret) ** 2 for r in daily_returns) / (len(daily_returns) - 1)
+    return round(math.sqrt(variance * trading_days_per_year) * 100.0, 2)

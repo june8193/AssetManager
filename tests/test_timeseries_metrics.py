@@ -6,6 +6,8 @@ import pytest
 
 from src.backend.services.timeseries_metrics import (
     aggregate_snapshot_stats,
+    compute_annualized_volatility,
+    compute_cagr,
     compute_drawdown_series,
     compute_drawdown_series_from_returns,
     compute_max_drawdown,
@@ -209,3 +211,24 @@ def test_downsample_weekly():
     assert is_weekly_long is True
     assert len(weekly_rows) < len(rows)
     assert len(weekly_rows) > 150
+
+
+def test_compute_cagr_and_annualized_volatility():
+    """CAGR과 연율화 변동성(현금흐름 보정 포함)이 정확히 계산된다."""
+    # 365.25일 동안 100 -> 121 => 연 21.0% (정확히 2년: 730.5일이면 10.0%)
+    start = datetime.date(2024, 1, 1)
+    end_2y = datetime.date(2026, 1, 1)  # 731일 (2024 윤년)
+    cagr = compute_cagr(100.0, 121.0, start, end_2y)
+    # (1.21 ** (365.25 / 731) - 1) * 100 = 9.99... -> 9.99
+    assert cagr == round(((121.0 / 100.0) ** (365.25 / 731.0) - 1.0) * 100.0, 2)
+    assert compute_cagr(100.0, 121.0, start, start) == 0.0
+    assert compute_cagr(0.0, 121.0, start, end_2y) == 0.0
+    assert compute_cagr(100.0, 0.0, start, end_2y) == 0.0
+
+    # 변동성: 매일 0% 변동이면 0.0
+    assert compute_annualized_volatility([100.0, 100.0, 100.0]) == 0.0
+    # 적립식 입금(100 -> 200, 입금 100)을 현금흐름 보정하면 수익률 0% -> 변동성 0.0
+    assert compute_annualized_volatility([100.0, 200.0, 200.0], invested_values=[100.0, 200.0, 200.0]) == 0.0
+    # +10%, -10% 교차 변동 시 양수 변동성
+    vol = compute_annualized_volatility([100.0, 110.0, 99.0])
+    assert vol > 0.0
