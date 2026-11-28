@@ -13,6 +13,7 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { BarChart3, TrendingDown, ChevronUp, ChevronDown } from 'lucide-react';
+import { buildVolatilityBarData, buildDrawdownChartData } from '../../utils/riskDomain';
 
 const MAX_DEFAULT_BAR_ITEMS = 8;
 
@@ -33,19 +34,10 @@ export default function MobileRiskChartsCard({
   const [collapsed, setCollapsed] = useState(false);
   const [showAllBars, setShowAllBars] = useState(false);
 
-  const sortedBarData = useMemo(() => {
-    if (!assets || assets.length === 0) return [];
-    return [...assets]
-      .filter((a) => !a.is_cash && (a.weight > 0 || a.is_added))
-      .sort((a, b) => (b.volatility_share ?? 0) - (a.volatility_share ?? 0))
-      .map((a) => ({
-        name: a.name.length > 9 ? `${a.name.slice(0, 9)}…` : a.name,
-        fullName: a.name,
-        ticker: a.ticker,
-        annualized_volatility: Number((a.annualized_volatility ?? 0).toFixed(2)),
-        volatility_share: Number((a.volatility_share ?? 0).toFixed(2)),
-      }));
-  }, [assets]);
+  const sortedBarData = useMemo(
+    () => buildVolatilityBarData(assets, { maxNameLength: 9, sortByShareDesc: true }),
+    [assets]
+  );
 
   const hasMoreThanLimit = sortedBarData.length > MAX_DEFAULT_BAR_ITEMS;
   const visibleBarData = useMemo(() => {
@@ -53,17 +45,10 @@ export default function MobileRiskChartsCard({
     return sortedBarData.slice(0, MAX_DEFAULT_BAR_ITEMS);
   }, [sortedBarData, hasMoreThanLimit, showAllBars]);
 
-  const mddData = useMemo(() => {
-    if (!drawdownComparison?.dates?.length) return [];
-    const { dates, benchmarks: bmSeries, portfolio_current } = drawdownComparison;
-    return dates.map((date, idx) => ({
-      date,
-      sp500: bmSeries?.sp500?.[idx] ?? 0,
-      nasdaq: bmSeries?.nasdaq?.[idx] ?? 0,
-      kospi: bmSeries?.kospi?.[idx] ?? 0,
-      current: portfolio_current?.[idx] ?? 0,
-    }));
-  }, [drawdownComparison]);
+  const mddData = useMemo(
+    () => buildDrawdownChartData(drawdownComparison),
+    [drawdownComparison]
+  );
 
   const sp500Vol = benchmarks?.sp500?.annualized_volatility ?? 0;
   const nasdaqVol = benchmarks?.nasdaq?.annualized_volatility ?? 0;

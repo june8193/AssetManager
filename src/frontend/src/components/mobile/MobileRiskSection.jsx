@@ -1,54 +1,27 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { RefreshCw, Flame, Shield } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
 import { MobileErrorCard } from './MobileStatusFeedback';
 import MobileRiskChartsCard from './MobileRiskChartsCard';
-import { apiClient } from '../../services/apiClient';
-
-const PERIODS = [
-  { value: '1M', label: '1개월' },
-  { value: '3M', label: '3개월' },
-  { value: '1Y', label: '1년 (표준)' },
-];
-
-const SORT_OPTIONS = [
-  { key: 'volatility_share', label: '기여도순' },
-  { key: 'annualized_volatility', label: '자체 변동성순' },
-  { key: 'valuation_krw', label: '보유금액순' },
-];
-
-/**
- * S&P 500 대비 변동성 배수에 따른 상태 배지 정보를 반환합니다.
- *
- * @param {number} ratio - S&P 500 대비 변동성 배수
- * @returns {{ label: string, badgeClass: string }}
- */
-function getVolatilityStatusBadge(ratio) {
-  if (ratio < 0.85) {
-    return {
-      label: '안정적 (시장 하회)',
-      badgeClass: 'bg-[#E8F8F2] text-[#00A870] border-[#00A870]/30',
-    };
-  }
-  if (ratio <= 1.15) {
-    return {
-      label: '시장 유사',
-      badgeClass: 'bg-[#E8F3FF] text-[#3182F6] border-[#3182F6]/30',
-    };
-  }
-  return {
-    label: '공격적 (시장 상회)',
-    badgeClass: 'bg-[#FFF8E6] text-[#D97706] border-[#D97706]/30',
-  };
-}
+import {
+  RISK_PERIODS,
+  RISK_SORT_OPTIONS,
+  getVolatilityStatusBadge,
+  computeGaugeMax,
+  toGaugePercent,
+  getAccelTop3,
+  getBufferAssets,
+  sortRiskAssets,
+  fetchRiskVolatility,
+} from '../../utils/riskDomain';
 
 /**
  * 모바일 리스크 관리(포트폴리오 내재 변동성 진단) 섹션 컴포넌트입니다. (Read-Only)
  *
  * @param {object} props - 컴포넌트 속성
- * @param {number} [props.refreshTrigger=0] - 외부 헤더 새로고침 트리거 카운터
+ * @param {React.Ref} ref - 외부 새로고침 제어 ref (`refresh()` 노출)
  */
-export default function MobileRiskSection({ refreshTrigger = 0 }) {
+const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const { maskValue } = useMasking();
   const [selectedPeriod, setSelectedPeriod] = useState('1Y');
   const [data, setData] = useState(null);
@@ -56,66 +29,52 @@ export default function MobileRiskSection({ refreshTrigger = 0 }) {
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState('volatility_share');
 
-  const fetchVolatility = useCallback(async (period) => {
+  const fetchVolatility = useCallback(async (period, { throwOnError = false } = {}) => {
     setLoading(true);
     setError(null);
     try {
-      const json = await apiClient.get('/api/v1/risk/volatility', { period });
+      const json = await fetchRiskVolatility({ period });
       setData(json);
-    } catch {
-      setError('포트폴리오 내재 변동성 데이터를 불러오는 데 실패했습니다.');
+      return json;
+    } catch (err) {
+      const message = '포트폴리오 내재 변동성 데이터를 불러오는 데 실패했습니다.';
+      setError(message);
+      if (throwOnError) {
+        throw err instanceof Error ? err : new Error(message);
+      }
+      return null;
     } finally {
       setLoading(false);
     }
   }, []);
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      refresh: () => fetchVolatility(selectedPeriod, { throwOnError: true }),
+    }),
+    [fetchVolatility, selectedPeriod]
+  );
+
   useEffect(() => {
     fetchVolatility(selectedPeriod);
-  }, [selectedPeriod, refreshTrigger, fetchVolatility]);
+  }, [selectedPeriod, fetchVolatility]);
 
   const formatMoney = (val) => maskValue(Math.round(val || 0).toLocaleString('ko-KR'));
 
-  const gaugeMax = useMemo(() => {
-    if (!data) return 30;
-    const candidates = [
-      data.portfolio?.annualized_volatility || 0,
-      data.benchmarks?.sp500?.annualized_volatility || 0,
-      data.benchmarks?.nasdaq?.annualized_volatility || 0,
-      data.benchmarks?.kospi?.annualized_volatility || 0,
-      20,
-    ];
-    return Math.ceil(Math.max(...candidates) * 1.15);
-  }, [data]);
+  const gaugeMax = useMemo(() => computeGaugeMax(data), [data]);
 
-  const toGaugePercent = (val) => {
-    if (!gaugeMax) return 0;
-    return Math.max(0, Math.min(100, (val / gaugeMax) * 100));
-  };
+  const accelTop3 = useMemo(() => getAccelTop3(data?.assets), [data]);
 
-  const accelTop3 = useMemo(() => {
-    if (!data?.assets) return [];
-    return [...data.assets]
-      .filter((a) => !a.is_cash && (a.volatility_share ?? 0) > 0)
-      .sort((a, b) => (b.volatility_share ?? 0) - (a.volatility_share ?? 0))
-      .slice(0, 3);
-  }, [data]);
+  const bufferAssets = useMemo(
+    () => getBufferAssets(data?.assets, data?.benchmarks?.sp500?.annualized_volatility),
+    [data]
+  );
 
-  const bufferAssets = useMemo(() => {
-    if (!data?.assets) return [];
-    const sp500Vol = data.benchmarks?.sp500?.annualized_volatility || 15;
-    return data.assets.filter(
-      (a) => a.is_cash || ((a.weight ?? 0) > 0 && (a.annualized_volatility ?? 0) < sp500Vol)
-    );
-  }, [data]);
-
-  const sortedAssets = useMemo(() => {
-    if (!data?.assets) return [];
-    const cashRows = data.assets.filter((a) => a.is_cash);
-    const nonCashRows = [...data.assets.filter((a) => !a.is_cash)].sort(
-      (a, b) => (b[sortKey] ?? 0) - (a[sortKey] ?? 0)
-    );
-    return [...cashRows, ...nonCashRows];
-  }, [data, sortKey]);
+  const sortedAssets = useMemo(
+    () => sortRiskAssets(data?.assets, sortKey, 'desc'),
+    [data, sortKey]
+  );
 
   if (loading && !data) {
     return (
@@ -142,8 +101,8 @@ export default function MobileRiskSection({ refreshTrigger = 0 }) {
   const sp500Ratio = portfolio?.sp500_ratio ?? 0;
   const nasdaqRatio = portfolio?.nasdaq_ratio ?? 0;
   const kospiRatio = portfolio?.kospi_ratio ?? 0;
-  const statusBadge = getVolatilityStatusBadge(sp500Ratio);
-  const myPinPercent = Math.max(6, Math.min(94, toGaugePercent(annVol)));
+  const statusBadge = getVolatilityStatusBadge(sp500Ratio, 'mobile');
+  const myPinPercent = toGaugePercent(annVol, gaugeMax, 6, 94);
 
   const benchmarkChips = [
     { key: 'sp500', label: 'S&P 500', val: benchmarks?.sp500?.annualized_volatility ?? 0, dotCls: 'bg-[#00A870]' },
@@ -155,7 +114,7 @@ export default function MobileRiskSection({ refreshTrigger = 0 }) {
     <div className="space-y-3">
       {/* 기간 선택 바 */}
       <div className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-2 flex items-center gap-1">
-        {PERIODS.map((p) => {
+        {RISK_PERIODS.map((p) => {
           const active = selectedPeriod === p.value;
           return (
             <button
@@ -250,7 +209,7 @@ export default function MobileRiskSection({ refreshTrigger = 0 }) {
                   <div
                     key={bm.key}
                     className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2 h-2 rounded-full ${bm.dotCls} ring-2 ring-white`}
-                    style={{ left: `${Math.max(2, Math.min(98, toGaugePercent(bm.val)))}%` }}
+                    style={{ left: `${toGaugePercent(bm.val, gaugeMax, 2, 98)}%` }}
                   />
                 ))}
               </div>
@@ -332,7 +291,7 @@ export default function MobileRiskSection({ refreshTrigger = 0 }) {
                 <span className="text-[11px] text-[#8B95A1]">현금 최상단 고정</span>
               </div>
               <div className="flex items-center gap-1.5">
-                {SORT_OPTIONS.map((opt) => {
+                {RISK_SORT_OPTIONS.map((opt) => {
                   const active = sortKey === opt.key;
                   return (
                     <button
@@ -418,4 +377,6 @@ export default function MobileRiskSection({ refreshTrigger = 0 }) {
       )}
     </div>
   );
-}
+});
+
+export default MobileRiskSection;

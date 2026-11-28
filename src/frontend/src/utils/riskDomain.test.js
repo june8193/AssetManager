@@ -1,0 +1,276 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  RISK_PERIODS,
+  RISK_SORT_OPTIONS,
+  getVolatilityStatusBadge,
+  computeGaugeMax,
+  toGaugePercent,
+  getAccelTop3,
+  getBufferAssets,
+  sortRiskAssets,
+  buildVolatilityBarData,
+  buildDrawdownChartData,
+  computeSimulatedRisk,
+  fetchRiskVolatility,
+} from './riskDomain';
+
+describe('riskDomain', () => {
+  describe('상수 레지스트리', () => {
+    it('기간 및 정렬 옵션 상수를 제공한다', () => {
+      expect(RISK_PERIODS.map((p) => p.value)).toEqual(['1M', '3M', '1Y']);
+      expect(RISK_SORT_OPTIONS.map((o) => o.key)).toEqual([
+        'volatility_share',
+        'annualized_volatility',
+        'valuation_krw',
+      ]);
+    });
+  });
+
+  describe('getVolatilityStatusBadge', () => {
+    it('S&P 500 대비 변동성 배수 임계값(0.85, 1.15)에 따라 동일한 상태 라벨을 반환한다', () => {
+      expect(getVolatilityStatusBadge(0.7).label).toBe('안정적 (시장 하회)');
+      expect(getVolatilityStatusBadge(0.85).label).toBe('시장 유사');
+      expect(getVolatilityStatusBadge(1.15).label).toBe('시장 유사');
+      expect(getVolatilityStatusBadge(1.16).label).toBe('공격적 (시장 상회)');
+    });
+
+    it('데스크톱과 모바일 테마에 맞는 배지 클래스를 반환한다', () => {
+      expect(getVolatilityStatusBadge(0.5, 'desktop').badgeClass).toContain('emerald');
+      expect(getVolatilityStatusBadge(0.5, 'mobile').badgeClass).toContain('#00A870');
+      expect(getVolatilityStatusBadge(1.0, 'mobile').badgeClass).toContain('#3182F6');
+      expect(getVolatilityStatusBadge(1.3, 'mobile').badgeClass).toContain('#D97706');
+    });
+  });
+
+  describe('computeGaugeMax & toGaugePercent', () => {
+    it('데이터가 없으면 기본 최대 스케일 30을 반환한다', () => {
+      expect(computeGaugeMax(null)).toBe(30);
+    });
+
+    it('포트폴리오·벤치마크·추가 변동성 후보 중 최댓값의 1.15배를 올림하여 반환한다', () => {
+      const data = {
+        portfolio: { annualized_volatility: 14.82 },
+        benchmarks: {
+          sp500: { annualized_volatility: 13.61 },
+          nasdaq: { annualized_volatility: 19.31 },
+          kospi: { annualized_volatility: 26.4 },
+        },
+      };
+      // 26.4 * 1.15 = 30.36 -> ceil = 31
+      expect(computeGaugeMax(data)).toBe(31);
+      // 시뮬레이션 변동성이 35일 때: 35 * 1.15 = 40.25 -> ceil = 41
+      expect(computeGaugeMax(data, [35])).toBe(41);
+    });
+
+    it('게이지 퍼센트를 지정 범위 내로 클램핑한다', () => {
+      expect(toGaugePercent(15, 0)).toBe(0);
+      expect(toGaugePercent(15, 30)).toBe(50);
+      expect(toGaugePercent(40, 30)).toBe(100);
+      expect(toGaugePercent(1, 100, 6, 94)).toBe(6);
+      expect(toGaugePercent(99, 100, 6, 94)).toBe(94);
+    });
+  });
+
+  describe('getAccelTop3 & getBufferAssets & sortRiskAssets', () => {
+    const sampleAssets = [
+      {
+        ticker: 'CASH',
+        is_cash: true,
+        valuation_krw: 20000000,
+        sim_valuation_krw: 25000000,
+        weight: 20,
+        sim_weight: 25,
+        annualized_volatility: 0,
+        volatility_share: 0,
+        sim_volatility_share: 0,
+      },
+      {
+        ticker: 'NVDA',
+        is_cash: false,
+        valuation_krw: 30000000,
+        sim_valuation_krw: 10000000,
+        weight: 30,
+        sim_weight: 10,
+        annualized_volatility: 42.5,
+        volatility_share: 59.5,
+        sim_volatility_share: 22.0,
+      },
+      {
+        ticker: '005930',
+        is_cash: false,
+        valuation_krw: 25000000,
+        sim_valuation_krw: 40000000,
+        weight: 25,
+        sim_weight: 40,
+        annualized_volatility: 24.1,
+        volatility_share: 25.0,
+        sim_volatility_share: 58.0,
+      },
+      {
+        ticker: 'TLT',
+        is_cash: false,
+        valuation_krw: 15000000,
+        sim_valuation_krw: 15000000,
+        weight: 15,
+        sim_weight: 15,
+        annualized_volatility: 12.0,
+        volatility_share: 10.5,
+        sim_volatility_share: 14.0,
+      },
+      {
+        ticker: 'SGOV',
+        is_cash: false,
+        valuation_krw: 10000000,
+        sim_valuation_krw: 10000000,
+        weight: 10,
+        sim_weight: 10,
+        annualized_volatility: 1.2,
+        volatility_share: 5.0,
+        sim_volatility_share: 6.0,
+      },
+    ];
+
+    it('액셀 Top 3는 현금을 제외하고 변동성 기여도 상위 3개만 반환한다(시뮬레이션 모드 포함)', () => {
+      expect(getAccelTop3(sampleAssets).map((a) => a.ticker)).toEqual(['NVDA', '005930', 'TLT']);
+      expect(getAccelTop3(sampleAssets, { useSimulated: true }).map((a) => a.ticker)).toEqual([
+        '005930',
+        'NVDA',
+        'TLT',
+      ]);
+    });
+
+    it('완충 자산은 현금 및 S&P 500 변동성보다 낮은 보유(비중>0) 자산만 반환한다', () => {
+      expect(getBufferAssets(sampleAssets, 13.61).map((a) => a.ticker)).toEqual([
+        'CASH',
+        'TLT',
+        'SGOV',
+      ]);
+      const zeroWeightAsset = [
+        ...sampleAssets,
+        { ticker: 'BND', is_cash: false, weight: 0, sim_weight: 0, annualized_volatility: 5.0 },
+      ];
+      expect(
+        getBufferAssets(zeroWeightAsset, 13.61, { useSimulated: true }).map((a) => a.ticker)
+      ).toEqual(['CASH', 'TLT', 'SGOV']);
+    });
+
+    it('현금 행은 항상 최상단에 고정하고 비현금 종목만 정렬 기준·방향으로 정렬한다', () => {
+      const descVol = sortRiskAssets(sampleAssets, 'annualized_volatility', 'desc');
+      expect(descVol.map((a) => a.ticker)).toEqual(['CASH', 'NVDA', '005930', 'TLT', 'SGOV']);
+
+      const ascVol = sortRiskAssets(sampleAssets, 'annualized_volatility', 'asc');
+      expect(ascVol.map((a) => a.ticker)).toEqual(['CASH', 'SGOV', 'TLT', '005930', 'NVDA']);
+
+      const simAmtDesc = sortRiskAssets(sampleAssets, 'valuation_krw', 'desc', {
+        useSimulated: true,
+      });
+      expect(simAmtDesc.map((a) => a.ticker)).toEqual(['CASH', '005930', 'TLT', 'NVDA', 'SGOV']);
+    });
+  });
+
+  describe('buildVolatilityBarData & buildDrawdownChartData', () => {
+    it('비현금 보유/편입 종목만 필터링하고 이름 길이 제한 및 반올림·정렬 옵션을 적용한다', () => {
+      const assets = [
+        { ticker: 'CASH', name: '현금', is_cash: true, weight: 20, annualized_volatility: 0, volatility_share: 0 },
+        { ticker: 'A', name: '아주긴종목이름테스트입니다', is_cash: false, weight: 30, annualized_volatility: 12.345, volatility_share: 20.111 },
+        { ticker: 'B', name: '짧은종목', is_cash: false, weight: 50, annualized_volatility: 30.555, volatility_share: 79.889 },
+        { ticker: 'C', name: '미편입', is_cash: false, weight: 0, is_added: false, annualized_volatility: 10, volatility_share: 0 },
+        { ticker: 'D', name: '신규편입', is_cash: false, weight: 0, is_added: true, annualized_volatility: 25, volatility_share: 0 },
+      ];
+
+      const desktopBars = buildVolatilityBarData(assets, { maxNameLength: 10, sortByShareDesc: false });
+      expect(desktopBars.map((b) => b.ticker)).toEqual(['A', 'B', 'D']);
+      expect(desktopBars[0].name).toBe('아주긴종목이름테스트…');
+      expect(desktopBars[0].annualized_volatility).toBe(12.35);
+
+      const mobileBars = buildVolatilityBarData(assets, { maxNameLength: 9, sortByShareDesc: true });
+      expect(mobileBars.map((b) => b.ticker)).toEqual(['B', 'A', 'D']);
+      expect(mobileBars[1].name).toBe('아주긴종목이름테스…');
+    });
+
+    it('낙폭 시계열을 변환하고 시뮬레이션 수정 시 simulated 시리즈를 포함한다', () => {
+      const drawdown = {
+        dates: ['2026-11-20', '2026-11-21'],
+        benchmarks: { sp500: [0, -0.5], nasdaq: [0, -0.8], kospi: [0, -1.1] },
+        portfolio_current: [0, -0.6],
+      };
+
+      const baseSeries = buildDrawdownChartData(drawdown);
+      expect(baseSeries).toEqual([
+        { date: '2026-11-20', sp500: 0, nasdaq: 0, kospi: 0, current: 0 },
+        { date: '2026-11-21', sp500: -0.5, nasdaq: -0.8, kospi: -1.1, current: -0.6 },
+      ]);
+
+      const simSeries = buildDrawdownChartData(drawdown, {
+        isModified: true,
+        simDrawdownSeries: [0, -0.3],
+      });
+      expect(simSeries[1].simulated).toBe(-0.3);
+    });
+  });
+
+  describe('computeSimulatedRisk', () => {
+    it('매매 시뮬레이션 시 현금 자동 정산 및 포트폴리오 변동성을 재계산한다', () => {
+      const data = {
+        portfolio: {
+          annualized_volatility: 14.82,
+          daily_volatility_pct: 0.93,
+          daily_volatility_krw: 930000,
+          sp500_ratio: 1.09,
+          nasdaq_ratio: 0.77,
+          kospi_ratio: 0.56,
+        },
+        benchmarks: {
+          sp500: { annualized_volatility: 13.61 },
+          nasdaq: { annualized_volatility: 19.31 },
+          kospi: { annualized_volatility: 26.4 },
+        },
+        assets: [
+          { ticker: 'CASH', is_cash: true, valuation_krw: 20000000, weight: 20, annualized_volatility: 0, component_volatility: 0, volatility_share: 0 },
+          { ticker: 'NVDA', is_cash: false, valuation_krw: 80000000, weight: 80, annualized_volatility: 40, component_volatility: 14.82, volatility_share: 100 },
+        ],
+        covariance_matrix: [
+          [0, 0],
+          [0, 1600],
+        ],
+        drawdown_comparison: {
+          dates: ['2026-11-20', '2026-11-21'],
+          asset_daily_returns: { NVDA: [0, -0.02] },
+        },
+      };
+
+      const res = computeSimulatedRisk({
+        data,
+        simValuations: { NVDA: 40000000 },
+        extraCashKrw: 0,
+      });
+
+      expect(res.isModified).toBe(true);
+      expect(res.simCash).toBe(60000000);
+      expect(res.annualizedVolatility).toBeCloseTo(16, 1);
+      expect(res.simDrawdownSeries).toEqual([0, -0.8]);
+    });
+  });
+
+  describe('fetchRiskVolatility', () => {
+    beforeEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('period와 extraTickers를 쿼리로 전달해 리스크 API를 조회한다', async () => {
+      const mockResp = { period: '3M', portfolio: { annualized_volatility: 12.3 } };
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockResp),
+      });
+      global.fetch = fetchMock;
+
+      const result = await fetchRiskVolatility({ period: '3M', extraTickers: ['AAPL', 'MSFT'] });
+      expect(result).toEqual(mockResp);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/v1/risk/volatility?period=3M&extra_tickers=AAPL%2CMSFT'),
+        expect.any(Object)
+      );
+    });
+  });
+});

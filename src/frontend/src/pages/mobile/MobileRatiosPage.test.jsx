@@ -345,4 +345,128 @@ describe('MobileRatiosPage', () => {
     });
     expect(mockRefreshHierarchy).not.toHaveBeenCalled();
   });
+
+  it('리스크 탭 새로고침 시 실제 리스크 요청 완료 전에는 성공 토스트를 띄우지 않고, 실패 시 오류 토스트를 표시해야 한다', async () => {
+    let resolveSecondFetch;
+    let rejectThirdFetch;
+    let callCount = 0;
+
+    global.fetch = vi.fn(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              period: '1Y',
+              as_of_date: '2026-11-22',
+              total_valuation_krw: 100000000,
+              portfolio: {
+                annualized_volatility: 14.82,
+                daily_volatility_pct: 0.93,
+                daily_volatility_krw: 930000,
+                sp500_ratio: 1.09,
+                nasdaq_ratio: 0.77,
+                kospi_ratio: 0.56,
+              },
+              benchmarks: {
+                sp500: { ticker: '^GSPC', name: 'S&P 500', annualized_volatility: 13.61 },
+                nasdaq: { ticker: '^IXIC', name: 'NASDAQ', annualized_volatility: 19.31 },
+                kospi: { ticker: '^KS11', name: 'KOSPI', annualized_volatility: 26.4 },
+              },
+              assets: [],
+              drawdown_comparison: { dates: [], benchmarks: {}, portfolio_current: [] },
+            }),
+        });
+      }
+      if (callCount === 2) {
+        return new Promise((resolve) => {
+          resolveSecondFetch = resolve;
+        });
+      }
+      return new Promise((_, reject) => {
+        rejectThirdFetch = reject;
+      });
+    });
+
+    vi.spyOn(useRatiosModule, 'useRatios').mockReturnValue({
+      hierarchy: mockHierarchy,
+      loading: false,
+      error: null,
+      refreshHierarchy: vi.fn(),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/m/ratios']}>
+        <MaskingProvider>
+          <MobileHeaderProvider>
+            <MobileHeader />
+            <MobileRatiosPage />
+          </MobileHeaderProvider>
+        </MaskingProvider>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: '리스크' }));
+    await waitFor(() => {
+      expect(screen.getByText('14.82%')).toBeInTheDocument();
+    });
+
+    const refreshBtn = screen.getByRole('button', { name: /새로고침/i });
+    fireEvent.click(refreshBtn);
+
+    // 아직 2번째 fetch가 pending 중이므로 성공 토스트가 표시되지 않아야 함
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText(/리스크 지표가 최신화되었습니다/i)).not.toBeInTheDocument();
+
+    // 2번째 fetch 완료 시 성공 토스트 표시
+    await act(async () => {
+      resolveSecondFetch({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            period: '1Y',
+            as_of_date: '2026-11-22',
+            total_valuation_krw: 100000000,
+            portfolio: {
+              annualized_volatility: 15.1,
+              daily_volatility_pct: 0.95,
+              daily_volatility_krw: 950000,
+              sp500_ratio: 1.11,
+              nasdaq_ratio: 0.78,
+              kospi_ratio: 0.57,
+            },
+            benchmarks: {
+              sp500: { ticker: '^GSPC', name: 'S&P 500', annualized_volatility: 13.61 },
+              nasdaq: { ticker: '^IXIC', name: 'NASDAQ', annualized_volatility: 19.31 },
+              kospi: { ticker: '^KS11', name: 'KOSPI', annualized_volatility: 26.4 },
+            },
+            assets: [],
+            drawdown_comparison: { dates: [], benchmarks: {}, portfolio_current: [] },
+          }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/리스크 지표가 최신화되었습니다/i)).toBeInTheDocument();
+      expect(screen.getByText('15.10%')).toBeInTheDocument();
+    });
+
+    // 3번째 fetch 실패 시 오류 토스트 표시
+    fireEvent.click(refreshBtn);
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledTimes(3);
+    });
+
+    await act(async () => {
+      rejectThirdFetch(new Error('리스크 서버 연결 실패'));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/리스크 지표가 최신화되었습니다/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/리스크 서버 연결 실패/i)).toBeInTheDocument();
+    });
+  });
 });

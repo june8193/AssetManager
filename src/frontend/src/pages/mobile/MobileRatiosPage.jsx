@@ -24,10 +24,10 @@ export default function MobileRatiosPage() {
   const { hierarchy, loading, error, refreshHierarchy } = useRatios();
   const { maskValue } = useMasking();
   const [activeTab, setActiveTab] = useState('ratios');
-  const [riskRefreshTrigger, setRiskRefreshTrigger] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const toastTimeoutRef = useRef(null);
+  const riskSectionRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -66,7 +66,9 @@ export default function MobileRatiosPage() {
     setToastMessage(null);
     try {
       if (activeTab === 'risk') {
-        setRiskRefreshTrigger((prev) => prev + 1);
+        if (riskSectionRef.current?.refresh) {
+          await riskSectionRef.current.refresh();
+        }
         setToastMessage({ type: 'success', text: '리스크 지표가 최신화되었습니다.' });
       } else {
         if (refreshHierarchy) {
@@ -216,7 +218,7 @@ export default function MobileRatiosPage() {
           aria-labelledby="tab-risk"
           className="space-y-3"
         >
-          <MobileRiskSection refreshTrigger={riskRefreshTrigger} />
+          <MobileRiskSection ref={riskSectionRef} />
         </div>
       )}
     </div>

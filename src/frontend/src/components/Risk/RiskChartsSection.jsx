@@ -13,6 +13,7 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { BarChart3, TrendingDown, ChevronUp, ChevronDown } from 'lucide-react';
+import { buildVolatilityBarData, buildDrawdownChartData } from '../../utils/riskDomain';
 
 /**
  * 리스크 시각화 2종 차트 탭(자체 변동성 vs 기여도, 벤치마크 대비 MDD 방어력) 섹션입니다.
@@ -34,31 +35,15 @@ export default function RiskChartsSection({
   const [activeTab, setActiveTab] = useState('bar');
   const [collapsed, setCollapsed] = useState(false);
 
-  const barData = useMemo(() => {
-    if (!assets) return [];
-    return assets
-      .filter((a) => !a.is_cash && (a.weight > 0 || a.is_added))
-      .map((a) => ({
-        name: a.name.length > 10 ? `${a.name.slice(0, 10)}…` : a.name,
-        fullName: a.name,
-        ticker: a.ticker,
-        annualized_volatility: Number((a.annualized_volatility ?? 0).toFixed(2)),
-        volatility_share: Number((a.volatility_share ?? 0).toFixed(2)),
-      }));
-  }, [assets]);
+  const barData = useMemo(
+    () => buildVolatilityBarData(assets, { maxNameLength: 10, sortByShareDesc: false }),
+    [assets]
+  );
 
-  const mddData = useMemo(() => {
-    if (!drawdownComparison?.dates?.length) return [];
-    const { dates, benchmarks: bmSeries, portfolio_current } = drawdownComparison;
-    return dates.map((date, idx) => ({
-      date,
-      sp500: bmSeries?.sp500?.[idx] ?? 0,
-      nasdaq: bmSeries?.nasdaq?.[idx] ?? 0,
-      kospi: bmSeries?.kospi?.[idx] ?? 0,
-      current: portfolio_current?.[idx] ?? 0,
-      ...(isModified && simDrawdownSeries ? { simulated: simDrawdownSeries[idx] ?? 0 } : {}),
-    }));
-  }, [drawdownComparison, simDrawdownSeries, isModified]);
+  const mddData = useMemo(
+    () => buildDrawdownChartData(drawdownComparison, { simDrawdownSeries, isModified }),
+    [drawdownComparison, simDrawdownSeries, isModified]
+  );
 
   const sp500Vol = benchmarks?.sp500?.annualized_volatility ?? 0;
   const nasdaqVol = benchmarks?.nasdaq?.annualized_volatility ?? 0;

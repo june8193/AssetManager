@@ -11,39 +11,18 @@ import {
 import { useFormatters } from '../hooks/useFormatters';
 import RiskChartsSection from '../components/Risk/RiskChartsSection';
 import AddTickerModal from '../components/Risk/AddTickerModal';
-import { computeSimulatedRisk } from '../utils/riskSimulator';
-import { apiClient } from '../services/apiClient';
-
-const PERIODS = [
-  { value: '1M', label: '1개월' },
-  { value: '3M', label: '3개월' },
-  { value: '1Y', label: '1년 (표준)' },
-];
-
-/**
- * S&P 500 대비 변동성 배수에 따른 상태 배지 정보를 반환합니다.
- *
- * @param {number} ratio - S&P 500 대비 변동성 배수
- * @returns {{ label: string, badgeClass: string }}
- */
-function getVolatilityStatusBadge(ratio) {
-  if (ratio < 0.85) {
-    return {
-      label: '안정적 (시장 하회)',
-      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    };
-  }
-  if (ratio <= 1.15) {
-    return {
-      label: '시장 유사',
-      badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
-    };
-  }
-  return {
-    label: '공격적 (시장 상회)',
-    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
-  };
-}
+import {
+  RISK_PERIODS,
+  RISK_SORT_OPTIONS,
+  getVolatilityStatusBadge,
+  computeGaugeMax,
+  toGaugePercent,
+  getAccelTop3,
+  getBufferAssets,
+  sortRiskAssets,
+  computeSimulatedRisk,
+  fetchRiskVolatility,
+} from '../utils/riskDomain';
 
 const GUIDE_BANNER_THEMES = {
   amber: {
@@ -146,11 +125,7 @@ export default function PerformanceAnalysisPage() {
       setLoading(true);
       setError(null);
       try {
-        const params = { period };
-        if (extras.length > 0) {
-          params.extra_tickers = extras.join(',');
-        }
-        const json = await apiClient.get('/api/v1/risk/volatility', params);
+        const json = await fetchRiskVolatility({ period, extraTickers: extras });
         setData(json);
         setSimValuations((prev) => {
           const nextVals = {};
@@ -247,59 +222,33 @@ export default function PerformanceAnalysisPage() {
   }, [data]);
 
   // 스펙트럼 게이지 최대 스케일 계산 (0% ~ max(벤치마크, 포트폴리오) * 1.15)
-  const gaugeMax = useMemo(() => {
-    if (!data) return 30;
-    const candidates = [
-      data.portfolio?.annualized_volatility || 0,
-      simResult?.annualizedVolatility || 0,
-      data.benchmarks?.sp500?.annualized_volatility || 0,
-      data.benchmarks?.nasdaq?.annualized_volatility || 0,
-      data.benchmarks?.kospi?.annualized_volatility || 0,
-      20,
-    ];
-    return Math.ceil(Math.max(...candidates) * 1.15);
-  }, [data, simResult]);
-
-  const toGaugePercent = (val) => {
-    if (!gaugeMax) return 0;
-    return Math.max(0, Math.min(100, (val / gaugeMax) * 100));
-  };
+  const gaugeMax = useMemo(
+    () => computeGaugeMax(data, [simResult?.annualizedVolatility]),
+    [data, simResult]
+  );
 
   // 액셀 Top 3 (비현금 보유 종목 중 변동성 기여도 상위 3개)
-  const accelTop3 = useMemo(() => {
-    if (!simResult?.assets) return [];
-    return [...simResult.assets]
-      .filter((a) => !a.is_cash && a.sim_volatility_share > 0)
-      .sort((a, b) => b.sim_volatility_share - a.sim_volatility_share)
-      .slice(0, 3);
-  }, [simResult]);
+  const accelTop3 = useMemo(
+    () => getAccelTop3(simResult?.assets, { useSimulated: true }),
+    [simResult]
+  );
 
   // 완충 자산 (현금 + S&P 500 변동성보다 낮은 저변동성 보유 자산)
-  const bufferAssets = useMemo(() => {
-    if (!simResult?.assets) return [];
-    const sp500Vol = data?.benchmarks?.sp500?.annualized_volatility || 15;
-    return simResult.assets.filter(
-      (a) => a.is_cash || (a.sim_weight > 0 && a.annualized_volatility < sp500Vol)
-    );
-  }, [simResult, data]);
+  const bufferAssets = useMemo(
+    () =>
+      getBufferAssets(
+        simResult?.assets,
+        data?.benchmarks?.sp500?.annualized_volatility,
+        { useSimulated: true }
+      ),
+    [simResult, data]
+  );
 
   // 현금 행은 항상 최상단 고정, 비현금 종목만 선택 기준 정렬
-  const sortedAssets = useMemo(() => {
-    if (!simResult?.assets) return [];
-    const cashRows = simResult.assets.filter((a) => a.is_cash);
-    const nonCashRows = simResult.assets.filter((a) => !a.is_cash);
-    const getSortValue = (asset) => {
-      if (sortKey === 'valuation_krw') return asset.sim_valuation_krw ?? 0;
-      if (sortKey === 'volatility_share') return asset.sim_volatility_share ?? 0;
-      return asset[sortKey] ?? 0;
-    };
-    nonCashRows.sort((a, b) => {
-      const valA = getSortValue(a);
-      const valB = getSortValue(b);
-      return sortOrder === 'desc' ? valB - valA : valA - valB;
-    });
-    return [...cashRows, ...nonCashRows];
-  }, [simResult, sortKey, sortOrder]);
+  const sortedAssets = useMemo(
+    () => sortRiskAssets(simResult?.assets, sortKey, sortOrder, { useSimulated: true }),
+    [simResult, sortKey, sortOrder]
+  );
 
   const portfolio = data?.portfolio;
   const benchmarks = data?.benchmarks;
@@ -310,7 +259,7 @@ export default function PerformanceAnalysisPage() {
   const activeNasdaqRatio = simResult ? simResult.nasdaqRatio : portfolio?.nasdaq_ratio ?? 0;
   const activeKospiRatio = simResult ? simResult.kospiRatio : portfolio?.kospi_ratio ?? 0;
   const statusBadge = portfolio
-    ? getVolatilityStatusBadge(activeSp500Ratio)
+    ? getVolatilityStatusBadge(activeSp500Ratio, 'desktop')
     : null;
 
   return (
@@ -332,7 +281,7 @@ export default function PerformanceAnalysisPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
-            {PERIODS.map((p) => {
+            {RISK_PERIODS.map((p) => {
               const active = selectedPeriod === p.value;
               return (
                 <button
@@ -465,7 +414,7 @@ export default function PerformanceAnalysisPage() {
                 <SpectrumGaugeMarker
                   label="내 포트폴리오"
                   value={portfolio.annualized_volatility}
-                  percent={toGaugePercent(portfolio.annualized_volatility)}
+                  percent={toGaugePercent(portfolio.annualized_volatility, gaugeMax)}
                   colorClass="bg-blue-600"
                   zIndexClass="z-20"
                 />
@@ -475,7 +424,7 @@ export default function PerformanceAnalysisPage() {
                   <SpectrumGaugeMarker
                     label="조정 후"
                     value={simResult.annualizedVolatility}
-                    percent={toGaugePercent(simResult.annualizedVolatility)}
+                    percent={toGaugePercent(simResult.annualizedVolatility, gaugeMax)}
                     colorClass="bg-emerald-600"
                     zIndexClass="z-30"
                   />
@@ -499,7 +448,7 @@ export default function PerformanceAnalysisPage() {
                   <div
                     key={bm.key}
                     className="absolute top-3 -translate-x-1/2 flex flex-col items-center text-[11px]"
-                    style={{ left: `${toGaugePercent(bm.data.annualized_volatility)}%` }}
+                    style={{ left: `${toGaugePercent(bm.data.annualized_volatility, gaugeMax)}%` }}
                   >
                     <div className="w-0.5 h-2.5 bg-slate-400 mb-1" />
                     <span className="font-semibold text-slate-700 whitespace-nowrap">
@@ -641,11 +590,7 @@ export default function PerformanceAnalysisPage() {
 
               <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-slate-500 mr-1">정렬:</span>
-                {[
-                  { key: 'volatility_share', label: '흔들림 기여도순' },
-                  { key: 'annualized_volatility', label: '자체 변동성순' },
-                  { key: 'valuation_krw', label: '보유금액순' },
-                ].map((opt) => (
+                {RISK_SORT_OPTIONS.map((opt) => (
                   <button
                     key={opt.key}
                     type="button"
@@ -656,7 +601,7 @@ export default function PerformanceAnalysisPage() {
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
-                    {opt.label}
+                    {opt.desktopLabel}
                   </button>
                 ))}
               </div>
