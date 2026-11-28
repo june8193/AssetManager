@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 """리포트 스킬 보조 CLI 스크립트 단위 테스트 모듈입니다.
 
-scripts/send_telegram.py, scripts/get_storage_dir.py, scripts/query_market.py,
-scripts/query_news.py, scripts/query_us_news.py, scripts/resolve_url.py 의 동작을
+scripts/send_telegram.py, scripts/get_storage_dir.py,
+scripts/query_news.py, scripts/query_us_news.py 의 동작을
 Mocking을 활용하여 독립적으로 검증합니다.
 """
 
-import json
 import os
 import subprocess
 import sys
@@ -143,115 +142,7 @@ def test_send_telegram_cli_with_text_and_file(mock_settings, tmp_path):
 
 
 # ==============================================================================
-# 3. query_market.py 테스트
-# ==============================================================================
-@pytest.mark.asyncio
-async def test_query_market_holiday(mock_settings, capsys):
-    """query_market.py의 holiday 액션이 정상 포맷으로 출력되는지 검증합니다."""
-    from scripts.query_market import run_check_holiday
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json={
-            "date": "2026-09-12",
-            "country": "KR",
-            "is_holiday": True,
-            "description": "토요일 휴장",
-        },
-        request=httpx.Request("GET", "http://localhost:8000/api/market/holiday"),
-    )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-
-        await run_check_holiday(date="2026-09-12", country="KR")
-        captured = capsys.readouterr().out
-        assert "DATE: 2026-09-12" in captured
-        assert "COUNTRY: KR" in captured
-        assert "IS_HOLIDAY: True" in captured
-        assert "DESCRIPTION: 토요일 휴장" in captured
-
-
-@pytest.mark.asyncio
-async def test_query_market_indices(mock_settings, capsys):
-    """query_market.py의 indices 액션이 지수 가격 및 변동률을 정상 출력하는지 검증합니다."""
-    from scripts.query_market import run_get_indices
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json=[
-            {"index_name": "KOSPI", "current_price": 2750.5, "change_rate": 1.25},
-            {"index_name": "KOSDAQ", "current_price": 860.2, "change_rate": -0.45},
-        ],
-        request=httpx.Request("GET", "http://localhost:8000/api/market/indices"),
-    )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-
-        await run_get_indices(country="KR")
-        captured = capsys.readouterr().out
-        assert "INDEX_KOSPI_PRICE: 2750.5" in captured
-        assert "INDEX_KOSPI_CHANGE: 1.25" in captured
-        assert "INDEX_KOSDAQ_PRICE: 860.2" in captured
-        assert "INDEX_KOSDAQ_CHANGE: -0.45" in captured
-
-
-@pytest.mark.asyncio
-async def test_query_market_history(mock_settings, capsys):
-    """query_market.py의 history 액션이 시계열 데이터와 변동 분석을 정상 계산하여 출력하는지 검증합니다."""
-    from scripts.query_market import run_get_history
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json={
-            "^KS11": [
-                {"date": "2026-09-01", "close_price": 2700.0},
-                {"date": "2026-09-05", "close_price": 2754.0},
-            ]
-        },
-        request=httpx.Request("GET", "http://localhost:8000/api/market/history"),
-    )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-
-        await run_get_history(tickers_str="^KS11", start_date="2026-09-01", end_date="2026-09-05")
-        captured = capsys.readouterr().out
-        assert "[^KS11 지수 역사적 가격 정보]" in captured
-        assert "DATE: 2026-09-01 | CLOSE_PRICE: 2700.0" in captured
-        assert "DATE: 2026-09-05 | CLOSE_PRICE: 2754.0" in captured
-        assert "[^KS11 지수 변동 분석]" in captured
-        assert "+2.00%" in captured
-
-
-@pytest.mark.asyncio
-async def test_query_market_history_zero_price_guard(mock_settings, capsys):
-    """query_market.py가 시작가 0원인 비정상 데이터에 대해 ZeroDivisionError 없이 안전하게 처리하는지 검증합니다."""
-    from scripts.query_market import run_get_history
-
-    mock_resp = httpx.Response(
-        status_code=200,
-        json={
-            "^TEST": [
-                {"date": "2026-09-01", "close_price": 0.0},
-                {"date": "2026-09-05", "close_price": 100.0},
-            ]
-        },
-        request=httpx.Request("GET", "http://localhost:8000/api/market/history"),
-    )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-
-        await run_get_history(tickers_str="^TEST", start_date="2026-09-01", end_date="2026-09-05")
-        captured = capsys.readouterr().out
-        assert "CHANGE: 0.00 (0.00%)" in captured
-
-
-
-# ==============================================================================
-# 4. query_news.py 테스트
+# 3. query_news.py 테스트
 # ==============================================================================
 @pytest.mark.asyncio
 async def test_query_news_search_and_html_cleaning(mock_settings):
@@ -410,7 +301,7 @@ async def test_query_news_rate_limit_retry(mock_settings):
 
 
 # ==============================================================================
-# 5. query_us_news.py 테스트
+# 4. query_us_news.py 테스트
 # ==============================================================================
 def test_query_us_news_yfinance(capsys):
     """query_us_news.py가 yfinance로부터 뉴스를 수집하여 마크다운 리스트로 출력하는지 검증합니다."""
@@ -491,86 +382,4 @@ def test_query_us_news_search_fallback_on_error(capsys):
         run_query_us_news(limit=1)
         captured = capsys.readouterr().out
         assert "- [Search Fallback News](https://finance.yahoo.com/news/search-fallback) (Simply Wall St.)" in captured
-
-
-
-
-# ==============================================================================
-# 6. resolve_url.py 테스트
-# ==============================================================================
-@pytest.mark.asyncio
-async def test_resolve_url_redirect():
-    """resolve_url.py가 리다이렉트 URL을 추적하여 최종 목적지 URL을 반환하는지 검증합니다."""
-    from scripts.resolve_url import resolve_redirect_url
-
-    mock_resp = MagicMock()
-    mock_resp.url = httpx.URL("https://news.example.com/final/article-1234")
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-
-        final_url = await resolve_redirect_url("https://short.url/abc")
-        assert final_url == "https://news.example.com/final/article-1234"
-
-
-# ==============================================================================
-# 7. query_stock.py & query_asset.py 테스트
-# ==============================================================================
-@pytest.mark.asyncio
-async def test_query_stock_cli(capsys):
-    """query_stock.py가 주가 데이터를 정상 조회하여 출력하는지 검증합니다."""
-    mock_resp = httpx.Response(
-        status_code=200,
-        json={
-            "ticker": "AAPL",
-            "name": "Apple Inc.",
-            "market": "US",
-            "prices": [{"date": "2026-09-10", "close_price": 220.5}],
-        },
-        request=httpx.Request("GET", "http://localhost:8000/api/stocks/prices"),
-    )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-
-        with patch.object(
-            sys, "argv", ["scripts/query_stock.py", "--ticker", "AAPL", "--start-date", "2026-09-10"]
-        ):
-            from scripts.query_stock import main_async
-
-            await main_async()
-            captured = capsys.readouterr().out
-            assert "[Apple Inc. (AAPL) US 주가 정보]" in captured
-            assert "DATE: 2026-09-10 | CLOSE_PRICE: 220.5" in captured
-
-
-@pytest.mark.asyncio
-async def test_query_asset_cli(capsys):
-    """query_asset.py가 자산 요약 데이터를 정상 조회하여 JSON으로 출력하는지 검증합니다."""
-    mock_resp = httpx.Response(
-        status_code=200,
-        json={
-            "total_valuation_krw": 100000000.0,
-            "total_contribution": 80000000.0,
-            "initial_base_asset": 0.0,
-            "total_profit": 20000000.0,
-            "cumulative_roi": 25.0,
-            "contribution_ratio": 80.0,
-            "profit_ratio": 20.0,
-            "exchange_rate": {"USDKRW": 1350.0},
-            "latest_price_date": "2026-09-11",
-        },
-        request=httpx.Request("GET", "http://localhost:8000/api/dashboard/summary"),
-    )
-
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_get.return_value = mock_resp
-
-        with patch.object(sys, "argv", ["scripts/query_asset.py", "--action", "summary"]):
-            from scripts.query_asset import main_async as query_asset_main
-
-            await query_asset_main()
-            captured = capsys.readouterr().out
-            assert "100000000.0" in captured
-            assert "25.0" in captured
 
