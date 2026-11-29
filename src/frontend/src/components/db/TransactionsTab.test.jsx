@@ -1884,4 +1884,113 @@ describe('TransactionsTab', () => {
       expect(screen.queryByTestId('inline-total-korean')).not.toBeInTheDocument();
     });
   });
+
+  describe('거래 테이블 열 너비 및 드래그 리사이즈', () => {
+    const setupTableTest = async () => {
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockTransactions) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      const utils = render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('tx-row-1')).toBeInTheDocument();
+      });
+
+      return utils;
+    };
+
+    it('상단·하단 거래 테이블 모두 table-fixed와 colgroup이 적용되고 기본 열 너비를 가져야 한다', async () => {
+      await setupTableTest();
+
+      const expectedWidths = ['132px', '240px', '150px', '200px', '120px', '125px', '155px', '170px', '56px'];
+      const draftTable = screen.getByTestId('draft-transactions-table');
+      const listTable = screen.getByTestId('transactions-list-table');
+
+      [draftTable, listTable].forEach((table) => {
+        expect(table.className).toContain('table-fixed');
+        const cols = Array.from(table.querySelectorAll('colgroup col'));
+        expect(cols).toHaveLength(9);
+        expect(cols.map((col) => col.style.width)).toEqual(expectedWidths);
+      });
+    });
+
+    it('리사이즈 가능한 열 헤더 우측 경계선 드래그로 너비를 조절할 수 있고 최소 너비 이하로 줄어들지 않아야 한다', async () => {
+      await setupTableTest();
+
+      // 관리 열은 리사이즈 핸들이 없어야 함
+      expect(screen.queryByTestId('resize-handle-draft-actions')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('resize-handle-list-actions')).not.toBeInTheDocument();
+
+      // 상단 테이블 '계좌' 열(기본 240, 최소 160)을 +60px 드래그 -> 300px
+      const draftAccountHandle = screen.getByTestId('resize-handle-draft-account');
+      fireEvent.mouseDown(draftAccountHandle, { clientX: 200 });
+      fireEvent.mouseMove(window, { clientX: 260 });
+      fireEvent.mouseUp(window);
+
+      const draftCols = screen.getByTestId('draft-transactions-table').querySelectorAll('colgroup col');
+      expect(draftCols[1].style.width).toBe('300px');
+
+      // 하단 테이블 '메모' 열(기본 170, 최소 110)을 -200px 드래그 -> 최소 너비 110px로 클램핑
+      const listMemoHandle = screen.getByTestId('resize-handle-list-memo');
+      fireEvent.mouseDown(listMemoHandle, { clientX: 500 });
+      fireEvent.mouseMove(window, { clientX: 300 });
+      fireEvent.mouseUp(window);
+
+      const listCols = screen.getByTestId('transactions-list-table').querySelectorAll('colgroup col');
+      expect(listCols[7].style.width).toBe('110px');
+    });
+
+    it('조절된 열 너비는 상·하단 테이블별로 독립 저장되어 재마운트 후 복원되고, 초기화 버튼으로 기본값 복구되어야 한다', async () => {
+      const { unmount } = await setupTableTest();
+
+      // 상단 테이블 '자산' 열(기본 200) -> 280px로 조절
+      fireEvent.mouseDown(screen.getByTestId('resize-handle-draft-asset'), { clientX: 300 });
+      fireEvent.mouseMove(window, { clientX: 380 });
+      fireEvent.mouseUp(window);
+
+      // 하단 테이블 '자산' 열은 여전히 기본값 200px 유지 (독립성 검증)
+      expect(
+        screen.getByTestId('transactions-list-table').querySelectorAll('colgroup col')[3].style.width
+      ).toBe('200px');
+
+      // 하단 테이블 '계좌' 열(기본 240) -> 310px로 조절
+      fireEvent.mouseDown(screen.getByTestId('resize-handle-list-account'), { clientX: 100 });
+      fireEvent.mouseMove(window, { clientX: 170 });
+      fireEvent.mouseUp(window);
+
+      // 언마운트 후 재마운트 (새로고침 시뮬레이션)
+      unmount();
+      await setupTableTest();
+
+      expect(
+        screen.getByTestId('draft-transactions-table').querySelectorAll('colgroup col')[3].style.width
+      ).toBe('280px');
+      expect(
+        screen.getByTestId('transactions-list-table').querySelectorAll('colgroup col')[1].style.width
+      ).toBe('310px');
+
+      // 상단 테이블 '열 너비 초기화' 클릭 -> 상단만 200px로 복구, 하단은 310px 유지
+      fireEvent.click(screen.getByTestId('draft-reset-col-widths-btn'));
+      expect(
+        screen.getByTestId('draft-transactions-table').querySelectorAll('colgroup col')[3].style.width
+      ).toBe('200px');
+      expect(
+        screen.getByTestId('transactions-list-table').querySelectorAll('colgroup col')[1].style.width
+      ).toBe('310px');
+
+      // 하단 테이블 '열 너비 초기화' 클릭 -> 하단도 240px로 복구
+      fireEvent.click(screen.getByTestId('list-reset-col-widths-btn'));
+      expect(
+        screen.getByTestId('transactions-list-table').querySelectorAll('colgroup col')[1].style.width
+      ).toBe('240px');
+    });
+  });
 });
