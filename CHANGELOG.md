@@ -5,6 +5,21 @@
 
 ---
 
+## [2.10.0] - 2026-11-29
+
+### Added
+- **데스크탑 거래내역 UI 개선 및 현금성 거래 검증 일원화** ([상세 스펙](.backlog/done/transaction-ui-improvement/spec.md))
+  - 데이터베이스 관리 페이지(`DbManagementPage`)의 고정 최대 폭(`max-w-6xl`) 제한을 해제하여 좌측 사이드바 접기 시 거래 내역 테이블이 뷰포트 전체 폭을 활용하도록 확장
+  - 상단 신규 다중 입력 테이블과 하단 거래 내역 목록(인라인 수정 포함) 테이블에 열별 기본·최소 너비, 헤더 경계선 드래그 리사이즈(`useResizableColumns`), `localStorage` 영속화 및 `열 너비 초기화` 기능 추가
+  - 원화(`KRW`) 거래의 입력·수정·조회 총액 셀 하단에 억/만 단위 한글 금액(`formatKoreanAmount`) 표기 추가 및 마스킹 모드 연동
+
+### Changed
+- **거래 테이블 `유형 → 자산` 선택 흐름 개편 및 FE·BE 현금성 자산 검증 강화** ([상세 스펙](.backlog/done/transaction-ui-improvement/spec.md))
+  - 상·하단 거래 테이블의 열 순서를 `유형 → 자산`으로 재배치하고, 현금 전용·투자 전용·공통 거래 유형에 따라 허용 자산만 드롭다운에 필터링 및 자동 전환하도록 개선(`ledgerTransactionEngine.js`, `TransactionsTab.jsx`)
+  - 백엔드 거래 서비스(`transaction_service.py`)의 단건 생성·일괄 생성·수정·이체 경로에서 현금 전용 거래 유형에 비현금 자산 지정 시 HTTP `400 Bad Request`를 반환하도록 도메인 검증 일원화
+
+---
+
 ## [2.9.0] - 2026-11-29
 
 ### Added
