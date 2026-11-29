@@ -7,6 +7,19 @@ from sqlalchemy.orm import Session, joinedload
 from ..models import Transaction, Asset, Account, AccountSnapshot
 from ..schemas.transaction import TransactionSchema, TransferTransactionRequest
 
+CASH_ONLY_TRANSACTION_TYPES = {
+    "DEPOSIT",
+    "WITHDRAW",
+    "TRANSFER",
+    "EXCHANGE",
+    "INTEREST",
+    "CASH_ADJUSTMENT",
+}
+
+
+class CashAssetValidationError(ValueError):
+    """현금 전용 거래 유형에 비현금 자산이 지정되었을 때 발생하는 유효성 오류입니다."""
+
 
 class TransactionService:
     """거래 내역 CRUD 및 이체 짝 생성/연동 삭제를 처리하는 서비스 클래스입니다."""
@@ -64,19 +77,39 @@ class TransactionService:
             query = query.filter(Transaction.transaction_date <= end_date)
         return query.order_by(Transaction.transaction_date.desc(), Transaction.id.desc()).all()
 
+    def _validate_cash_asset(self, asset_id: int, tx_type: str, role_label: str = "자산") -> Asset:
+        """현금 전용 거래 유형에 대해 자산 존재 여부와 현금 카테고리 여부를 검증합니다.
+
+        Args:
+            asset_id (int): 검증할 자산 식별자.
+            tx_type (str): 거래 유형 코드.
+            role_label (str): 오류 메시지에 표시할 자산 역할 라벨.
+
+        Returns:
+            Asset: 조회 및 검증이 완료된 자산 ORM 모델 인스턴스.
+
+        Raises:
+            ValueError: 자산을 찾을 수 없을 때.
+            CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정되었을 때.
+        """
+        asset = self.db.query(Asset).filter(Asset.id == asset_id).first()
+        if not asset:
+            raise ValueError("자산을 찾을 수 없습니다.")
+        if tx_type in CASH_ONLY_TRANSACTION_TYPES and asset.major_category != "현금":
+            raise CashAssetValidationError(
+                f"현금 전용 거래 유형({tx_type})에는 현금 카테고리 자산만 지정할 수 있습니다. ({role_label})"
+            )
+        return asset
+
     def validate_and_extract_transaction_data(self, transaction: TransactionSchema) -> dict:
         """트랜잭션 입력값의 유효성을 검증하고 DB 모델용 딕셔너리를 반환합니다."""
+        if transaction.type in CASH_ONLY_TRANSACTION_TYPES:
+            self._validate_cash_asset(transaction.asset_id, transaction.type, "출발 자산")
+
         if transaction.type == "EXCHANGE":
             if not transaction.target_asset_id:
                 raise ValueError("환전(EXCHANGE) 거래 등록 시 도착 자산(target_asset_id)은 필수입니다.")
-
-            source_asset = self.db.query(Asset).filter(Asset.id == transaction.asset_id).first()
-            target_asset = self.db.query(Asset).filter(Asset.id == transaction.target_asset_id).first()
-
-            if not source_asset or source_asset.major_category != "현금":
-                raise ValueError("환전 출발 자산(asset_id)은 현금 카테고리 자산이어야 합니다.")
-            if not target_asset or target_asset.major_category != "현금":
-                raise ValueError("환전 도착 자산(target_asset_id)은 현금 카테고리 자산이어야 합니다.")
+            self._validate_cash_asset(transaction.target_asset_id, "EXCHANGE", "도착 자산")
 
         return transaction.model_dump(exclude=TransactionSchema.NON_DB_FIELDS)
 
@@ -122,9 +155,7 @@ class TransactionService:
         if source_account_id == target_account_id:
             raise ValueError("출발 계좌와 도착 계좌가 동일할 수 없습니다.")
 
-        asset = self.db.query(Asset).filter(Asset.id == asset_id).first()
-        if not asset:
-            raise ValueError("자산을 찾을 수 없습니다.")
+        asset = self._validate_cash_asset(asset_id, "TRANSFER")
 
         pair_id = transfer_pair_id or str(uuid.uuid4())
         tx_currency = currency or (asset.country if asset.country in ["USD", "KRW"] else "KRW")
@@ -287,8 +318,8 @@ class TransactionService:
             if transaction.account_id == transaction.target_account_id:
                 raise ValueError("출발 계좌와 도착 계좌가 동일할 수 없습니다.")
 
-            asset = self.db.query(Asset).filter(Asset.id == transaction.asset_id).first()
-            currency = transaction.currency or (asset.country if asset and asset.country in ["USD", "KRW"] else "KRW")
+            asset = self._validate_cash_asset(transaction.asset_id, "TRANSFER")
+            currency = transaction.currency or (asset.country if asset.country in ["USD", "KRW"] else "KRW")
 
             pair_txs = self.db.query(Transaction).filter(
                 Transaction.transfer_pair_id == db_transaction.transfer_pair_id,

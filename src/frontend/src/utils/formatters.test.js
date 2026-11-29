@@ -5,6 +5,7 @@ import {
   parseCommas,
   formatCurrency,
   formatPercent,
+  formatKoreanAmount,
 } from './formatters';
 
 describe('formatters', () => {
@@ -121,6 +122,49 @@ describe('formatters', () => {
       expect(formatPercent('')).toBe('-');
       expect(formatPercent(NaN)).toBe('-');
       expect(formatPercent(null, { defaultValue: '0%' })).toBe('0%');
+    });
+  });
+
+  describe('formatKoreanAmount', () => {
+    it('0원, 빈 값, 비숫자 입력 시 빈 문자열을 반환해야 한다', () => {
+      expect(formatKoreanAmount(0)).toBe('');
+      expect(formatKoreanAmount('0')).toBe('');
+      expect(formatKoreanAmount('')).toBe('');
+      expect(formatKoreanAmount(null)).toBe('');
+      expect(formatKoreanAmount(undefined)).toBe('');
+      expect(formatKoreanAmount('abc')).toBe('');
+    });
+
+    it('KRW가 아닌 외화 통화는 빈 문자열을 반환해야 한다', () => {
+      expect(formatKoreanAmount(5000000, { currency: 'USD' })).toBe('');
+      expect(formatKoreanAmount(1000, { currency: 'JPY' })).toBe('');
+    });
+
+    it('1만원 미만 금액은 쉼표가 포함된 원 단위로 반환해야 한다', () => {
+      expect(formatKoreanAmount(5000)).toBe('5,000원');
+      expect(formatKoreanAmount('9,999')).toBe('9,999원');
+    });
+
+    it('1억원 미만 금액은 만원 단위와 천단위 잔액을 함께 표시해야 한다', () => {
+      expect(formatKoreanAmount(5000000)).toBe('500만원');
+      expect(formatKoreanAmount(2585000)).toBe('258만 5,000원');
+      expect(formatKoreanAmount(10000)).toBe('1만원');
+    });
+
+    it('1억원 이상 금액은 억/만 단위 조합으로 표시해야 한다', () => {
+      expect(formatKoreanAmount(100000000)).toBe('1억원');
+      expect(formatKoreanAmount(125430000)).toBe('1억 2,543만원');
+      expect(formatKoreanAmount(125439000)).toBe('1억 2,543만원');
+    });
+
+    it('음수 금액은 - 접두사를 유지해야 한다', () => {
+      expect(formatKoreanAmount(-5000)).toBe('-5,000원');
+      expect(formatKoreanAmount(-2585000)).toBe('-258만 5,000원');
+      expect(formatKoreanAmount(-125430000)).toBe('-1억 2,543만원');
+    });
+
+    it('마스킹 활성화 시 빈 문자열을 반환해야 한다', () => {
+      expect(formatKoreanAmount(5000000, { isMasked: true })).toBe('');
     });
   });
 });

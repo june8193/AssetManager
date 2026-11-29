@@ -23,7 +23,7 @@ const DbManagementPage = () => {
   ];
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
+    <div className="w-full px-4 sm:px-6 py-8">
       {/* 페이지 헤더 */}
       <div className="flex items-center gap-3 mb-8">
         <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">

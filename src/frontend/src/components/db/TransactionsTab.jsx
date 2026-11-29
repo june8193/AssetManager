@@ -1,11 +1,30 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, Check, Search, AlertTriangle, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, Check, Search, AlertTriangle, X, RotateCcw } from 'lucide-react';
 import { dbService } from '../../services/dbService';
 import { getApiErrorMessage } from '../../services/apiClient';
 import { useMasking } from '../../contexts/MaskingContext';
 import { PastTransactionWarningModal } from './PastTransactionWarningModal';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
-import { formatWithCommas } from '../../utils/formatters';
+import { formatWithCommas, formatKoreanAmount } from '../../utils/formatters';
+import { useResizableColumns } from '../../hooks/useResizableColumns';
+
+const DRAFT_COLUMN_WIDTHS_STORAGE_KEY = 'assetmanager:transactions:draft-col-widths';
+const LIST_COLUMN_WIDTHS_STORAGE_KEY = 'assetmanager:transactions:list-col-widths';
+
+/**
+ * 거래내역 상단/하단 테이블 공통 열 정의 (프로토타입 확정 스펙)
+ */
+const TRANSACTION_TABLE_COLUMNS = [
+  { key: 'date', label: '날짜', defaultWidth: 132, minWidth: 118, align: 'left', resizable: true },
+  { key: 'account', label: '계좌', defaultWidth: 240, minWidth: 160, align: 'left', resizable: true },
+  { key: 'type', label: '유형', defaultWidth: 150, minWidth: 120, align: 'left', resizable: true },
+  { key: 'asset', label: '자산', defaultWidth: 200, minWidth: 140, align: 'left', resizable: true },
+  { key: 'quantity', label: '수량', defaultWidth: 120, minWidth: 90, align: 'right', resizable: true },
+  { key: 'price', label: '단가/환율', defaultWidth: 125, minWidth: 95, align: 'right', resizable: true },
+  { key: 'total_amount', label: '총액', defaultWidth: 155, minWidth: 120, align: 'right', resizable: true },
+  { key: 'memo', label: '메모', defaultWidth: 170, minWidth: 110, align: 'left', resizable: true },
+  { key: 'actions', label: '관리', defaultWidth: 56, minWidth: 48, align: 'right', resizable: false },
+];
 import {
   isCashAsset,
   isSameId,
@@ -18,7 +37,105 @@ import {
   serializeTransactionPayload,
   getTransactionBadgeProps,
   getTransactionDisplayInfo,
+  getAllowedAssetsForType,
+  TRANSACTION_TYPE_OPTIONS,
 } from '../../utils/ledgerTransactionEngine';
+
+/**
+ * 거래 총액 셀 하단에 원화(KRW) 한글 금액 보조 텍스트를 렌더링합니다.
+ * 마스킹 활성화, 비원화 통화, 0원일 때는 아무것도 렌더링하지 않습니다.
+ *
+ * @param {Object} props
+ * @param {number|string} props.amount - 거래 총액
+ * @param {string} props.currency - 통화 코드
+ * @param {boolean} props.isMasked - 마스킹 활성화 여부
+ * @param {string} props.testId - 테스트 식별자
+ */
+const KoreanAmountSubtitle = ({ amount, currency, isMasked, testId }) => {
+  const text = formatKoreanAmount(amount, { currency, isMasked });
+  if (!text) return null;
+  return (
+    <div
+      data-testid={testId}
+      className="mt-0.5 text-[11px] font-normal font-sans text-slate-500 text-right truncate"
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * 리사이즈 가능한 테이블 헤더 및 colgroup을 렌더링하는 공용 헬퍼 컴포넌트입니다.
+ *
+ * @param {Object} props
+ * @param {string} props.tableKey - 테이블 식별자 ('draft' | 'list')
+ * @param {Object<string, number>} props.columnWidths - 열별 너비(px)
+ * @param {string|null} props.resizingColumnKey - 현재 드래그 중인 열 키
+ * @param {Function} props.onStartResize - 드래그 시작 핸들러
+ * @param {string} props.headerRowClassName - thead tr 클래스명
+ * @param {string} props.headerCellClassName - th 공통 클래스명
+ */
+const ResizableTableColumns = ({
+  tableKey,
+  columnWidths,
+  resizingColumnKey,
+  onStartResize,
+  headerRowClassName,
+  headerCellClassName,
+}) => (
+  <>
+    <colgroup>
+      {TRANSACTION_TABLE_COLUMNS.map((col) => (
+        <col key={col.key} style={{ width: `${columnWidths[col.key]}px` }} />
+      ))}
+    </colgroup>
+    <thead>
+      <tr className={headerRowClassName}>
+        {TRANSACTION_TABLE_COLUMNS.map((col) => (
+          <th
+            key={col.key}
+            className={`relative select-none ${headerCellClassName} ${col.align === 'right' ? 'text-right' : ''}`}
+          >
+            <span className="block truncate">{col.label}</span>
+            {col.resizable && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={`${col.label} 열 너비 조절`}
+                data-testid={`resize-handle-${tableKey}-${col.key}`}
+                onMouseDown={(e) => onStartResize(col.key, e)}
+                className={`absolute top-0 right-0 h-full w-2 -mr-1 cursor-col-resize z-10 transition-colors ${
+                  resizingColumnKey === col.key
+                    ? 'bg-blue-500/80'
+                    : 'hover:bg-blue-400/60'
+                }`}
+              />
+            )}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  </>
+);
+
+/**
+ * 테이블 열 너비 초기화 버튼 공용 컴포넌트입니다.
+ *
+ * @param {Object} props
+ * @param {string} props.testId - 테스트 식별자
+ * @param {Function} props.onClick - 클릭 핸들러
+ */
+const ResetColumnWidthsButton = ({ testId, onClick }) => (
+  <button
+    type="button"
+    data-testid={testId}
+    onClick={onClick}
+    className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-xs font-medium rounded-lg shadow-sm flex items-center gap-1 transition-colors"
+  >
+    <RotateCcw size={13} />
+    열 너비 초기화
+  </button>
+);
 
 /**
  * 거래 내역 관리 탭 컴포넌트입니다.
@@ -52,10 +169,27 @@ const TransactionsTab = () => {
     memo: ''
   });
 
-  const { maskValue } = useMasking();
+  const { isMasked, maskValue } = useMasking();
   
   // 신규 거래 다중 입력 시트 행 배열 상태
   const [draftRows, setDraftRows] = useState([]);
+
+  // 상단/하단 테이블별 독립적인 열 너비 상태 관리
+  const {
+    columnWidths: draftColumnWidths,
+    totalWidth: draftTotalWidth,
+    resizingColumnKey: draftResizingKey,
+    startResize: startDraftResize,
+    resetColumnWidths: resetDraftColumnWidths,
+  } = useResizableColumns(TRANSACTION_TABLE_COLUMNS, DRAFT_COLUMN_WIDTHS_STORAGE_KEY);
+
+  const {
+    columnWidths: listColumnWidths,
+    totalWidth: listTotalWidth,
+    resizingColumnKey: listResizingKey,
+    startResize: startListResize,
+    resetColumnWidths: resetListColumnWidths,
+  } = useResizableColumns(TRANSACTION_TABLE_COLUMNS, LIST_COLUMN_WIDTHS_STORAGE_KEY);
 
   /**
    * 서버에서 거래, 계좌, 자산, 최신 스냅샷 데이터를 병렬로 가져옵니다.
@@ -366,6 +500,10 @@ const TransactionsTab = () => {
             신규 거래 다중 입력
           </h3>
           <div className="flex items-center gap-2">
+            <ResetColumnWidthsButton
+              testId="draft-reset-col-widths-btn"
+              onClick={resetDraftColumnWidths}
+            />
             <button
               type="button"
               data-testid="draft-add-row-btn"
@@ -388,20 +526,19 @@ const TransactionsTab = () => {
         </div>
 
         <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-100/70 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                <th className="px-3 py-2.5">날짜</th>
-                <th className="px-3 py-2.5">계좌</th>
-                <th className="px-3 py-2.5">자산</th>
-                <th className="px-3 py-2.5">유형</th>
-                <th className="px-3 py-2.5 text-right">수량</th>
-                <th className="px-3 py-2.5 text-right">단가/환율</th>
-                <th className="px-3 py-2.5 text-right">총액</th>
-                <th className="px-3 py-2.5">메모</th>
-                <th className="px-3 py-2.5 text-right">관리</th>
-              </tr>
-            </thead>
+          <table
+            data-testid="draft-transactions-table"
+            className="w-full table-fixed text-left border-collapse"
+            style={{ minWidth: `${draftTotalWidth}px` }}
+          >
+            <ResizableTableColumns
+              tableKey="draft"
+              columnWidths={draftColumnWidths}
+              resizingColumnKey={draftResizingKey}
+              onStartResize={startDraftResize}
+              headerRowClassName="bg-slate-100/70 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider"
+              headerCellClassName="px-3 py-2.5"
+            />
             <tbody className="divide-y divide-slate-100">
               {draftRows.map((row, index) => {
                 const draftSelectedAsset = assets.find(a => isSameId(a.id, row.asset_id));
@@ -437,49 +574,32 @@ const TransactionsTab = () => {
                       </td>
                       <td className="px-2 py-2">
                         <select
-                          name="asset_id"
-                          data-testid={`draft-asset-select-${index}`}
-                          value={row.asset_id}
-                          onChange={(e) => handleDraftRowChange(row.tempId, 'asset_id', e.target.value)}
-                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          {(row.type === 'EXCHANGE' ? assets.filter(isCashAsset) : assets).map(asset => (
-                            <option key={asset.id} value={asset.id}>
-                              {asset.ticker} ({asset.name})
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-2 py-2">
-                        <select
                           name="type"
                           data-testid={`draft-type-select-${index}`}
                           value={row.type}
                           onChange={(e) => handleDraftRowChange(row.tempId, 'type', e.target.value)}
                           className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white font-semibold outline-none focus:ring-1 focus:ring-blue-500"
                         >
-                          {isCashAsset(draftSelectedAsset) ? (
-                            <>
-                              <option value="DEPOSIT">입금 (DEPOSIT)</option>
-                              <option value="WITHDRAW">출금 (WITHDRAW)</option>
-                              <option value="TRANSFER">이체 (TRANSFER)</option>
-                              <option value="EXCHANGE">환전 (EXCHANGE)</option>
-                              <option value="INTEREST">이자 (INTEREST)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                              <option value="CASH_ADJUSTMENT">현금 보정 (CASH_ADJUSTMENT)</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="BUY">매수 (BUY)</option>
-                              <option value="SELL">매도 (SELL)</option>
-                              <option value="DEPOSIT">입금 (DEPOSIT)</option>
-                              <option value="WITHDRAW">출금 (WITHDRAW)</option>
-                              <option value="TRANSFER">이체 (TRANSFER)</option>
-                              <option value="EXCHANGE">환전 (EXCHANGE)</option>
-                              <option value="DIVIDEND">배당 (DIVIDEND)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                            </>
-                          )}
+                          {TRANSACTION_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-2 py-2">
+                        <select
+                          name="asset_id"
+                          data-testid={`draft-asset-select-${index}`}
+                          value={row.asset_id}
+                          onChange={(e) => handleDraftRowChange(row.tempId, 'asset_id', e.target.value)}
+                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                          {getAllowedAssetsForType(row.type, assets).map(asset => (
+                            <option key={asset.id} value={asset.id}>
+                              {asset.ticker} ({asset.name})
+                            </option>
+                          ))}
                         </select>
                       </td>
                       <td className="px-2 py-2 text-right">
@@ -536,6 +656,12 @@ const TransactionsTab = () => {
                             }`}
                           />
                         )}
+                        <KoreanAmountSubtitle
+                          amount={row.total_amount}
+                          currency={row.currency}
+                          isMasked={isMasked}
+                          testId={`draft-total-korean-${index}`}
+                        />
                       </td>
                       <td className="px-2 py-2">
                         <input
@@ -635,21 +761,26 @@ const TransactionsTab = () => {
       </div>
 
 {/* 데이터 테이블 영역 */}
+      <div className="flex justify-end mb-3">
+        <ResetColumnWidthsButton
+          testId="list-reset-col-widths-btn"
+          onClick={resetListColumnWidths}
+        />
+      </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">날짜</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">계좌</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">자산</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">유형</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">수량</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">단가/환율</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">총액</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">메모</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">관리</th>
-            </tr>
-          </thead>
+        <table
+          data-testid="transactions-list-table"
+          className="w-full table-fixed text-left border-collapse"
+          style={{ minWidth: `${listTotalWidth}px` }}
+        >
+          <ResizableTableColumns
+            tableKey="list"
+            columnWidths={listColumnWidths}
+            resizingColumnKey={listResizingKey}
+            onStartResize={startListResize}
+            headerRowClassName="bg-slate-50 border-b border-slate-200"
+            headerCellClassName="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider"
+          />
           <tbody className="divide-y divide-slate-100">
             {filteredTransactions.map((tx) => {
               const isEditing = isSameId(editingId, tx.id);
@@ -693,22 +824,6 @@ const TransactionsTab = () => {
                       </td>
                       <td className="px-2 py-2">
                         <select
-                          name="asset_id"
-                          data-testid="inline-asset-select"
-                          value={editFormData.asset_id}
-                          onChange={(e) => handleInlineInputChange('asset_id', e.target.value)}
-                          onKeyDown={handleInlineKeyDown}
-                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          {assets.map(asset => (
-                            <option key={asset.id} value={asset.id}>
-                              {asset.ticker} ({asset.name})
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-2 py-2">
-                        <select
                           name="type"
                           data-testid="inline-type-select"
                           value={editFormData.type}
@@ -716,24 +831,30 @@ const TransactionsTab = () => {
                           onKeyDown={handleInlineKeyDown}
                           className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white font-semibold outline-none focus:ring-1 focus:ring-blue-500"
                         >
-                          {isCashAsset(inlineSelectedAsset) ? (
-                            <>
-                              <option value="DEPOSIT">입금 (DEPOSIT)</option>
-                              <option value="WITHDRAW">출금 (WITHDRAW)</option>
-                              <option value="TRANSFER">이체 (TRANSFER)</option>
-                              <option value="EXCHANGE">환전 (EXCHANGE)</option>
-                              <option value="INTEREST">이자 (INTEREST)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                              <option value="CASH_ADJUSTMENT">현금 보정 (CASH_ADJUSTMENT)</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="BUY">매수 (BUY)</option>
-                              <option value="SELL">매도 (SELL)</option>
-                              <option value="DIVIDEND">배당 (DIVIDEND)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                            </>
+                          {editFormData.type === 'INITIAL_BALANCE' && (
+                            <option value="INITIAL_BALANCE">초기 잔고 (INITIAL_BALANCE)</option>
                           )}
+                          {TRANSACTION_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-2 py-2">
+                        <select
+                          name="asset_id"
+                          data-testid="inline-asset-select"
+                          value={editFormData.asset_id}
+                          onChange={(e) => handleInlineInputChange('asset_id', e.target.value)}
+                          onKeyDown={handleInlineKeyDown}
+                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                          {getAllowedAssetsForType(editFormData.type, assets).map(asset => (
+                            <option key={asset.id} value={asset.id}>
+                              {asset.ticker} ({asset.name})
+                            </option>
+                          ))}
                         </select>
                       </td>
                       <td className="px-2 py-2 text-right">
@@ -794,6 +915,12 @@ const TransactionsTab = () => {
                             }`}
                           />
                         )}
+                        <KoreanAmountSubtitle
+                          amount={editFormData.total_amount}
+                          currency={editFormData.currency}
+                          isMasked={isMasked}
+                          testId="inline-total-korean"
+                        />
                       </td>
                       <td className="px-2 py-2">
                         <input
@@ -927,10 +1054,6 @@ const TransactionsTab = () => {
                     {counterpartElement}
                   </td>
                   <td className="px-3 py-3 text-sm">
-                    <div className="font-bold text-slate-900">{tickerDisplay}</div>
-                    <div className="text-xs text-slate-500">{nameDisplay}</div>
-                  </td>
-                  <td className="px-3 py-3 text-sm">
                     <div className="flex items-center gap-1.5">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeProps.style}`}>
                         {badgeProps.label}
@@ -949,6 +1072,10 @@ const TransactionsTab = () => {
                       </span>
                     </div>
                   </td>
+                  <td className="px-3 py-3 text-sm">
+                    <div className="font-bold text-slate-900">{tickerDisplay}</div>
+                    <div className="text-xs text-slate-500">{nameDisplay}</div>
+                  </td>
                   <td className="px-3 py-3 text-sm text-right font-mono">{maskValue(safeQuantity.toLocaleString())}</td>
                   <td className="px-3 py-3 text-sm text-right font-mono text-slate-500">
                     {isExchangeTx 
@@ -956,9 +1083,15 @@ const TransactionsTab = () => {
                       : `${maskValue(safePrice.toLocaleString())} ${tx.currency}`}
                   </td>
                   <td className="px-3 py-3 text-sm text-right font-bold font-mono">
-                    {maskValue(safeTotal.toLocaleString())} {tx.currency}
+                    <div>{maskValue(safeTotal.toLocaleString())} {tx.currency}</div>
+                    <KoreanAmountSubtitle
+                      amount={safeTotal}
+                      currency={tx.currency}
+                      isMasked={isMasked}
+                      testId={`tx-total-korean-${tx.id}`}
+                    />
                   </td>
-                  <td className="px-3 py-3 text-sm text-slate-600 max-w-[150px] truncate" title={tx.memo || ''}>
+                  <td className="px-3 py-3 text-sm text-slate-600 truncate" title={tx.memo || ''}>
                     {tx.memo || '-'}
                   </td>
                   <td className="px-3 py-3 text-right">

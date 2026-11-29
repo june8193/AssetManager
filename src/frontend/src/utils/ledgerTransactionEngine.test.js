@@ -9,6 +9,7 @@ import {
   isPastTransactionDate,
   getTransactionBadgeProps,
   getTransactionDisplayInfo,
+  getAllowedAssetsForType,
 } from './ledgerTransactionEngine';
 
 const mockAccounts = [
@@ -231,6 +232,65 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (type/account/금액 �
     const afterTotal = applyTransactionFieldChange(transferRow, 'total_amount', '50000', context);
     expect(afterTotal.quantity).toBe('50000');
     expect(afterTotal.price).toBe('1');
+  });
+
+  it('getAllowedAssetsForType는 거래 유형에 따라 허용 자산(현금/비현금/전체)을 필터링한다', () => {
+    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'TRANSFER', 'EXCHANGE', 'INTEREST', 'CASH_ADJUSTMENT']) {
+      const allowed = getAllowedAssetsForType(cashType, mockAssets);
+      expect(allowed.map((a) => a.id)).toEqual([20, 30]);
+    }
+    for (const investType of ['BUY', 'SELL', 'DIVIDEND']) {
+      const allowed = getAllowedAssetsForType(investType, mockAssets);
+      expect(allowed.map((a) => a.id)).toEqual([10, 40]);
+    }
+    expect(getAllowedAssetsForType('TAX', mockAssets).map((a) => a.id)).toEqual([10, 20, 30, 40]);
+  });
+
+  it('현금 전용 유형 선택 시 기존 자산이 비현금이면 KRW 우선 현금 자산으로 자동 전환한다', () => {
+    const stockRow = {
+      account_id: 1,
+      asset_id: 10, // 삼성전자 (비현금)
+      type: 'BUY',
+      quantity: '50000',
+      price: '70000',
+      total_amount: '3500000000',
+      currency: 'KRW',
+    };
+
+    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'INTEREST', 'CASH_ADJUSTMENT']) {
+      const next = applyTransactionFieldChange(stockRow, 'type', cashType, context);
+      expect(next.asset_id).toBe(20); // KRW 우선
+      expect(next.currency).toBe('KRW');
+      expect(next.price).toBe('1');
+      expect(next.total_amount).toBe('50000');
+    }
+  });
+
+  it('투자 전용 유형(BUY/SELL/DIVIDEND) 선택 시 기존 자산이 현금이면 첫 번째 비현금 자산으로 자동 전환한다', () => {
+    const cashRow = {
+      account_id: 1,
+      asset_id: 20, // KRW (현금)
+      type: 'DEPOSIT',
+      quantity: '10',
+      price: '1',
+      total_amount: '10',
+      currency: 'KRW',
+    };
+
+    for (const investType of ['BUY', 'SELL', 'DIVIDEND']) {
+      const next = applyTransactionFieldChange(cashRow, 'type', investType, context);
+      expect(next.asset_id).toBe(10); // 첫 비현금 자산
+      expect(next.currency).toBe('KRW');
+      expect(next.total_amount).toBe('10');
+    }
+  });
+
+  it('공통 유형(TAX) 선택 시 기존 자산(현금/비현금)을 유지한다', () => {
+    const cashRow = { account_id: 1, asset_id: 20, type: 'DEPOSIT', quantity: '1000', price: '1', total_amount: '1000', currency: 'KRW' };
+    expect(applyTransactionFieldChange(cashRow, 'type', 'TAX', context).asset_id).toBe(20);
+
+    const stockRow = { account_id: 1, asset_id: 40, type: 'BUY', quantity: '2', price: '100', total_amount: '200', currency: 'USD' };
+    expect(applyTransactionFieldChange(stockRow, 'type', 'TAX', context).asset_id).toBe(40);
   });
 });
 
