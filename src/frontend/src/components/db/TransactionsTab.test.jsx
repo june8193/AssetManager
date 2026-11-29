@@ -1794,5 +1794,94 @@ describe('TransactionsTab', () => {
       fireEvent.change(inlineType, { target: { value: 'TAX' } });
       expect(Array.from(inlineAsset.options).map((o) => o.value)).toEqual(['10', '20', '30']);
     });
+
+    it('신규 입력 시트, 읽기 전용 행, 인라인 수정 행에서 KRW 총액 하단에 한글 금액이 표시되고 USD는 생략되어야 한다', async () => {
+      const mixedAssets = [
+        { id: 10, ticker: '005930', name: '삼성전자', category: 'STOCK', country: 'KR' },
+        { id: 20, ticker: 'AAPL', name: '애플', category: 'STOCK', country: 'US' },
+      ];
+      const existingTxs = [
+        { id: 1, account_id: 1, asset_id: 10, transaction_date: '2026-05-01', type: 'BUY', quantity: 100, price: 50000, total_amount: 5000000, currency: 'KRW' },
+        { id: 2, account_id: 1, asset_id: 20, transaction_date: '2026-05-02', type: 'BUY', quantity: 10, price: 200, total_amount: 2000, currency: 'USD' },
+      ];
+
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(existingTxs) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(sheetMockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mixedAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('tx-row-1')).toBeInTheDocument();
+      });
+
+      // 1. 읽기 전용 목록 행: KRW 거래는 한글 금액 표시, USD 거래는 미표시
+      expect(screen.getByTestId('tx-total-korean-1')).toHaveTextContent('500만원');
+      expect(screen.queryByTestId('tx-total-korean-2')).not.toBeInTheDocument();
+
+      // 2. 상단 신규 다중 입력 시트: 수량/단가 입력에 따라 실시간 한글 금액 표시
+      fireEvent.change(screen.getByTestId('draft-quantity-input-0'), { target: { value: '10' } });
+      fireEvent.change(screen.getByTestId('draft-price-input-0'), { target: { value: '258500' } });
+      expect(screen.getByTestId('draft-total-korean-0')).toHaveTextContent('258만 5,000원');
+
+      // USD 자산으로 전환 시 한글 금액 생략
+      fireEvent.change(screen.getByTestId('draft-asset-select-0'), { target: { value: '20' } });
+      expect(screen.queryByTestId('draft-total-korean-0')).not.toBeInTheDocument();
+
+      // 3. 하단 인라인 수정 행: KRW 거래 수정 진입 후 총액 변경 시 한글 금액 갱신
+      const row1EditBtn = screen.getByTestId('tx-row-1').querySelector('button[aria-label="수정"]');
+      fireEvent.click(row1EditBtn);
+      expect(screen.getByTestId('inline-total-korean')).toHaveTextContent('500만원');
+
+      fireEvent.change(screen.getByTestId('inline-total-input'), { target: { value: '125430000' } });
+      expect(screen.getByTestId('inline-total-korean')).toHaveTextContent('1억 2,543만원');
+    });
+
+    it('금액 마스킹 모드 활성화 시 총액 숫자와 함께 하단 한글 금액 표기도 노출되지 않아야 한다', async () => {
+      localStorage.setItem('isMasked', 'true');
+      const mixedAssets = [
+        { id: 10, ticker: '005930', name: '삼성전자', category: 'STOCK', country: 'KR' },
+      ];
+      const existingTxs = [
+        { id: 1, account_id: 1, asset_id: 10, transaction_date: '2026-05-01', type: 'BUY', quantity: 100, price: 50000, total_amount: 5000000, currency: 'KRW' },
+      ];
+
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(existingTxs) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(sheetMockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mixedAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('tx-row-1')).toBeInTheDocument();
+      });
+
+      // 읽기 전용 행 총액 마스킹 및 한글 금액 미노출
+      expect(screen.getByTestId('tx-row-1')).toHaveTextContent('*** KRW');
+      expect(screen.queryByTestId('tx-total-korean-1')).not.toBeInTheDocument();
+      expect(screen.queryByText('500만원')).not.toBeInTheDocument();
+
+      // 상단 신규 입력 시트에 금액 입력해도 마스킹 상태에서는 한글 금액 미노출
+      fireEvent.change(screen.getByTestId('draft-total-input-0'), { target: { value: '5000000' } });
+      expect(screen.queryByTestId('draft-total-korean-0')).not.toBeInTheDocument();
+
+      // 하단 인라인 수정 진입 시에도 마스킹 상태에서는 한글 금액 미노출
+      fireEvent.click(screen.getByRole('button', { name: '수정' }));
+      expect(screen.queryByTestId('inline-total-korean')).not.toBeInTheDocument();
+    });
   });
 });

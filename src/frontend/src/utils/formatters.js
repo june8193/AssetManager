@@ -102,3 +102,50 @@ export const formatPercent = (val, {
   }
   return `${formatted}%`;
 };
+
+/**
+ * 원화(KRW) 금액을 억/만 단위 한글 텍스트로 변환합니다.
+ * 비원화 통화, 마스킹 활성화, 0원 또는 유효하지 않은 입력 시 빈 문자열을 반환합니다.
+ *
+ * @param {number|string} val - 변환할 금액
+ * @param {Object} [options]
+ * @param {string} [options.currency='KRW'] - 통화 코드
+ * @param {boolean} [options.isMasked=false] - 마스킹 활성화 여부
+ * @returns {string} 한글 금액 문자열 (예: '500만원', '258만 5,000원', '1억 2,543만원')
+ */
+export const formatKoreanAmount = (val, {
+  currency = 'KRW',
+  isMasked = false,
+} = {}) => {
+  if (isMasked || currency !== 'KRW') return '';
+  if (val === null || val === undefined || val === '') return '';
+
+  const clean = typeof val === 'string' ? val.replace(/,/g, '').trim() : val;
+  if (clean === '') return '';
+
+  const num = Number(clean);
+  if (isNaN(num)) return '';
+
+  const absRounded = Math.round(Math.abs(num));
+  if (absRounded === 0) return '';
+
+  const sign = num < 0 ? '-' : '';
+
+  if (absRounded < 10_000) {
+    return `${sign}${formatWithCommas(absRounded)}원`;
+  }
+
+  if (absRounded < 100_000_000) {
+    const man = Math.floor(absRounded / 10_000);
+    const rest = absRounded % 10_000;
+    return rest > 0
+      ? `${sign}${formatWithCommas(man)}만 ${formatWithCommas(rest)}원`
+      : `${sign}${formatWithCommas(man)}만원`;
+  }
+
+  const eok = Math.floor(absRounded / 100_000_000);
+  const man = Math.floor((absRounded % 100_000_000) / 10_000);
+  return man > 0
+    ? `${sign}${formatWithCommas(eok)}억 ${formatWithCommas(man)}만원`
+    : `${sign}${formatWithCommas(eok)}억원`;
+};

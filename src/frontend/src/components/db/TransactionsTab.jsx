@@ -5,7 +5,7 @@ import { getApiErrorMessage } from '../../services/apiClient';
 import { useMasking } from '../../contexts/MaskingContext';
 import { PastTransactionWarningModal } from './PastTransactionWarningModal';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
-import { formatWithCommas } from '../../utils/formatters';
+import { formatWithCommas, formatKoreanAmount } from '../../utils/formatters';
 import {
   isCashAsset,
   isSameId,
@@ -21,6 +21,29 @@ import {
   getAllowedAssetsForType,
   TRANSACTION_TYPE_OPTIONS,
 } from '../../utils/ledgerTransactionEngine';
+
+/**
+ * 거래 총액 셀 하단에 원화(KRW) 한글 금액 보조 텍스트를 렌더링합니다.
+ * 마스킹 활성화, 비원화 통화, 0원일 때는 아무것도 렌더링하지 않습니다.
+ *
+ * @param {Object} props
+ * @param {number|string} props.amount - 거래 총액
+ * @param {string} props.currency - 통화 코드
+ * @param {boolean} props.isMasked - 마스킹 활성화 여부
+ * @param {string} props.testId - 테스트 식별자
+ */
+const KoreanAmountSubtitle = ({ amount, currency, isMasked, testId }) => {
+  const text = formatKoreanAmount(amount, { currency, isMasked });
+  if (!text) return null;
+  return (
+    <div
+      data-testid={testId}
+      className="mt-0.5 text-[11px] font-normal font-sans text-slate-500 text-right truncate"
+    >
+      {text}
+    </div>
+  );
+};
 
 /**
  * 거래 내역 관리 탭 컴포넌트입니다.
@@ -54,7 +77,7 @@ const TransactionsTab = () => {
     memo: ''
   });
 
-  const { maskValue } = useMasking();
+  const { isMasked, maskValue } = useMasking();
   
   // 신규 거래 다중 입력 시트 행 배열 상태
   const [draftRows, setDraftRows] = useState([]);
@@ -521,6 +544,12 @@ const TransactionsTab = () => {
                             }`}
                           />
                         )}
+                        <KoreanAmountSubtitle
+                          amount={row.total_amount}
+                          currency={row.currency}
+                          isMasked={isMasked}
+                          testId={`draft-total-korean-${index}`}
+                        />
                       </td>
                       <td className="px-2 py-2">
                         <input
@@ -769,6 +798,12 @@ const TransactionsTab = () => {
                             }`}
                           />
                         )}
+                        <KoreanAmountSubtitle
+                          amount={editFormData.total_amount}
+                          currency={editFormData.currency}
+                          isMasked={isMasked}
+                          testId="inline-total-korean"
+                        />
                       </td>
                       <td className="px-2 py-2">
                         <input
@@ -931,7 +966,13 @@ const TransactionsTab = () => {
                       : `${maskValue(safePrice.toLocaleString())} ${tx.currency}`}
                   </td>
                   <td className="px-3 py-3 text-sm text-right font-bold font-mono">
-                    {maskValue(safeTotal.toLocaleString())} {tx.currency}
+                    <div>{maskValue(safeTotal.toLocaleString())} {tx.currency}</div>
+                    <KoreanAmountSubtitle
+                      amount={safeTotal}
+                      currency={tx.currency}
+                      isMasked={isMasked}
+                      testId={`tx-total-korean-${tx.id}`}
+                    />
                   </td>
                   <td className="px-3 py-3 text-sm text-slate-600 max-w-[150px] truncate" title={tx.memo || ''}>
                     {tx.memo || '-'}
