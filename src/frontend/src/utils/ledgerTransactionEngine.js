@@ -5,19 +5,39 @@
 import { parseCommas } from './formatters';
 
 /**
- * 현금 자산에서 선택 가능한 거래 유형 목록입니다.
+ * 현금 자산에만 허용되는 전용 거래 유형 목록입니다.
  */
-export const CASH_TRANSACTION_TYPES = [
+export const CASH_ONLY_TYPES = [
   'DEPOSIT',
   'WITHDRAW',
   'TRANSFER',
   'EXCHANGE',
   'INTEREST',
-  'TAX',
   'CASH_ADJUSTMENT',
 ];
 
-const CASH_ONLY_TYPES = ['TRANSFER', 'EXCHANGE', 'INTEREST', 'CASH_ADJUSTMENT'];
+/**
+ * 현금 자산에서 선택 가능한 거래 유형 목록입니다.
+ */
+export const CASH_TRANSACTION_TYPES = [...CASH_ONLY_TYPES, 'TAX'];
+
+export const INVESTMENT_ONLY_TYPES = ['BUY', 'SELL', 'DIVIDEND'];
+
+/**
+ * 거래 유형 드롭다운 선택 옵션 목록입니다.
+ */
+export const TRANSACTION_TYPE_OPTIONS = [
+  { value: 'BUY', label: '매수 (BUY)' },
+  { value: 'SELL', label: '매도 (SELL)' },
+  { value: 'DEPOSIT', label: '입금 (DEPOSIT)' },
+  { value: 'WITHDRAW', label: '출금 (WITHDRAW)' },
+  { value: 'TRANSFER', label: '이체 (TRANSFER)' },
+  { value: 'EXCHANGE', label: '환전 (EXCHANGE)' },
+  { value: 'DIVIDEND', label: '배당 (DIVIDEND)' },
+  { value: 'INTEREST', label: '이자 (INTEREST)' },
+  { value: 'TAX', label: '세금 (TAX)' },
+  { value: 'CASH_ADJUSTMENT', label: '현금 보정 (CASH_ADJUSTMENT)' },
+];
 
 /**
  * 두 엔티티 ID(문자열/숫자)가 동일한지 비교합니다.
@@ -56,6 +76,33 @@ export const isCashAsset = (asset) => {
   }
   return asset.ticker === 'USD' || asset.ticker === 'KRW';
 };
+
+/**
+ * 거래 유형에 따라 선택 가능한 자산 목록을 필터링합니다.
+ * 현금 전용 유형은 현금 자산만, 투자 전용 유형은 비현금 자산만, 공통 유형(TAX 등)은 전체 자산을 반환합니다.
+ *
+ * @param {string} type - 거래 유형
+ * @param {Array} [assets=[]] - 전체 자산 목록
+ * @returns {Array} 허용된 자산 목록
+ */
+export const getAllowedAssetsForType = (type, assets = []) => {
+  if (!Array.isArray(assets)) return [];
+  if (CASH_ONLY_TYPES.includes(type)) {
+    return assets.filter(isCashAsset);
+  }
+  if (INVESTMENT_ONLY_TYPES.includes(type)) {
+    return assets.filter((asset) => !isCashAsset(asset));
+  }
+  return assets;
+};
+
+const findPreferredCashAsset = (assets = []) =>
+  assets.find((a) => isCashAsset(a) && a.ticker === 'KRW') ||
+  assets.find(isCashAsset) ||
+  null;
+
+const findFirstNonCashAsset = (assets = []) =>
+  assets.find((a) => !isCashAsset(a)) || null;
 
 /**
  * 자산의 기본 통화를 결정합니다.
@@ -233,6 +280,17 @@ export const createInlineEditRow = (
  * @param {Array} [context.assets=[]] - 전체 자산 목록
  * @returns {Object} 연쇄 규칙이 반영된 다음 거래 행 상태
  */
+const applyCashAmountRule = (row) => {
+  row.price = '1';
+  row.total_amount = parseCommas(row.quantity).toString();
+};
+
+const applyQuantityTimesPriceRule = (row) => {
+  const q = parseCommas(row.quantity);
+  const p = parseCommas(row.price);
+  row.total_amount = Math.round(q * p).toString();
+};
+
 export const applyTransactionFieldChange = (
   row,
   name,
@@ -268,42 +326,46 @@ export const applyTransactionFieldChange = (
   }
 
   if (name === 'type') {
-    const selected = assets.find((a) => isSameId(a.id, next.asset_id));
-    if (value === 'TRANSFER') {
-      if (!next.target_account_id || isSameId(next.target_account_id, next.account_id)) {
-        next.target_account_id = findAlternative(accounts, next.account_id)?.id || '';
-      }
-      next.price = '1';
-      next.quantity = next.total_amount;
-      const krwAsset = assets.find((a) => a.ticker === 'KRW') || assets.find(isCashAsset) || assets[0];
-      if (krwAsset) {
-        next.asset_id = krwAsset.id;
-        next.currency = getAssetCurrency(krwAsset);
-      }
-    } else if (value === 'EXCHANGE') {
-      const cashAssets = assets.filter(isCashAsset);
-      const currentSource = assets.find((a) => isSameId(a.id, next.asset_id));
-      if (!currentSource || !isCashAsset(currentSource)) {
-        const fallbackCash = cashAssets[0];
+    let selected = assets.find((a) => isSameId(a.id, next.asset_id)) || null;
+
+    if (CASH_ONLY_TYPES.includes(value)) {
+      if (!selected || !isCashAsset(selected)) {
+        const fallbackCash = findPreferredCashAsset(assets);
         if (fallbackCash) {
           next.asset_id = fallbackCash.id;
           next.currency = getAssetCurrency(fallbackCash);
+          selected = fallbackCash;
         }
       }
-      if (!next.target_asset_id || isSameId(next.target_asset_id, next.asset_id)) {
-        next.target_asset_id = findAlternative(cashAssets, next.asset_id)?.id || '';
+
+      if (value === 'TRANSFER') {
+        if (!next.target_account_id || isSameId(next.target_account_id, next.account_id)) {
+          next.target_account_id = findAlternative(accounts, next.account_id)?.id || '';
+        }
+        next.price = '1';
+        next.quantity = next.total_amount;
+      } else if (value === 'EXCHANGE') {
+        const cashAssets = assets.filter(isCashAsset);
+        if (!next.target_asset_id || isSameId(next.target_asset_id, next.asset_id)) {
+          next.target_asset_id = findAlternative(cashAssets, next.asset_id)?.id || '';
+        }
+        applyQuantityTimesPriceRule(next);
+      } else {
+        applyCashAmountRule(next);
       }
-      const q = parseCommas(next.quantity);
-      const r = parseCommas(next.price);
-      next.total_amount = Math.round(q * r).toString();
+    } else if (INVESTMENT_ONLY_TYPES.includes(value)) {
+      if (!selected || isCashAsset(selected)) {
+        const fallbackNonCash = findFirstNonCashAsset(assets);
+        if (fallbackNonCash) {
+          next.asset_id = fallbackNonCash.id;
+          next.currency = getAssetCurrency(fallbackNonCash);
+        }
+      }
+      applyQuantityTimesPriceRule(next);
     } else if (isCashAsset(selected)) {
-      next.price = '1';
-      const q = parseCommas(next.quantity);
-      next.total_amount = q.toString();
+      applyCashAmountRule(next);
     } else {
-      const q = parseCommas(next.quantity);
-      const p = parseCommas(next.price);
-      next.total_amount = Math.round(q * p).toString();
+      applyQuantityTimesPriceRule(next);
     }
   }
 

@@ -570,7 +570,7 @@ def test_get_transactions_with_date_filters(db_session, test_user, client):
 
 def test_create_transfer_transaction(db_session, test_user, client):
     """POST /api/db/transactions/transfer 호출 시 이체 쌍 트랜잭션(WITHDRAW, DEPOSIT)이 자동 생성되는지 검증합니다."""
-    asset = Asset(ticker="KRW", name="원화예수금", major_category="주식", sub_category="알파(성장)", country="KR")
+    asset = Asset(ticker="KRW", name="원화예수금", major_category="현금", sub_category="원화예수금", country="KR")
     acc_src = Account(user_id=test_user.id, name="출발계좌", provider="은행A", account_type="BANK", is_active=True)
     acc_dst = Account(user_id=test_user.id, name="도착계좌", provider="은행B", account_type="BANK", is_active=True)
     db_session.add_all([asset, acc_src, acc_dst])
@@ -606,7 +606,7 @@ def test_create_transfer_transaction(db_session, test_user, client):
 
 def test_delete_transfer_transaction_cascade(db_session, test_user, client):
     """이체 트랜잭션 삭제 시 동일 transfer_pair_id를 가진 상대방 트랜잭션도 함께 삭제되는지 검증합니다."""
-    asset = Asset(ticker="KRW2", name="원화예수금2", major_category="주식", sub_category="알파(성장)", country="KR")
+    asset = Asset(ticker="KRW2", name="원화예수금2", major_category="현금", sub_category="원화예수금", country="KR")
     acc_src = Account(user_id=test_user.id, name="출발계좌2", provider="은행A", account_type="BANK", is_active=True)
     acc_dst = Account(user_id=test_user.id, name="도착계좌2", provider="은행B", account_type="BANK", is_active=True)
     db_session.add_all([asset, acc_src, acc_dst])
@@ -636,7 +636,7 @@ def test_delete_transfer_transaction_cascade(db_session, test_user, client):
 
 def test_update_transfer_transaction_cascade(db_session, test_user, client):
     """이체 트랜잭션 수정 시 동일 transfer_pair_id를 가진 상대방 트랜잭션도 금액/일자/메모가 자동 수정되는지 검증합니다."""
-    asset = Asset(ticker="KRW3", name="원화예수금3", major_category="주식", sub_category="알파(성장)", country="KR")
+    asset = Asset(ticker="KRW3", name="원화예수금3", major_category="현금", sub_category="원화예수금", country="KR")
     acc_src = Account(user_id=test_user.id, name="출발계좌3", provider="은행A", account_type="BANK", is_active=True)
     acc_dst = Account(user_id=test_user.id, name="도착계좌3", provider="은행B", account_type="BANK", is_active=True)
     db_session.add_all([asset, acc_src, acc_dst])

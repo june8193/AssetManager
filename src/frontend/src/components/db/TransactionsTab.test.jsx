@@ -190,7 +190,7 @@ describe('TransactionsTab', () => {
     expect(totalInput.value).toBe('6,252,500');
   });
 
-  it('예수금 자산 선택 시 유형이 입금/출금으로 제한되고 단가가 1로 고정되어야 한다', async () => {
+  it('예수금 자산 선택 시 단가가 1로 고정되고 유형에 따라 자산 옵션이 필터링되어야 한다', async () => {
     const customAssets = [
       { id: 1, ticker: '005930', name: 'Samsung', country: 'KR' },
       { id: 2, ticker: 'KRW', name: 'Won Cash', country: 'KR' }
@@ -216,15 +216,12 @@ describe('TransactionsTab', () => {
     const typeSelect = screen.getByTestId('draft-type-select-0');
     const priceInput = screen.getByTestId('draft-price-input-0');
 
-    // 원화예수금(id: 2)으로 자산 변경
-    fireEvent.change(assetSelect, { target: { value: '2' } });
+    // 유형을 DEPOSIT으로 변경하면 현금 자산(id: 2)으로 자동 전환되고 비현금 자산은 선택지에서 제외됨
+    fireEvent.change(typeSelect, { target: { value: 'DEPOSIT' } });
+    expect(assetSelect.value).toBe('2');
 
-    // 유형 옵션이 DEPOSIT, WITHDRAW 등 포함
-    const typeOptions = Array.from(typeSelect.options).map(o => o.value);
-    expect(typeOptions).toContain('DEPOSIT');
-    expect(typeOptions).toContain('WITHDRAW');
-    expect(typeOptions).not.toContain('BUY');
-    expect(typeOptions).not.toContain('SELL');
+    const cashAssetOptions = Array.from(assetSelect.options).map(o => o.value);
+    expect(cashAssetOptions).toEqual(['2']);
 
     // 단가 필드가 1로 고정되고 disabled/readOnly 상태인지 확인
     expect(priceInput.value).toBe('1');
@@ -1714,6 +1711,88 @@ describe('TransactionsTab', () => {
         expect(bulkCalled).toBe(true);
         expect(screen.queryByTestId('past-tx-warning-modal')).not.toBeInTheDocument();
       });
+    });
+
+    it('상단 신규 입력 테이블과 하단 거래내역 테이블의 열 순서가 날짜|계좌|유형|자산|수량|단가/환율|총액|메모|관리여야 한다', async () => {
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('신규 거래 다중 입력')).toBeInTheDocument();
+      });
+
+      const tables = screen.getAllByRole('table');
+      expect(tables.length).toBe(2);
+
+      const expectedHeaders = ['날짜', '계좌', '유형', '자산', '수량', '단가/환율', '총액', '메모', '관리'];
+      tables.forEach((table) => {
+        const headers = Array.from(table.querySelectorAll('thead th')).map((th) => th.textContent.trim());
+        expect(headers).toEqual(expectedHeaders);
+      });
+    });
+
+    it('다중 입력 시트 및 인라인 수정 행에서 유형 선택에 따라 허용 자산이 필터링되고 자동 전환되어야 한다', async () => {
+      const mixedAssets = [
+        { id: 10, ticker: '005930', name: '삼성전자', category: 'STOCK', country: 'KR' },
+        { id: 20, ticker: 'KRW', name: '원화 현금', category: 'CASH', country: 'KR' },
+        { id: 30, ticker: 'USD', name: '달러 현금', category: 'CASH', country: 'US' },
+      ];
+      const existingTxs = [
+        { id: 1, account_id: 1, asset_id: 10, transaction_date: '2026-05-01', type: 'BUY', quantity: 5, price: 70000, total_amount: 350000, currency: 'KRW' },
+      ];
+
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(existingTxs) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(sheetMockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mixedAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('tx-row-1')).toBeInTheDocument();
+      });
+
+      // 1. 상단 다중 입력 시트: BUY -> INTEREST -> TAX -> SELL 전환 검증
+      const draftType = screen.getByTestId('draft-type-select-0');
+      const draftAsset = screen.getByTestId('draft-asset-select-0');
+
+      expect(Array.from(draftAsset.options).map((o) => o.value)).toEqual(['10']);
+
+      fireEvent.change(draftType, { target: { value: 'INTEREST' } });
+      expect(draftAsset.value).toBe('20');
+      expect(Array.from(draftAsset.options).map((o) => o.value)).toEqual(['20', '30']);
+
+      fireEvent.change(draftType, { target: { value: 'TAX' } });
+      expect(Array.from(draftAsset.options).map((o) => o.value)).toEqual(['10', '20', '30']);
+
+      fireEvent.change(draftType, { target: { value: 'SELL' } });
+      expect(draftAsset.value).toBe('10');
+      expect(Array.from(draftAsset.options).map((o) => o.value)).toEqual(['10']);
+
+      // 2. 하단 인라인 수정 행: 수정 진입 후 DEPOSIT -> BUY -> TAX 전환 검증
+      fireEvent.click(screen.getByRole('button', { name: '수정' }));
+      const inlineType = screen.getByTestId('inline-type-select');
+      const inlineAsset = screen.getByTestId('inline-asset-select');
+
+      fireEvent.change(inlineType, { target: { value: 'CASH_ADJUSTMENT' } });
+      expect(inlineAsset.value).toBe('20');
+      expect(Array.from(inlineAsset.options).map((o) => o.value)).toEqual(['20', '30']);
+
+      fireEvent.change(inlineType, { target: { value: 'DIVIDEND' } });
+      expect(inlineAsset.value).toBe('10');
+      expect(Array.from(inlineAsset.options).map((o) => o.value)).toEqual(['10']);
+
+      fireEvent.change(inlineType, { target: { value: 'TAX' } });
+      expect(Array.from(inlineAsset.options).map((o) => o.value)).toEqual(['10', '20', '30']);
     });
   });
 });

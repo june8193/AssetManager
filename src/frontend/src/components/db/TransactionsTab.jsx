@@ -18,6 +18,8 @@ import {
   serializeTransactionPayload,
   getTransactionBadgeProps,
   getTransactionDisplayInfo,
+  getAllowedAssetsForType,
+  TRANSACTION_TYPE_OPTIONS,
 } from '../../utils/ledgerTransactionEngine';
 
 /**
@@ -393,8 +395,8 @@ const TransactionsTab = () => {
               <tr className="bg-slate-100/70 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
                 <th className="px-3 py-2.5">날짜</th>
                 <th className="px-3 py-2.5">계좌</th>
-                <th className="px-3 py-2.5">자산</th>
                 <th className="px-3 py-2.5">유형</th>
+                <th className="px-3 py-2.5">자산</th>
                 <th className="px-3 py-2.5 text-right">수량</th>
                 <th className="px-3 py-2.5 text-right">단가/환율</th>
                 <th className="px-3 py-2.5 text-right">총액</th>
@@ -437,49 +439,32 @@ const TransactionsTab = () => {
                       </td>
                       <td className="px-2 py-2">
                         <select
-                          name="asset_id"
-                          data-testid={`draft-asset-select-${index}`}
-                          value={row.asset_id}
-                          onChange={(e) => handleDraftRowChange(row.tempId, 'asset_id', e.target.value)}
-                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          {(row.type === 'EXCHANGE' ? assets.filter(isCashAsset) : assets).map(asset => (
-                            <option key={asset.id} value={asset.id}>
-                              {asset.ticker} ({asset.name})
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-2 py-2">
-                        <select
                           name="type"
                           data-testid={`draft-type-select-${index}`}
                           value={row.type}
                           onChange={(e) => handleDraftRowChange(row.tempId, 'type', e.target.value)}
                           className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white font-semibold outline-none focus:ring-1 focus:ring-blue-500"
                         >
-                          {isCashAsset(draftSelectedAsset) ? (
-                            <>
-                              <option value="DEPOSIT">입금 (DEPOSIT)</option>
-                              <option value="WITHDRAW">출금 (WITHDRAW)</option>
-                              <option value="TRANSFER">이체 (TRANSFER)</option>
-                              <option value="EXCHANGE">환전 (EXCHANGE)</option>
-                              <option value="INTEREST">이자 (INTEREST)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                              <option value="CASH_ADJUSTMENT">현금 보정 (CASH_ADJUSTMENT)</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="BUY">매수 (BUY)</option>
-                              <option value="SELL">매도 (SELL)</option>
-                              <option value="DEPOSIT">입금 (DEPOSIT)</option>
-                              <option value="WITHDRAW">출금 (WITHDRAW)</option>
-                              <option value="TRANSFER">이체 (TRANSFER)</option>
-                              <option value="EXCHANGE">환전 (EXCHANGE)</option>
-                              <option value="DIVIDEND">배당 (DIVIDEND)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                            </>
-                          )}
+                          {TRANSACTION_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-2 py-2">
+                        <select
+                          name="asset_id"
+                          data-testid={`draft-asset-select-${index}`}
+                          value={row.asset_id}
+                          onChange={(e) => handleDraftRowChange(row.tempId, 'asset_id', e.target.value)}
+                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                          {getAllowedAssetsForType(row.type, assets).map(asset => (
+                            <option key={asset.id} value={asset.id}>
+                              {asset.ticker} ({asset.name})
+                            </option>
+                          ))}
                         </select>
                       </td>
                       <td className="px-2 py-2 text-right">
@@ -641,8 +626,8 @@ const TransactionsTab = () => {
             <tr className="bg-slate-50 border-b border-slate-200">
               <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">날짜</th>
               <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">계좌</th>
-              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">자산</th>
               <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">유형</th>
+              <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">자산</th>
               <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">수량</th>
               <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">단가/환율</th>
               <th className="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">총액</th>
@@ -693,22 +678,6 @@ const TransactionsTab = () => {
                       </td>
                       <td className="px-2 py-2">
                         <select
-                          name="asset_id"
-                          data-testid="inline-asset-select"
-                          value={editFormData.asset_id}
-                          onChange={(e) => handleInlineInputChange('asset_id', e.target.value)}
-                          onKeyDown={handleInlineKeyDown}
-                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          {assets.map(asset => (
-                            <option key={asset.id} value={asset.id}>
-                              {asset.ticker} ({asset.name})
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-2 py-2">
-                        <select
                           name="type"
                           data-testid="inline-type-select"
                           value={editFormData.type}
@@ -716,24 +685,30 @@ const TransactionsTab = () => {
                           onKeyDown={handleInlineKeyDown}
                           className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white font-semibold outline-none focus:ring-1 focus:ring-blue-500"
                         >
-                          {isCashAsset(inlineSelectedAsset) ? (
-                            <>
-                              <option value="DEPOSIT">입금 (DEPOSIT)</option>
-                              <option value="WITHDRAW">출금 (WITHDRAW)</option>
-                              <option value="TRANSFER">이체 (TRANSFER)</option>
-                              <option value="EXCHANGE">환전 (EXCHANGE)</option>
-                              <option value="INTEREST">이자 (INTEREST)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                              <option value="CASH_ADJUSTMENT">현금 보정 (CASH_ADJUSTMENT)</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="BUY">매수 (BUY)</option>
-                              <option value="SELL">매도 (SELL)</option>
-                              <option value="DIVIDEND">배당 (DIVIDEND)</option>
-                              <option value="TAX">세금 (TAX)</option>
-                            </>
+                          {editFormData.type === 'INITIAL_BALANCE' && (
+                            <option value="INITIAL_BALANCE">초기 잔고 (INITIAL_BALANCE)</option>
                           )}
+                          {TRANSACTION_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-2 py-2">
+                        <select
+                          name="asset_id"
+                          data-testid="inline-asset-select"
+                          value={editFormData.asset_id}
+                          onChange={(e) => handleInlineInputChange('asset_id', e.target.value)}
+                          onKeyDown={handleInlineKeyDown}
+                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                          {getAllowedAssetsForType(editFormData.type, assets).map(asset => (
+                            <option key={asset.id} value={asset.id}>
+                              {asset.ticker} ({asset.name})
+                            </option>
+                          ))}
                         </select>
                       </td>
                       <td className="px-2 py-2 text-right">
@@ -927,10 +902,6 @@ const TransactionsTab = () => {
                     {counterpartElement}
                   </td>
                   <td className="px-3 py-3 text-sm">
-                    <div className="font-bold text-slate-900">{tickerDisplay}</div>
-                    <div className="text-xs text-slate-500">{nameDisplay}</div>
-                  </td>
-                  <td className="px-3 py-3 text-sm">
                     <div className="flex items-center gap-1.5">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeProps.style}`}>
                         {badgeProps.label}
@@ -948,6 +919,10 @@ const TransactionsTab = () => {
                         {tx.source === 'AUTO_KIWOOM' ? '키움자동' : '수동입력'}
                       </span>
                     </div>
+                  </td>
+                  <td className="px-3 py-3 text-sm">
+                    <div className="font-bold text-slate-900">{tickerDisplay}</div>
+                    <div className="text-xs text-slate-500">{nameDisplay}</div>
                   </td>
                   <td className="px-3 py-3 text-sm text-right font-mono">{maskValue(safeQuantity.toLocaleString())}</td>
                   <td className="px-3 py-3 text-sm text-right font-mono text-slate-500">

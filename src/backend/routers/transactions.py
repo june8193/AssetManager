@@ -7,12 +7,31 @@ from datetime import date
 
 from ..database import get_db
 from ..schemas import TransactionSchema, TransferTransactionRequest, BulkTransactionCreateRequest
-from ..services.transaction_service import TransactionService
+from ..services.transaction_service import TransactionService, CashAssetValidationError
 
 router = APIRouter(
     prefix="/api/db",
     tags=["transactions"]
 )
+
+
+def _raise_transaction_http_error(err: ValueError) -> None:
+    """거래 서비스의 ValueError를 HTTP 상태 코드(400/404/422)로 변환해 발생시킵니다.
+
+    Args:
+        err (ValueError): 거래 서비스에서 발생한 유효성 또는 조회 오류.
+
+    Raises:
+        HTTPException: 오류 유형에 매핑된 HTTP 상태 코드 예외.
+    """
+    if isinstance(err, CashAssetValidationError):
+        raise HTTPException(status_code=400, detail=str(err))
+    err_msg = str(err)
+    if "동일할 수 없습니다" in err_msg:
+        raise HTTPException(status_code=400, detail=err_msg)
+    if "찾을 수 없습니다" in err_msg:
+        raise HTTPException(status_code=404, detail=err_msg)
+    raise HTTPException(status_code=422, detail=err_msg)
 
 
 @router.get("/transactions", response_model=List[TransactionSchema])
@@ -51,7 +70,7 @@ def create_transaction(transaction: TransactionSchema, db: Session = Depends(get
     try:
         return TransactionService(db).create_transaction(transaction)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        _raise_transaction_http_error(e)
 
 
 @router.post("/transactions/bulk", response_model=List[TransactionSchema])
@@ -66,17 +85,12 @@ def create_transactions_bulk(req: BulkTransactionCreateRequest, db: Session = De
         List[TransactionSchema]: 생성된 거래 내역 목록.
 
     Raises:
-        HTTPException: 동일 계좌 이체 시 400, 자산/계좌 미존재 시 404, 기타 검증 오류 시 422.
+        HTTPException: 동일 계좌 이체 또는 현금성 거래 비현금 자산 지정 시 400, 자산/계좌 미존재 시 404, 기타 검증 오류 시 422.
     """
     try:
         return TransactionService(db).create_transactions_bulk(req.transactions)
     except ValueError as e:
-        err_msg = str(e)
-        if "동일할 수 없습니다" in err_msg:
-            raise HTTPException(status_code=400, detail=err_msg)
-        if "찾을 수 없습니다" in err_msg:
-            raise HTTPException(status_code=404, detail=err_msg)
-        raise HTTPException(status_code=422, detail=err_msg)
+        _raise_transaction_http_error(e)
 
 
 @router.post("/transactions/transfer", response_model=List[TransactionSchema])
@@ -91,17 +105,12 @@ def create_transfer_transaction(req: TransferTransactionRequest, db: Session = D
         List[TransactionSchema]: 생성된 출금/입금 거래 쌍 목록.
         
     Raises:
-        HTTPException: 동일 계좌 이체 시 400, 계좌/자산 미존재 시 404, 기타 검증 오류 시 422.
+        HTTPException: 동일 계좌 이체 또는 현금성 거래 비현금 자산 지정 시 400, 계좌/자산 미존재 시 404, 기타 검증 오류 시 422.
     """
     try:
         return TransactionService(db).create_transfer_pair(req)
     except ValueError as e:
-        err_msg = str(e)
-        if "동일할 수 없습니다" in err_msg:
-            raise HTTPException(status_code=400, detail=err_msg)
-        if "찾을 수 없습니다" in err_msg:
-            raise HTTPException(status_code=404, detail=err_msg)
-        raise HTTPException(status_code=422, detail=err_msg)
+        _raise_transaction_http_error(e)
 
 
 @router.put("/transactions/{transaction_id}", response_model=TransactionSchema)
@@ -117,17 +126,12 @@ def update_transaction(transaction_id: int, transaction: TransactionSchema, db: 
         TransactionSchema: 수정된 거래 정보.
         
     Raises:
-        HTTPException: 동일 계좌 이체 시 400, 계좌/자산 미존재 시 404, 기타 검증 실패 시 422.
+        HTTPException: 동일 계좌 이체 또는 현금성 거래 비현금 자산 지정 시 400, 계좌/자산 미존재 시 404, 기타 검증 실패 시 422.
     """
     try:
         return TransactionService(db).update_transaction(transaction_id, transaction)
     except ValueError as e:
-        err_msg = str(e)
-        if "동일할 수 없습니다" in err_msg:
-            raise HTTPException(status_code=400, detail=err_msg)
-        if "찾을 수 없습니다" in err_msg:
-            raise HTTPException(status_code=404, detail=err_msg)
-        raise HTTPException(status_code=422, detail=err_msg)
+        _raise_transaction_http_error(e)
 
 
 @router.delete("/transactions/{transaction_id}")
