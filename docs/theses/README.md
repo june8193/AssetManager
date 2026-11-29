@@ -59,3 +59,5 @@
 | `GOOGL` | Alphabet Inc. | 주식 > 알파(성장) | 🟢 가설 견고 | [GOOGL_Alphabet.md](file:///c:/localrepo/AssetManager/docs/theses/GOOGL_Alphabet.md) |
 | `005930` | 삼성전자 | 주식 > 알파(성장) | 🟡 가설 진화 | [005930_Samsung_Electronics.md](file:///c:/localrepo/AssetManager/docs/theses/005930_Samsung_Electronics.md) |
 | `000660` | SK하이닉스 | 주식 > 알파(성장) | 🟡 가설 진화 | [000660_SK_Hynix.md](file:///c:/localrepo/AssetManager/docs/theses/000660_SK_Hynix.md) |
+| `KO` | The Coca-Cola Company | 주식 > 알파(성장) *(방어 보완재)* | 🟢 가설 견고 | [KO_Coca_Cola.md](file:///c:/localrepo/AssetManager/docs/theses/KO_Coca_Cola.md) |
+| `SOXQ` | Invesco PHLX Semiconductor ETF | 주식 > 알파(성장) | 🟡 가설 진화 | [SOXQ_PHLX_Semiconductor.md](file:///c:/localrepo/AssetManager/docs/theses/SOXQ_PHLX_Semiconductor.md) |
