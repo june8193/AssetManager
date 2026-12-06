@@ -5,6 +5,27 @@
 
 ---
 
+## [2.11.0] - 2026-12-06
+
+### Added
+- **리포트 계층 분리(월간 레포 통합) 및 Google Drive 읽기 전용 폴백 체계 구축** ([상세 스펙](.backlog/done/tiered-report-storage-and-gdrive-link/spec.md))
+  - 기존 월간 자산 리포트 3건(`202608`, `202609`, `202610`)을 레포지토리 내부(`docs/reports/monthly/`)로 이관하고, 월간 리포트 및 Google Drive 시황 리포트 폴더 ID·링크를 단일 관리하는 인덱스 문서(`docs/reports/README.md`) 신설
+  - 리포트 계층 분리 및 Google Drive 읽기 전용 폴백 아키텍처 결정을 `ADR-0002`(`docs/adr/0002-tiered-report-storage-and-gdrive-readonly-fallback.md`)로 기록
+- **국내·미국 일간 리포트 뉴스 기사 원문 수집 기능 보강**
+  - 기사 본문 추출 공용 모듈(`scripts/article_extractor.py`) 및 단위 테스트(`tests/test_article_extractor.py`, `tests/test_query_news.py`, `tests/test_query_us_news.py`) 신설
+  - `scripts/query_news.py` 및 `scripts/query_us_news.py`에서 주요 뉴스 기사의 원문 요약·본문을 함께 수집하도록 확장하고 국내·미국 일간 리포트 스킬에 연동
+
+### Changed
+- **자산 리포트·감사·자문 에이전트 스킬 정합화 및 템플릿 분리** ([상세 스펙](.backlog/done/tiered-report-storage-and-gdrive-link/spec.md))
+  - `asset-monthly-report` 스킬을 v2.10 기준 및 레포지토리 단독 저장·안전 자동 커밋(생성 파일 1건 명시 스테이징)·`gdrive readonly` 폴백 구조로 개편하고 보고서 템플릿(`references/report-template.md`) 분리
+  - `asset-auditor` 스킬의 변동성 보고서 양식을 개선하고 출력 템플릿(`OUTPUT-TEMPLATES.md`)을 분리하였으며, `asset-auditor`·`asset-advisor`의 시황 리포트 조회 경로를 로컬 우선 + Drive 폴백으로 정합화
+
+### Removed
+- **구버전 가이드 및 미사용 문서 정리**
+  - 최신 UI와 맞지 않는 구버전 사용자 가이드(`docs/guide/` 및 스크린샷), 과거 스냅샷 분석 메모, 구 Gemini CLI 스킬 문서 및 키움 REST API PDF 등 22개 미사용 문서 삭제
+
+---
+
 ## [2.10.0] - 2026-11-29
 
 ### Added
