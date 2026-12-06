@@ -9,11 +9,12 @@ description: 자산 점검, 포트폴리오 성과 진단, 매매 복기 및 1:1
 - **원격 MCP 전용 데이터 획득 (Positive Guardrails)**:
   - 모든 포트폴리오 데이터는 오직 `assetmanager` 원격 MCP 도구(`get_benchmark_attribution`, `get_asset_summary`, `get_asset_ratios`, `get_portfolio_volatility`, `get_transactions`, `get_market_history` 등)를 호출하여 서버의 최신 상태를 직접 획득한다.
 - **레포지토리 내부 단일 진실 공급원 (SSOT)**:
-  - 감사 결과물 및 종목별 투자 가설은 **레포지토리 내부(`docs/`)**에 직접 저장하고 관리한다.
+  - 감사 결과물, 종목별 투자 가설 및 월간 자산 리포트는 **레포지토리 내부(`docs/`)**에 직접 저장하고 관리한다.
     - **마스터 저널**: `docs/audits/journal.md`
     - **회차별 상세 리포트**: `docs/audits/reports/YYYYMMDD_HHMMSS.md`
     - **종목별 투자 가설**: `docs/theses/{TICKER}_{종목영문명}.md` 및 색인 `docs/theses/README.md`
-  - 단, 텔레그램 발행 시장/자산 정기 보고서 탐색은 `uv run python scripts/get_storage_dir.py`를 실행하여 획득한 `STORAGE_DIR/reports/`를 참조한다.
+    - **월간 자산 리포트**: `docs/reports/monthly/Asset_monthly_report_YYYYMM.md`
+  - 단, 텔레그램 발행 국내·미국 일간/주간 시황 보고서 탐색은 `uv run python scripts/get_storage_dir.py`로 획득한 로컬 `STORAGE_DIR/reports/`를 우선 참조하고, 로컬 경로가 존재하지 않는 환경에서만 [리포트 인덱스 문서](../../../docs/reports/README.md)에 정의된 폴더 ID 기준으로 `gdrive readonly` 폴백 조회를 수행한다.
 - **엄격한 1질의 1답 (Grill-Me 인터뷰)**:
   - 한 번에 단 하나의 명확한 질문만 던지고 사용자의 답변을 대기한다. 모호한 답변에는 구체적 수치와 근거를 즉시 재질의한다.
 - **비판적 가설 감사 (Thesis Auditor)**:
@@ -42,11 +43,14 @@ flowchart TD
    - `docs/audits/journal.md` 조회 ➔ `LAST_AUDIT_DATE`, **'현재 활성 전략(Active Strategy)'** 및 **'직전 실행 계획(Action Plan)'** 확인 (파일이 없거나 미기재 시 30일 전 기본값)
    - `docs/theses/` 디렉터리의 종목별 가설 파일 목록 및 내용 로드
 2. **미참조 시장/자산 보고서 계층적 탐색 및 로드**:
-   - `uv run python scripts/get_storage_dir.py` 실행 ➔ `STORAGE_DIR` 획득
-   - `STORAGE_DIR/reports/` 디렉터리에서 `LAST_AUDIT_DATE` 이후 발행된 보고서를 다음 계층 순으로 수집:
-     1) **월간 보고서**: `STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md`
-     2) **주간 보고서**: `STORAGE_DIR/reports/{korea_market,us_market}/weekly/*.md`
-     3) **일간 보고서**: `STORAGE_DIR/reports/{korea_market,us_market}/daily/*.md`
+   - `LAST_AUDIT_DATE` 이후 발행된 보고서를 다음 계층 순으로 수집한다:
+     1) **월간 보고서 (레포지토리 직접 로드)**: `docs/reports/monthly/Asset_monthly_report_YYYYMM.md`에서 직접 로드
+     2) **주간·일간 시황 보고서 (로컬 우선 + `gdrive readonly` 폴백)**:
+        - `uv run python scripts/get_storage_dir.py` 실행 ➔ `STORAGE_DIR` 획득
+        - **로컬 우선 조회**: `STORAGE_DIR/reports/korea_market` 및 `STORAGE_DIR/reports/us_market` 디렉터리가 존재하면 로컬에서 아래 순서로 직접 수집:
+          - **주간 보고서**: `STORAGE_DIR/reports/{korea_market,us_market}/weekly/*.md`
+          - **일간 보고서**: `STORAGE_DIR/reports/{korea_market,us_market}/daily/*.md`
+        - **`gdrive readonly` 폴백 조회**: 위 로컬 경로가 존재하지 않는 환경에서만 [리포트 인덱스 문서](../../../docs/reports/README.md)에 정의된 `korea_market`·`us_market` 폴더 ID를 참조해 `gdrive readonly` CLI(`ls` / `search` / `download`)로 읽기 전용 폴백 조회 수행(폴더 ID 중복 하드코딩 및 `gdrive mutate` 금지)
    - 핵심 요약을 예비 진단 컨텍스트로 통합
 3. **다기간 벤치마크 성과 수집**:
    - `get_benchmark_attribution` MCP 도구를 호출하여 4대 기간(1M, 3M, 1Y, YTD) 벤치마크 수익률(포트폴리오, S&P 500, NASDAQ, KOSPI) 및 초과수익률(`Alpha = portfolio - sp500`) 수집

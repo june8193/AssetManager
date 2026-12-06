@@ -18,7 +18,7 @@ import httpx
 @pytest.fixture
 def mock_settings(monkeypatch, tmp_path):
     """임시 설정을 주입하는 fixture입니다."""
-    from src.backend.config import Settings, TelegramConfig, NaverConfig
+    from src.backend.config import Settings, TelegramConfig, NaverConfig, resolve_settings_path
 
     storage_path = tmp_path / "test_storage"
     storage_path.mkdir(parents=True, exist_ok=True)
@@ -36,6 +36,7 @@ def mock_settings(monkeypatch, tmp_path):
         ),
     )
     monkeypatch.setattr("src.backend.config._settings_instance", settings)
+    monkeypatch.setattr("src.backend.config._settings_filepath", resolve_settings_path(None))
     return settings
 
 
@@ -72,7 +73,7 @@ def test_get_storage_dir_cli(mock_settings):
 def test_get_storage_dir_with_quotes_and_spaces(monkeypatch):
     """get_storage_dir가 따옴표 및 공백이 포함된 경로를 안정적으로 해석하여 반환하는지 검증합니다."""
     from scripts.get_storage_dir import get_resolved_storage_dir
-    from src.backend.config import Settings, TelegramConfig
+    from src.backend.config import Settings, TelegramConfig, resolve_settings_path
 
     # 따옴표와 공백이 포함된 Google Drive 경로
     test_dir = '  "G:/내 드라이브/투자/Asset_jun_bot_storage"  '
@@ -80,6 +81,7 @@ def test_get_storage_dir_with_quotes_and_spaces(monkeypatch):
         telegram=TelegramConfig(storage_dir=test_dir),
     )
     monkeypatch.setattr("src.backend.config._settings_instance", settings)
+    monkeypatch.setattr("src.backend.config._settings_filepath", resolve_settings_path(None))
 
     resolved = get_resolved_storage_dir()
     assert Path(resolved).is_absolute()

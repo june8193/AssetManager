@@ -16,12 +16,12 @@ description: 월간 자산·포트폴리오 종합 보고서 작성 및 텔레�
 
 ## 2단계: 주간 시장 보고서 수집 및 파싱
 1. `uv run python scripts/get_storage_dir.py`를 실행해 `STORAGE_DIR`을 획득합니다.
-2. 대상 월 내 발행된 국내·미국 주간 보고서를 탐색합니다:
-   - 국내: `STORAGE_DIR/reports/korea_market/weekly/Korea_market_weekly_report_*.md`
-   - 미국: `STORAGE_DIR/reports/us_market/weekly/US_market_weekly_report_*.md`
+2. 대상 월 내 발행된 국내·미국 주간 보고서를 아래 순서로 탐색합니다:
+   - **로컬 우선 조회**: `STORAGE_DIR/reports/korea_market/weekly/`와 `STORAGE_DIR/reports/us_market/weekly/` 디렉터리가 존재하면 로컬에서 `Korea_market_weekly_report_*.md`, `US_market_weekly_report_*.md`를 직접 읽습니다.
+   - **`gdrive readonly` 폴백 조회**: 위 로컬 경로가 존재하지 않는 환경에서만 [리포트 인덱스 문서](../../../docs/reports/README.md)에 정의된 `korea_market`·`us_market` 폴더 ID를 참조해 `gdrive readonly` CLI(`ls` / `search` / `download`)로 읽기 전용 폴백 조회를 수행합니다(폴더 ID 중복 하드코딩 및 `gdrive mutate` 금지).
 3. 미국 시장, 국내 시장, 거시·섹터 동향 3개 축으로 핵심 흐름을 종합합니다.
 - **완료 검증 조건**:
-  - [ ] 대상 월 내 존재하는 모든 국내/미국 주간 보고서 파일 목록 확인(누락 주차 시 보고서에 명시) 및 3개 축 요약 추출 완료
+  - [ ] 로컬 우선 또는 `gdrive readonly` 폴백으로 대상 월 내 국내/미국 주간 보고서 목록 확인(누락 주차 시 보고서에 명시) 및 3개 축 요약 추출 완료
 
 ## 3단계: 월간 지수·VIX, 포트폴리오 성과·리스크 및 종목별 기여도 수집
 각 영역은 아래 단일 정본(SSOT) MCP 도구를 호출해 수집합니다.
@@ -57,15 +57,28 @@ description: 월간 자산·포트폴리오 종합 보고서 작성 및 텔레�
 1. 보고서 작성 전 반드시 아래 두 문서를 읽어 포맷과 리밸런싱 기준을 확인합니다:
    - [report-template.md](references/report-template.md) (섹션 구조, 서식 규칙, VIX 4단계 등급 기준)
    - [investment-principles.md](../../../docs/references/investment-principles.md) (S&P 500 MDD + VIX 동적 리밸런싱 단계 기준)
-2. `STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md` 경로에 보고서를 생성합니다.
+2. `docs/reports/monthly/Asset_monthly_report_YYYYMM.md` 경로에 보고서를 단독 저장합니다(Google Drive 이중 저장 안 함).
 - **완료 검증 조건**:
-  - [ ] `references/report-template.md`와 `docs/references/investment-principles.md` 기준을 반영한 보고서 파일 저장 완료
+  - [ ] `references/report-template.md`와 `docs/references/investment-principles.md` 기준을 반영한 보고서 파일 `docs/reports/monthly/Asset_monthly_report_YYYYMM.md` 저장 완료
 
 ## 6단계: 텔레그램 발송
-1. PowerShell 특수문자·줄바꿈 깨짐 방지를 위해 생성한 마크다운 파일 경로를 첫 번째 인자로 전달합니다:
+1. PowerShell 특수문자·줄바꿈 깨짐 방지를 위해 생성한 레포지토리 마크다운 파일 경로를 첫 번째 인자로 전달합니다:
    ```powershell
-   uv run python scripts/send_telegram.py "STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md"
+   uv run python scripts/send_telegram.py "docs/reports/monthly/Asset_monthly_report_YYYYMM.md"
    ```
 2. 출력 로그에서 `"Telegram message sent successfully..."`를 확인합니다.
 - **완료 검증 조건**:
   - [ ] 텔레그램 전송 성공 로그 확인 완료
+
+## 7단계: Git 반영 (단일 파일 커밋 및 푸시)
+1. 생성된 월간 리포트 파일 1건만 명시적으로 스테이징하고 한국어 커밋 메시지로 커밋합니다(`git add .` 및 `git add -A` 금지):
+   ```powershell
+   git add "docs/reports/monthly/Asset_monthly_report_YYYYMM.md"
+   git commit -m "docs(reports): YYYY년 M월 자산 월간 종합 보고서 추가"
+   ```
+2. `git branch --show-current`로 현재 브랜치를 확인합니다:
+   - **`main` 브랜치인 경우**: `git push`를 실행합니다.
+   - **가드레일 (비-`main` 브랜치 또는 push 충돌 시)**: 현재 브랜치가 `main`이 아니거나 원격 충돌 등으로 `git push`가 실패하면 강제 푸시(`--force`), 자동 리베이스, 자동 병합을 시도하지 않고 **로컬 커밋만 유지한 채 경고 메시지를 출력하고 안전하게 종료**합니다.
+- **완료 검증 조건**:
+  - [ ] `docs/reports/monthly/Asset_monthly_report_YYYYMM.md` 1건만 단독 커밋 완료
+  - [ ] `main` 브랜치 원격 푸시 완료 또는 비-`main`·충돌 시 로컬 커밋 유지 후 경고 종료 확인
