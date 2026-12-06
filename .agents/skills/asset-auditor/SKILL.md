@@ -14,7 +14,7 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
     - **회차별 상세 리포트**: `docs/audits/reports/YYYYMMDD_HHMMSS.md`
     - **종목별 투자 가설**: `docs/theses/{TICKER}_{종목영문명}.md` 및 색인 `docs/theses/README.md`
     - **월간 자산 리포트**: `docs/reports/monthly/Asset_monthly_report_YYYYMM.md`
-  - 텔레그램 발행 국내·미국 일간/주간 시황 보고서는 로컬 스토리지 우선 조회, 미존재 시 `gdrive readonly` 폴백으로 탐색한다 (세부 절차는 1단계 2번 참조).
+  - 텔레그램 발행 국내·미국 일간/주간 시황 보고서 및 보유 알파 종목 주간 리포트(`reports/stocks/{TICKER}/`)는 로컬 스토리지 우선 조회, 미존재 시 `gdrive readonly` 폴백으로 탐색한다 (세부 절차는 1단계 2번 참조).
 - **엄격한 1질의 1답 (Grill-Me 인터뷰)**:
   - 한 번에 단 하나의 명확한 질문만 던지고 사용자의 답변을 대기한다. 모호한 답변에는 구체적 수치와 근거를 즉시 재질의한다.
 - **비판적 가설 감사 (Thesis Auditor)**:
@@ -32,16 +32,14 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
 1. **저널 및 가설 로드**:
    - `docs/audits/journal.md` 조회 ➔ `LAST_AUDIT_DATE`, **'현재 활성 전략(Active Strategy)'** 및 **'직전 실행 계획(Action Plan)'** 확인 (파일이 없거나 미기재 시 30일 전 기본값)
    - `docs/theses/` 디렉터리의 종목별 가설 파일 목록 및 내용 로드
-2. **미참조 시장/자산 보고서 계층적 탐색 및 로드**:
+2. **미참조 시장/자산/종목 보고서 계층적 탐색 및 로드**:
    - `LAST_AUDIT_DATE` 이후 발행된 보고서를 다음 계층 순으로 수집한다:
      1) **월간 보고서 (레포지토리 직접 로드)**: `docs/reports/monthly/Asset_monthly_report_YYYYMM.md`에서 직접 로드
-     2) **주간·일간 시황 보고서 (로컬 우선 + `gdrive readonly` 폴백)**:
-        - `uv run python scripts/get_storage_dir.py` 실행 ➔ `STORAGE_DIR` 획득
-        - **로컬 우선 조회**: `STORAGE_DIR/reports/korea_market` 및 `STORAGE_DIR/reports/us_market` 디렉터리가 존재하면 로컬에서 아래 순서로 직접 수집:
-          - **주간 보고서**: `STORAGE_DIR/reports/{korea_market,us_market}/weekly/*.md`
-          - **일간 보고서**: `STORAGE_DIR/reports/{korea_market,us_market}/daily/*.md`
-        - **`gdrive readonly` 폴백 조회**: 위 로컬 경로가 존재하지 않는 환경에서만 [리포트 인덱스 문서](../../../docs/reports/README.md)에서 `korea_market`·`us_market` 폴더 ID를 읽어 `gdrive readonly` CLI(`ls` / `search` / `download`)로 읽기 전용 폴백 조회 수행
-   - 핵심 요약을 예비 진단 컨텍스트로 통합
+     2) **외부 시황·종목 주간 보고서 (로컬 우선 + `gdrive readonly` 폴백)**:
+        - `uv run python scripts/get_storage_dir.py`로 `STORAGE_DIR`을 획득한 뒤, 로컬 `STORAGE_DIR/reports/` 하위 경로가 존재하면 직접 수집하고, 미존재 시에만 [리포트 인덱스 문서](../../../docs/reports/README.md) §4 절차를 따라 `gdrive readonly` 폴백 조회를 수행한다(`gdrive mutate` 금지):
+          - **주간·일간 시황 보고서**: `STORAGE_DIR/reports/{korea_market,us_market}/weekly/*.md` 및 `daily/*.md`
+          - **종목별 주간 리포트**: `STORAGE_DIR/reports/stocks/*/{TICKER}_weekly_report_YYYYMMDD.md` (`LAST_AUDIT_DATE` 이후 발행분)
+   - 수집한 시황 및 종목별 주간 리포트의 펀더멘털 동향·실적·가설 점검 상태를 예비 진단 및 가설 점검 인터뷰(2~3단계) 컨텍스트로 통합
 3. **다기간 벤치마크 성과 수집**:
    - `get_benchmark_attribution` MCP 도구를 호출하여 4대 기간(1M, 3M, 1Y, YTD) 벤치마크 수익률(포트폴리오, S&P 500, NASDAQ, KOSPI) 및 초과수익률(`Alpha = portfolio - sp500`) 수집
 4. **보유 종목별 다기간 성과 및 기여도(Top/Bottom 3) 분석**:
@@ -62,7 +60,7 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
    - [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 규격에 맞춰 `[다기간 벤치마크 성과 비교]` 표, `[보유 종목 다기간 성과 및 기여도 요약]` 표, `[포트폴리오 변동성 및 리스크 요약]`(한눈에 보기 + 표 2종) 출력
    - 5대 레이어 원인 분석 브리핑 후, 2단계 진입을 위한 첫 번째 Grill-Me 질문 단 1건을 출력하고 사용자 답변 대기
 - **완료 검증 조건 (Checkable Completion Criteria)**:
-  - [ ] `docs/audits/journal.md`와 `docs/theses/`를 로드하고 가설 미등록 종목 유무를 식별했는가?
+  - [ ] `docs/audits/journal.md`, `docs/theses/` 및 미참조 월간·시황·종목 주간 리포트를 로드하고 가설 미등록 종목 유무를 식별했는가?
   - [ ] `get_benchmark_attribution`, `get_asset_ratios`, `get_market_history`, `get_portfolio_volatility(period="1M")`, `get_portfolio_volatility(period="1Y")`를 정상 호출했는가?
   - [ ] [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 형식의 성과·종목·변동성 요약 표와 첫 번째 Grill-Me 질문 1건이 온전히 출력되어 입력을 대기 중인가?
 

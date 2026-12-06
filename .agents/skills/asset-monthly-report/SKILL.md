@@ -14,14 +14,15 @@ description: 월간 자산·포트폴리오 종합 보고서 작성 및 텔레�
 - **완료 검증 조건**:
   - [ ] `TARGET_MONTH` (`YYYY-MM`), `START_DATE`, `END_DATE` 확정 완료
 
-## 2단계: 주간 시장 보고서 수집 및 파싱
-1. `uv run python scripts/get_storage_dir.py`를 실행해 `STORAGE_DIR`을 획득합니다.
-2. 대상 월 내 발행된 국내·미국 주간 보고서를 아래 순서로 탐색합니다:
-   - **로컬 우선 조회**: `STORAGE_DIR/reports/korea_market/weekly/`와 `STORAGE_DIR/reports/us_market/weekly/` 디렉터리가 존재하면 로컬에서 `Korea_market_weekly_report_*.md`, `US_market_weekly_report_*.md`를 직접 읽습니다.
-   - **`gdrive readonly` 폴백 조회**: 위 로컬 경로가 존재하지 않는 환경에서만 [리포트 인덱스 문서](../../../docs/reports/README.md)에 정의된 `korea_market`·`us_market` 폴더 ID를 참조해 `gdrive readonly` CLI(`ls` / `search` / `download`)로 읽기 전용 폴백 조회를 수행합니다(폴더 ID 중복 하드코딩 및 `gdrive mutate` 금지).
-3. 미국 시장, 국내 시장, 거시·섹터 동향 3개 축으로 핵심 흐름을 종합합니다.
+## 2단계: 주간 시장·종목 보고서 수집 및 파싱
+1. `uv run python scripts/get_storage_dir.py`로 `STORAGE_DIR`을 획득합니다.
+   - **공통 조회 규칙**: 로컬 `STORAGE_DIR/reports/` 하위 경로가 존재하면 직접 읽고, 미존재 시에만 [리포트 인덱스 문서](../../../docs/reports/README.md) §4 절차를 따라 `gdrive readonly` 폴백 조회를 수행합니다(`gdrive mutate` 금지).
+2. **주간 시장 시황**: 대상 월(`START_DATE`~`END_DATE`) 내 `reports/korea_market/weekly/Korea_market_weekly_report_*.md`와 `reports/us_market/weekly/US_market_weekly_report_*.md`를 수집해 미국 시장, 국내 시장, 거시·섹터 동향 3개 축으로 종합합니다.
+3. **종목별 주간 리포트**: 대상 월(`START_DATE`~`END_DATE`) 내 `reports/stocks/*/{TICKER}_weekly_report_YYYYMMDD.md`를 스캔·파싱합니다(기말 잔고 0주인 당월 중도 청산 종목 `status: "CLOSED"`의 월중 리포트 포함).
+   - 종목별로 당월 핵심 펀더멘털·실적 이슈와 가설 점검 상태(`🟢`/`🟡`/`🔴`/`⚠️`)를 2~3줄로 요약합니다(해당 월 리포트가 없으면 미발행 안내 문구 확정).
 - **완료 검증 조건**:
-  - [ ] 로컬 우선 또는 `gdrive readonly` 폴백으로 대상 월 내 국내/미국 주간 보고서 목록 확인(누락 주차 시 보고서에 명시) 및 3개 축 요약 추출 완료
+  - [ ] 로컬 우선 또는 `gdrive readonly` 폴백으로 대상 월 내 국내/미국 주간 시황 보고서 목록 확인(누락 주차 시 보고서에 명시) 및 3개 축 요약 추출 완료
+  - [ ] 로컬 우선 또는 `gdrive readonly` 폴백으로 대상 월 내 `reports/stocks/*/` 종목별 주간 리포트(당월 중도 청산 종목 포함) 탐색·요약 완료
 
 ## 3단계: 월간 지수·VIX, 포트폴리오 성과·리스크 및 종목별 기여도 수집
 각 영역은 아래 단일 정본(SSOT) MCP 도구를 호출해 수집합니다.
