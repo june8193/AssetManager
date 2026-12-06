@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-alpha-holdings-weekly-report-skill
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 

@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-stock-news-and-fundamentals-cli, 02-telegram-long-message-chunking
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance Criteria
 
