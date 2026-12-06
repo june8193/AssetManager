@@ -102,14 +102,23 @@ def normalize_news_item(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+DEFAULT_TICKER = "^GSPC"
+
+
+def _normalize_ticker(ticker: str | None) -> str:
+    """티커 문자열을 정규화하고 공백/None인 경우 기본 지수 심볼을 반환합니다."""
+    return (ticker or DEFAULT_TICKER).strip() or DEFAULT_TICKER
+
+
 def fetch_us_news(
     limit: int = 5,
     max_days: int | None = None,
     fetch_body: bool = True,
     max_chars: int = 1500,
     now_ts: float | None = None,
+    ticker: str = DEFAULT_TICKER,
 ) -> list[dict[str, Any]]:
-    """미국 시장 뉴스를 수집·정렬·필터링하고 기사 원문 본문을 추출해 반환합니다.
+    """미국 시장 또는 지정 티커 뉴스를 수집·정렬·필터링하고 기사 원문 본문을 추출해 반환합니다.
 
     Args:
         limit: 반환할 최대 뉴스 건수 (기본값: 5)
@@ -117,19 +126,22 @@ def fetch_us_news(
         fetch_body: 기사 원문 본문 수집 여부 (기본값: True)
         max_chars: 추출할 원문 본문 최대 문자 수 (기본값: 1500)
         now_ts: 날짜 필터 기준 Unix 타임스탬프 (테스트 주입용, 기본값: 현재 시각)
+        ticker: 조회할 티커 심볼 (기본값: '^GSPC')
 
     Returns:
         정규화 및 본문 추출이 완료된 뉴스 항목 리스트
     """
+    symbol = _normalize_ticker(ticker)
     raw_news: list[dict[str, Any]] | None = None
     try:
-        ticker = yf.Ticker("^GSPC")
-        raw_news = ticker.news
+        yf_ticker = yf.Ticker(symbol)
+        raw_news = yf_ticker.news
     except Exception:
         raw_news = None
 
     if not raw_news:
-        search = yf.Search("US stock market")
+        search_query = "US stock market" if symbol == DEFAULT_TICKER else symbol
+        search = yf.Search(search_query)
         raw_news = getattr(search, "news", []) or []
 
     if not raw_news:
@@ -197,24 +209,31 @@ def run_query_us_news(
     max_days: int | None = None,
     fetch_body: bool = True,
     max_chars: int = 1500,
+    ticker: str = DEFAULT_TICKER,
 ) -> None:
-    """yfinance로부터 미국 시장(^GSPC) 뉴스와 원문 본문을 조회하여 마크다운 목록 형식으로 출력합니다.
+    """yfinance로부터 미국 시장(^GSPC) 또는 지정 티커 뉴스와 원문 본문을 조회하여 마크다운 목록 형식으로 출력합니다.
 
     Args:
         limit: 출력할 최대 뉴스 건수 (기본값: 5)
         max_days: 최근 N일 이내 기사만 필터링 (기본값: None)
         fetch_body: 기사 원문 본문 수집 여부 (기본값: True)
         max_chars: 추출할 원문 본문 최대 문자 수 (기본값: 1500)
+        ticker: 조회할 티커 심볼 (기본값: '^GSPC')
     """
+    symbol = _normalize_ticker(ticker)
     try:
         items = fetch_us_news(
             limit=limit,
             max_days=max_days,
             fetch_body=fetch_body,
             max_chars=max_chars,
+            ticker=symbol,
         )
         if not items:
-            print("No news found for US market (^GSPC).")
+            if symbol == DEFAULT_TICKER:
+                print("No news found for US market (^GSPC).")
+            else:
+                print(f"No news found for ticker ({symbol}).")
             return
 
         for item in items:
@@ -233,6 +252,12 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(
         description="Query Yahoo Finance news for US market and output formatted Markdown with article body."
+    )
+    parser.add_argument(
+        "--ticker",
+        "-t",
+        default=DEFAULT_TICKER,
+        help=f"Target ticker symbol (default: {DEFAULT_TICKER})",
     )
     parser.add_argument(
         "--limit", "-l", type=int, default=5, help="Maximum number of news items to return"
@@ -262,6 +287,7 @@ def main() -> None:
         max_days=args.days,
         fetch_body=not args.no_body,
         max_chars=args.max_chars,
+        ticker=args.ticker,
     )
 
 

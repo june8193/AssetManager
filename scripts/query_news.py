@@ -3,6 +3,7 @@
 
 import argparse
 import asyncio
+from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 import io
 from pathlib import Path
@@ -112,6 +113,41 @@ async def _fetch_naver_news_page(
     return {}
 
 
+def _resolve_date_range(
+    target_date: str | None,
+    days: int | None,
+    reference_date: str | None,
+) -> tuple[str | None, str | None]:
+    """단일 일자 또는 최근 N일 필터를 (start_date, end_date) 범위로 해석합니다.
+
+    Args:
+        target_date: 특정 날짜 필터 (YYYY-MM-DD)
+        days: 기준일 포함 최근 N일 필터
+        reference_date: 기준일 (YYYY-MM-DD, 미지정 시 target_date 또는 오늘)
+
+    Returns:
+        (start_date, end_date) 튜플. 필터 미지정 시 (None, None).
+
+    Raises:
+        AssetClientError: days가 1 미만이거나 날짜 형식이 잘못된 경우
+    """
+    if days is not None:
+        if days < 1:
+            raise AssetClientError("--days 인자는 1 이상의 정수여야 합니다.")
+        end_date = reference_date or target_date or datetime.now().strftime("%Y-%m-%d")
+        try:
+            end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise AssetClientError(f"유효하지 않은 기준일 형식입니다 (YYYY-MM-DD 필요): {end_date}") from exc
+        start_date = (end_dt - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+        return start_date, end_date
+
+    if target_date:
+        return target_date, target_date
+
+    return None, None
+
+
 async def search_naver_news(
     query: str,
     display: int = 10,
@@ -119,11 +155,13 @@ async def search_naver_news(
     target_date: str | None = None,
     fetch_body: bool = True,
     max_chars: int = 1500,
+    days: int | None = None,
+    reference_date: str | None = None,
 ) -> list[dict[str, Any]]:
     """네이버 뉴스 검색 API를 호출하고 필요 시 기사 원문 본문을 수집해 반환합니다.
 
-    날짜 필터(target_date)가 지정된 경우, 해당 날짜의 기사만 수집하기 위해
-    페이지네이션(start 파라미터)을 수행하며, sort='date'인 경우 과거 날짜 도달 시 조기 종료합니다.
+    날짜 필터(target_date 또는 days)가 지정된 경우, 해당 기간의 기사만 수집하기 위해
+    페이지네이션(start 파라미터)을 수행하며, sort='date'인 경우 기간 이전 날짜 도달 시 조기 종료합니다.
 
     Args:
         query: 검색 키워드
@@ -132,12 +170,14 @@ async def search_naver_news(
         target_date: 특정 날짜 필터 (YYYY-MM-DD, 생략 시 필터 없음)
         fetch_body: 기사 원문 본문 수집 여부 (기본값: True)
         max_chars: 원문 본문 최대 문자 수 (기본값: 1500)
+        days: 기준일 포함 최근 N일 이내 기사 필터 (생략 시 필터 없음)
+        reference_date: days 필터의 기준일 (YYYY-MM-DD, 생략 시 target_date 또는 오늘)
 
     Returns:
         정제된 뉴스 항목 리스트. 각 항목은 title, link, description, pubDate, pub_date, body 키를 포함합니다.
 
     Raises:
-        AssetClientError: 설정 누락, HTTP 호출 실패 또는 네트워크 오류 발생 시
+        AssetClientError: 설정 누락, 잘못된 날짜 인자, HTTP 호출 실패 또는 네트워크 오류 발생 시
     """
     settings = get_settings()
     client_id = settings.naver.client_id
@@ -145,6 +185,9 @@ async def search_naver_news(
 
     if not client_id or not client_secret:
         raise AssetClientError("네이버 API client_id 또는 client_secret 설정이 누락되었습니다.")
+
+    start_date, end_date = _resolve_date_range(target_date, days, reference_date)
+    has_date_filter = start_date is not None and end_date is not None
 
     url = "https://openapi.naver.com/v1/search/news.json"
     headers = {
@@ -154,7 +197,7 @@ async def search_naver_news(
 
     results: list[dict[str, Any]] = []
     max_start = 1000  # 네이버 뉴스 검색 API start 파라미터 최대치
-    page_size = 100 if target_date else display
+    page_size = 100 if has_date_filter else display
     current_start = 1
 
     try:
@@ -176,11 +219,10 @@ async def search_naver_news(
                 for item in items:
                     pub_date_str = item.get("pubDate", "")
 
-                    if target_date:
-                        cmp = _compare_pub_date(pub_date_str, target_date)
-                        if cmp > 0:
+                    if has_date_filter and start_date and end_date:
+                        if _compare_pub_date(pub_date_str, end_date) > 0:
                             continue
-                        elif cmp < 0:
+                        if _compare_pub_date(pub_date_str, start_date) < 0:
                             if sort == "date":
                                 stop_early = True
                                 break
@@ -201,7 +243,7 @@ async def search_naver_news(
                     if len(results) >= display:
                         break
 
-                if stop_early or not target_date or len(results) >= display:
+                if stop_early or not has_date_filter or len(results) >= display:
                     break
 
                 current_start += page_size
@@ -262,6 +304,12 @@ async def main_async() -> None:
         "--date", "-t", default="", help="Specific date filter (YYYY-MM-DD), default is empty"
     )
     parser.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Filter news published within the last N days (inclusive of reference date)",
+    )
+    parser.add_argument(
         "--no-body",
         action="store_true",
         help="Skip fetching full article body and use API snippet only",
@@ -283,6 +331,7 @@ async def main_async() -> None:
             target_date=args.date if args.date else None,
             fetch_body=not args.no_body,
             max_chars=args.max_chars,
+            days=args.days,
         )
 
         for item in results:

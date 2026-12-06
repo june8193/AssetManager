@@ -266,3 +266,80 @@ def test_run_query_us_news_empty(capsys: pytest.CaptureFixture[str]) -> None:
 
     captured = capsys.readouterr()
     assert captured.out.strip() == "No news found for US market (^GSPC)."
+
+
+def test_run_query_us_news_with_custom_ticker_and_search_fallback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """개별 ticker 지정 시 해당 티커로 조회하고, 실패 시 해당 티커 기반 Search로 폴백함을 검증합니다."""
+    ticker_mock = MagicMock()
+    ticker_mock.news = [
+        {
+            "content": {
+                "title": "Alphabet posts strong cloud growth",
+                "summary": "Cloud revenue beat expectations.",
+                "pubDate": "2026-12-05T15:00:00Z",
+                "clickThroughUrl": {"url": "https://finance.yahoo.com/news/googl-cloud"},
+                "provider": {"displayName": "Reuters"},
+            }
+        }
+    ]
+
+    with (
+        patch("scripts.query_us_news.yf.Ticker", return_value=ticker_mock) as mock_ticker_cls,
+        patch(
+            "scripts.query_us_news.fetch_articles_bodies",
+            new_callable=AsyncMock,
+            return_value=["Alphabet full body."],
+        ),
+    ):
+        query_us_news.run_query_us_news(limit=5, ticker="GOOGL")
+
+    mock_ticker_cls.assert_called_once_with("GOOGL")
+    assert "Alphabet posts strong cloud growth" in capsys.readouterr().out
+
+    # 티커 뉴스 실패 시 yf.Search("SOXQ") 폴백 검증
+    failing_ticker = MagicMock()
+    type(failing_ticker).news = property(
+        lambda self: (_ for _ in ()).throw(RuntimeError("Ticker news error"))
+    )
+    search_mock = SimpleNamespace(
+        news=[
+            {
+                "title": "SOXQ semiconductor ETF update",
+                "link": "https://finance.yahoo.com/news/soxq-update",
+                "publisher": "Yahoo Finance",
+                "providerPublishTime": 1796400000,
+            }
+        ]
+    )
+
+    with (
+        patch("scripts.query_us_news.yf.Ticker", return_value=failing_ticker),
+        patch("scripts.query_us_news.yf.Search", return_value=search_mock) as mock_search_cls,
+        patch(
+            "scripts.query_us_news.fetch_articles_bodies",
+            new_callable=AsyncMock,
+            return_value=["SOXQ full body."],
+        ),
+    ):
+        query_us_news.run_query_us_news(limit=5, ticker="SOXQ")
+
+    mock_search_cls.assert_called_once_with("SOXQ")
+    assert "SOXQ semiconductor ETF update" in capsys.readouterr().out
+
+
+def test_run_query_us_news_custom_ticker_empty(capsys: pytest.CaptureFixture[str]) -> None:
+    """개별 ticker 지정 시 뉴스가 비어 있으면 해당 티커가 포함된 안내 문구를 출력함을 검증합니다."""
+    ticker_mock = MagicMock()
+    ticker_mock.news = []
+    search_mock = SimpleNamespace(news=[])
+
+    with (
+        patch("scripts.query_us_news.yf.Ticker", return_value=ticker_mock),
+        patch("scripts.query_us_news.yf.Search", return_value=search_mock),
+    ):
+        query_us_news.run_query_us_news(limit=5, ticker="KO")
+
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "No news found for ticker (KO)."
