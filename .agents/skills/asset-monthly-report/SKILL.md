@@ -1,169 +1,71 @@
 ---
 name: asset-monthly-report
-description: 자산/포트폴리오 월간 종합 보고서(주간 시장 요약, 매매 정리, 수익률 및 자산배분 검토) 작성 및 텔레그램 발송 스킬. Use when executing scheduled monthly asset report task or requested to generate monthly asset review.
+description: 월간 자산·포트폴리오 종합 보고서 작성 및 텔레그램 발송. Use for scheduled monthly asset reports or on-demand monthly portfolio reviews.
 ---
 
 # 자산 및 포트폴리오 월간 종합 보고서 작성 (Asset Monthly Report)
 
-한 달간의 국내/미국 주간 시장 동향을 종합 요약하고, 포트폴리오 및 벤치마크(S&P 500, KOSPI 등) 수익률, VIX 변동성 리스크 추이, 보유 종목별 성과 기여도, 당월 매매 내역을 종합 결산하여 마크다운 보고서를 작성 후 텔레그램으로 전송하는 스킬입니다.
+즉시 1단계부터 워크플로우를 실행합니다.
 
-⚠️ **계획 모드 및 승인 생략**: 구현 계획서 작성 없이 즉시 워크플로우를 실행합니다.
+## 1단계: 분석 대상 월간 범위 판정
+1. 사용자 인자(`YYYY-MM`)가 주어지면 해당 월 1일 ~ 말일을 설정합니다.
+2. 인자가 없으면 오늘이 해당 월의 말일일 때 당월 1일 ~ 말일, 그 외에는 직전 마감 월 1일 ~ 말일을 설정합니다.
+3. `TARGET_MONTH` (`YYYY-MM`), `START_DATE`, `END_DATE`를 확정합니다(보고서 파일명에는 하이픈을 제거한 `YYYYMM` 사용).
+- **완료 검증 조건**:
+  - [ ] `TARGET_MONTH` (`YYYY-MM`), `START_DATE`, `END_DATE` 확정 완료
 
----
+## 2단계: 주간 시장 보고서 수집 및 파싱
+1. `uv run python scripts/get_storage_dir.py`를 실행해 `STORAGE_DIR`을 획득합니다.
+2. 대상 월 내 발행된 국내·미국 주간 보고서를 탐색합니다:
+   - 국내: `STORAGE_DIR/reports/korea_market/weekly/Korea_market_weekly_report_*.md`
+   - 미국: `STORAGE_DIR/reports/us_market/weekly/US_market_weekly_report_*.md`
+3. 미국 시장, 국내 시장, 거시·섹터 동향 3개 축으로 핵심 흐름을 종합합니다.
+- **완료 검증 조건**:
+  - [ ] 대상 월 내 존재하는 모든 국내/미국 주간 보고서 파일 목록 확인(누락 주차 시 보고서에 명시) 및 3개 축 요약 추출 완료
 
-## Workflows
+## 3단계: 월간 지수·VIX, 포트폴리오 성과·리스크 및 종목별 기여도 수집
+각 영역은 아래 단일 정본(SSOT) MCP 도구를 호출해 수집합니다.
 
-### 1단계: 분석 대상 월간 범위 판정
-1. 사용자 인자(예: `YYYY-MM`)가 주어진 경우 해당 연월의 1일(시작일) ~ 말일(종료일)을 설정합니다.
-2. 인자가 없는 경우:
-   - 오늘이 해당 월의 마지막 날(말일)인 경우: 당월 1일 ~ 말일 설정
-   - 그 외의 경우: 최근 마감된 전월 1일 ~ 전월 말일 설정 (예: 8월 15일 실행 시 `2026-07-01` ~ `2026-07-31`)
-3. `TARGET_MONTH` (예: `2026-07` 또는 `202607`), `START_DATE`, `END_DATE` 확정
-- **완료 검증 조건 (Completion Criterion)**:
-  - [ ] 대상 월(`TARGET_MONTH`), 시작일(`START_DATE`), 종료일(`END_DATE`) 날짜 계산 완료
+1. **시장 지수·VIX 및 S&P 500 MDD (`get_market_history`)**:
+   - `get_market_history(tickers="^GSPC,^IXIC,^KS11,^VIX", start_date=START_DATE, end_date=END_DATE)` 호출 ➔ 캘린더 월 첫 거래일~마지막 거래일 종가 기준으로 S&P 500·NASDAQ·KOSPI 등락률 산출.
+   - VIX는 월말 종가, 월초 대비 변동폭(pt), 월간 고저 범위(High-Low) 및 주의/경고/위기 구간 진입 스파이크 이력을 분석합니다.
+   - 동적 리밸런싱 판정용 **S&P 500 고점 대비 MDD**는 최근 1년 `get_market_history(tickers="^GSPC")` 고점 대비 기말 낙폭(또는 `get_portfolio_volatility`의 벤치마크 S&P 500 `max_mdd`)을 사용합니다.
+2. **포트폴리오 월간 성과 정본 (`get_monthly_stats`)**:
+   - `get_monthly_stats()`에서 `month == TARGET_MONTH` 항목의 월간 손익, ROI, 당월 순입출금, 월말 평가액을 추출합니다.
+   - 해당 월이 아직 미집계된 경우에만 `get_daily_stats(start_date=START_DATE, end_date=END_DATE)`로 폴백합니다.
+   - S&P 500·KOSPI·NASDAQ 대비 Alpha는 `get_monthly_stats`의 ROI와 `get_market_history`의 지수 등락률 차이로 산출합니다.
+3. **기말 상태 및 동적 자산 배분 (`get_portfolio_status`, `get_asset_ratios`)**:
+   - `get_portfolio_status(date=END_DATE)`로 기말 총 평가금액, 현금 잔고, 보유 종목을 조회합니다.
+   - `get_asset_ratios()`로 작성 시점의 대분류·소분류별 현재 비중과 `target_percentage`를 조회합니다. 목표 비중은 반드시 `get_asset_ratios`의 `target_percentage`만 단일 기준으로 사용합니다.
+4. **포트폴리오 내재 변동성 및 위험 기여도 (`get_portfolio_volatility`)**:
+   - `get_portfolio_volatility(period="1Y", top_n=3)`을 호출해 포트폴리오 1Y 연율화·일일 변동성, S&P 500 대비 변동성 배수, **포트폴리오 1Y Max MDD**(`portfolio.max_mdd`), 위험 기여도 Top 3(`top_risk_contributors`)를 추출합니다.
+5. **보유 종목별 월간 기여도 (`get_benchmark_attribution`)**:
+   - `get_benchmark_attribution(as_of_date=END_DATE)`를 호출해 `top_contributors_1m` 및 `top_detractors_1m`에서 실제 발생 손익(자본+배당), 수익률, 기여도(`%p`)를 추출합니다(당월 전량 매도된 `status: "CLOSED"` 종목 포함).
+   - `get_benchmark_attribution`은 종목별 기여도 산출에만 사용하며, 월간 지수·포트폴리오 성과 비교는 위 1~2번의 캘린더 월 정본을 따릅니다.
+- **완료 검증 조건**:
+  - [ ] `get_market_history`로 지수 등락률, VIX 변동폭·범위·스파이크 이력, S&P 500 MDD 확보 완료
+  - [ ] `get_monthly_stats`(미집계 시 `get_daily_stats` 폴백), `get_portfolio_status`, `get_asset_ratios` 조회 완료
+  - [ ] `get_portfolio_volatility(period="1Y", top_n=3)` 및 `get_benchmark_attribution(as_of_date=END_DATE)` 조회 완료
 
----
+## 4단계: 당월 매매 내역 수집
+1. `get_transactions(start_date=START_DATE, end_date=END_DATE)`를 호출합니다.
+2. 당월 체결된 매수(BUY)·매도(SELL) 내역만 종목명, 매매 구분, 수량, 체결 단가, 총 거래금액으로 정리합니다.
+- **완료 검증 조건**:
+  - [ ] 당월 BUY/SELL 체결 내역 분류 완료(체결 없으면 유지 문구 확정)
 
-### 2단계: 해당 월 주간 시장 보고서 수집 및 파싱
-1. `uv run python scripts/get_storage_dir.py` 실행 ➔ `STORAGE_DIR` 획득
-2. 대상 기간 내 발행된 한국 및 미국 주간 마감 보고서 파일 탐색:
-   - 한국 주간 보고서: `STORAGE_DIR/reports/korea_market/weekly/Korea_market_weekly_report_*.md`
-   - 미국 주간 보고서: `STORAGE_DIR/reports/us_market/weekly/US_market_weekly_report_*.md`
-3. 주간 보고서들의 핵심 이슈, 섹터 흐름, 지수 변동 요약을 추출하여 월간 시장 동향으로 종합 요약
-- **완료 검증 조건 (Completion Criterion)**:
-  - [ ] 대상 월에 속하는 국내/미국 주간 보고서 파싱 및 월간 시장 핵심 흐름 요약 완료
+## 5단계: 월간 종합 마크다운 보고서 생성
+1. 보고서 작성 전 반드시 아래 두 문서를 읽어 포맷과 리밸런싱 기준을 확인합니다:
+   - [report-template.md](references/report-template.md) (섹션 구조, 서식 규칙, VIX 4단계 등급 기준)
+   - [investment-principles.md](../../../docs/references/investment-principles.md) (S&P 500 MDD + VIX 동적 리밸런싱 단계 기준)
+2. `STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md` 경로에 보고서를 생성합니다.
+- **완료 검증 조건**:
+  - [ ] `references/report-template.md`와 `docs/references/investment-principles.md` 기준을 반영한 보고서 파일 저장 완료
 
----
-
-### 3단계: 월간 지수·VIX, 포트폴리오 성과 및 종목별 기여도 데이터 수집 (MCP 도구 호출)
-1. **시장 지수 및 VIX 월간 시계열 데이터 수집 (MCP 도구 호출)**:
-   - `get_market_history` MCP 도구를 호출하여 대상 월의 일별 시계열을 수집합니다.
-   - 인자: `tickers="^GSPC,^IXIC,^KS11,^VIX"`, `start_date="[시작일]"`, `end_date="[종료일]"`
-   - **주요 지수 월간 변동률 계산**:
-     - 대상 지수: S&P 500(`^GSPC`), 나스닥(`^IXIC`), 코스피(`^KS11`)
-     - 월간 첫 거래일 종가(시작가)와 마지막 거래일 종가(종료가)를 추출하여 등락률 계산:
-       - 등락률(%) = ((종료가 - 시작가) / 시작가) * 100
-       - 부호 표기 원칙: 상승 시 `+` 부호 필수 기재 (예: `+2.15%`), 하락 시 `-` 부호
-   - **월간 VIX 분석 로직 (변동폭 및 변동성 스파이크 이력)**:
-     - VIX는 지수와 달리 등락률(%)의 의미가 없으므로 **월간 % 등락률은 따지지 않으며**, 월말 마감 종가 및 월초 대비 변동폭(pt = 종료가 - 시작가)만 산출합니다.
-     - **월간 변동 범위(High-Low Range) 산출**:
-       - 당월 일별 종가 중 최고치(High)와 최저치(Low)를 산출하여 월간 변동폭(Range = High - Low) 파악 (예: 최저 13.80 ~ 최고 21.50, 변동폭: 7.70pt)
-     - **VIX 4단계 리스크 등급 분류**:
-       - 🟢 **안정**: VIX < 20 (시장 심리 안정)
-       - 🟡 **주의**: 20 ≤ VIX < 25 (단기 변동성 확대 주의)
-       - 🟠 **경고**: 25 ≤ VIX < 30 (시장 불안 심리 고조)
-       - 🔴 **위기**: VIX ≥ 30 (극심한 공포 및 위기 국면)
-     - **변동성 스파이크 및 리스크 구간 진입 이력 분석**:
-       - 당월 중 주의(20~25) 또는 경고(25~30), 위기(≥30) 구간 일시 진입 이력(스파이크 발생 일자, 사유, 이후 안정화 추이 등)을 분석하고 기말 VIX 종가 기준 리스크 등급 판정
-2. **포트폴리오 월간 성과 및 기말 상태 조회 (MCP 도구 호출)**:
-   - **월간 일별 성과 조회 (`get_daily_stats`)**:
-     - `get_daily_stats` MCP 도구 호출: `start_date="[시작일]"`, `end_date="[종료일]"`
-     - 당월 누적 손익 및 월간 수익률(ROI) 산출
-     - 포트폴리오 초과수익률(Alpha) 계산: `Alpha = 포트폴리오 ROI - S&P 500 수익률`
-   - **기말 계좌 및 포트폴리오 상태 조회 (`get_portfolio_status`)**:
-     - `get_portfolio_status` MCP 도구 호출: `date="[종료일]"`
-     - 기말 총 평가금액, 현금 잔고, 보유 종목 목록 및 위험조정 지표(Sharpe, Sortino, MDD) 추출
-   - **자산 비중 및 배분 현황 조회 (`get_asset_ratios`)**:
-     - `get_asset_ratios` MCP 도구 호출
-     - 주식, 현금 등 자산군별/소분류별 비중 및 리밸런싱 가이드 정보 추출
-3. **주요 보유 종목별 월간 성과 및 기여도 산출 (MCP 도구 호출)**:
-   - `get_benchmark_attribution` MCP 도구 호출:
-     - 인자: `as_of_date="[종료일]"` (예: `2026-07-31`)
-     - 단일 원장 엔진(LedgerEngine)의 실제 발생 손익(Actual P&L) 기반으로 산출된 `top_contributors_1m` 및 `top_detractors_1m` (필요 시 `holdings_attribution`의 `1M` 항목 포함) 데이터를 사용합니다.
-     - 기간 중 전량 매도된 종목(`status: "CLOSED"`, `weight: 0.0`)도 당월 손익이 발생한 경우 기여도 분석에 포함됩니다.
-   - Top 기여 종목 및 Bottom 부진 종목 도출 (`return` 및 `contribution` %p 활용)
-- **완료 검증 조건 (Completion Criterion)**:
-  - [ ] `get_market_history` MCP 도구를 통해 주요 지수 및 `^VIX` 월간 시계열 데이터 수집 완료
-  - [ ] 주요 지수 월간 변동률, VIX 월말 수치 및 변동폭(pt), High-Low Range 및 변동성 스파이크 이력 분석 완료
-  - [ ] `get_daily_stats`, `get_portfolio_status`, `get_asset_ratios` MCP 도구를 통한 포트폴리오 월간 성과, 기말 상태, 자산 비중 조회 완료
-  - [ ] `get_benchmark_attribution` MCP 도구를 통한 주요 보유 종목 1M 성과 및 실제 기여도 산출 완료
-
----
-
-### 4단계: 당월 매매 내역 수집 및 정리 (MCP 도구 호출)
-1. **매매 내역 조회 (`get_transactions`)**:
-   - `get_transactions` MCP 도구 호출: `start_date="[시작일]"`, `end_date="[종료일]"`
-2. **당월 체결된 매수(BUY) 및 매도(SELL) 거래 내역 분류**:
-   - 종목명, 매매 구분, 수량, 체결 단가, 총 거래금액
-   - 거래가 없는 경우 "당월 체결된 매매 내역 없음 (포지션 유지)" 명시
-- **완료 검증 조건 (Completion Criterion)**:
-  - [ ] `get_transactions` MCP 도구를 통한 당월 매매 내역 수집 및 분류 완료
-
----
-
-### 5단계: 월간 종합 마크다운 보고서 생성 및 저장
-1. 디렉토리 확인 및 생성: `STORAGE_DIR/reports/asset_monthly/`
-2. 마크다운 보고서 생성: `STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md` (예: `Asset_monthly_report_202607.md`)
-3. **서식 규칙**:
-   - 모바일 텔레그램 화면 줄바꿈 깨짐을 방지하기 위해 **표(Table) 서식은 절대 사용하지 않으며**, 불릿 리스트와 직관적인 이모지를 활용합니다.
-   - 등락률 표기 시 상승은 `+` 부호 필수 기재
-4. **보고서 필수 섹션 구성**:
-   - **제목 및 분석 개요**: 대상 연월, 기간, 작성일시
-   - **1. 🌐 월간 글로벌 & 국내·미국 시장 동향 요약**: 주간 보고서 종합 분석
-   - **2. 📊 월간 포트폴리오 성과 및 벤치마크 비교**:
-     - 포트폴리오 월간 ROI 및 손익, S&P 500, KOSPI, NASDAQ 대비 Alpha 성과
-     - **시장 변동성(VIX) 분석**: 월말 마감 수치 및 변동폭(pt), 월간 변동 범위(High-Low), 리스크 등급 이모지(🟢/🟡/🟠/🔴), 변동성 스파이크 이력 요약 (VIX % 변동률 미기재)
-   - **3. 🏆 주요 보유 종목 성과 및 기여도**: Top 기여 종목 및 부진 종목
-   - **4. 📝 당월 매매 내역 (Trading Summary)**: 체결 내역 정리 및 포지션 변화
-   - **5. 💡 자산 배분 현황 및 총평**:
-     - 자산별(주식, 현금 등) 비중 현황
-     - **VIX 리스크 환경 평가와 현금 비중 운용 관전 포인트 연계**:
-       - 당월 VIX 변동성 환경(안정 국면 유지 vs 변동성 확대 국면) 평가
-       - 리스크 수준에 따른 현금 비중 관리 전략(변동성 확대/스파이크 시 방어적 현금 확보 또는 저점 매수 여력 점검, 변동성 안정기 시 적극적 포트폴리오 리밸런싱 등) 및 익월 운용 관전 포인트 기술
-5. **보고서 템플릿 양식**:
-```markdown
-# 🌐 월간 자산 및 포트폴리오 종합 보고서 (YYYY년 M월)
-> 대상 기간: YYYY-MM-DD ~ YYYY-MM-DD | 작성일: YYYY-MM-DD
-
-### 1. 🌐 월간 글로벌 & 국내·미국 시장 동향 요약
-- **미국 시장**: [주간 보고서 종합 요약 내용]
-- **국내 시장**: [주간 보고서 종합 요약 내용]
-- **주요 거시 경제 및 섹터 동향**: [월간 핵심 이슈 및 매크로 요약]
-
-### 2. 📊 월간 포트폴리오 성과 및 벤치마크 비교
-- **포트폴리오 수익률 (ROI)**: +X.XX% (월간 손익: +X,XXX,XXX원)
-- **S&P 500**: +X.XX% (Alpha: +X.XX%p)
-- **KOSPI**: +X.XX% (Alpha: +X.XX%p)
-- **NASDAQ**: +X.XX% (Alpha: +X.XX%p)
-- **🌡️ 시장 변동성 지표 (VIX)**:
-  - **월말 마감**: 15.20 (+0.80pt)
-  - **월간 변동 범위**: 13.80 ~ 21.50 (변동폭: 7.70pt)
-  - **기말 리스크 등급**: 🟢 안정 (시장 심리 안정)
-  - **월간 변동성 스파이크 이력**: 당월 중순 CPI 발표 직후 일시적으로 주의 구간(21.50)까지 급등했으나, 이후 하향 안정화되어 15선에서 마감함
-
-### 3. 🏆 주요 보유 종목 성과 및 기여도
-- **Top 기여 종목**:
-  - **[종목명 1]**: 기간 수익률 +XX.X% (포트폴리오 기여도: +X.XX%p)
-  - **[종목명 2]**: 기간 수익률 +XX.X% (포트폴리오 기여도: +X.XX%p)
-- **Bottom 부진 종목**:
-  - **[종목명 3]**: 기간 수익률 -XX.X% (포트폴리오 기여도: -X.XX%p)
-
-### 4. 📝 당월 매매 내역 (Trading Summary)
-- **매수 (BUY)**:
-  - [종목명] / [수량]주 / [체결단가]원 / 총 [거래금액]원
-- **매도 (SELL)**:
-  - [종목명] / [수량]주 / [체결단가]원 / 총 [거래금액]원
-*(체결 내역이 없는 경우: "당월 체결된 매매 내역 없음 (포지션 유지)")*
-
-### 5. 💡 자산 배분 현황 및 총평
-- **자산 배분 현황**:
-  - 주식 비중: XX.X% (국내 XX.X%, 해외 XX.X%)
-  - 현금 및 안전자산 비중: XX.X%
-- **VIX 리스크 환경 평가 및 현금 비중 운용 관전 포인트**:
-  - **변동성 리스크 진단**: 당월 VIX는 월중 일시적 스파이크(최고 21.50)를 제외하고 전반적으로 20 미만의 안정 국면(🟢)을 유지했습니다.
-  - **현금 비중 및 포지션 관리**: 현재 현금 비중(XX.X%)은 변동성 안정 국면에 부합하는 적정 수준이며, 향후 변동성 확대(주의/경고 진입) 시 분할 매수 여력으로 활용 가능한 방어적 포지션을 갖추고 있습니다.
-  - **익월 운용 관전 포인트**: [다음 달 리밸런싱 방향 및 시장 이벤트 대응 관전 포인트 기술]
-```
-- **완료 검증 조건 (Completion Criterion)**:
-  - [ ] 표(Table) 서식 없이 VIX 분석 및 자산 배분/현금 비중 총평이 반영된 월간 마크다운 보고서 저장 완료
-
----
-
-### 6단계: 텔레그램 발송 (Telegram Notification)
-1. **텔레그램 알림 전송**:
-   - 멀티라인 문자열 인자 전달 시 PowerShell 특수문자·줄바꿈 깨짐이 발생할 수 있으므로, 5단계에서 생성한 마크다운 보고서 파일 경로를 첫 번째 인자로 전달합니다 (`send_telegram.py`가 파일을 UTF-8로 읽어 발송함).
-   - `uv run python scripts/send_telegram.py "STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md"` 실행 (`STORAGE_DIR`은 2단계에서 획득한 실제 경로로 치환)
-   - 로그 `"Telegram message sent successfully..."` 확인
-- **완료 검증 조건 (Completion Criterion)**:
+## 6단계: 텔레그램 발송
+1. PowerShell 특수문자·줄바꿈 깨짐 방지를 위해 생성한 마크다운 파일 경로를 첫 번째 인자로 전달합니다:
+   ```powershell
+   uv run python scripts/send_telegram.py "STORAGE_DIR/reports/asset_monthly/Asset_monthly_report_YYYYMM.md"
+   ```
+2. 출력 로그에서 `"Telegram message sent successfully..."`를 확인합니다.
+- **완료 검증 조건**:
   - [ ] 텔레그램 전송 성공 로그 확인 완료
-
