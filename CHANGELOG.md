@@ -5,6 +5,24 @@
 
 ---
 
+## [2.12.0] - 2026-12-06
+
+### Added
+- **보유 알파 종목 주간 모니터링 스킬 및 종목별 뉴스·펀더멘털 배치 CLI 구축** ([상세 스펙](.backlog/done/alpha-holdings-weekly-monitor/spec.md))
+  - 보유 중인 `'주식 > 알파(성장)'` 종목을 주 1회(직전 7일 범위) 점검해 개별 주간 리포트(`reports/stocks/{TICKER}/`)를 생성·텔레그램 발송하는 `stock-weekly-report` 스킬 및 출력 템플릿 신설
+  - 한·미 종목의 차기 실적발표 예정일과 최근 분기 핵심 재무(매출·영업이익·순이익·FCF)를 출력하는 `scripts/query_stock_fundamentals.py` 배치 CLI 추가 (국내 `.KS`/`.KQ` 자동 해석 및 ETF·결측 안전 처리 포함)
+  - 국내 뉴스 조회(`scripts/query_news.py`)에 `--days` 최근 N일 기간 필터·조기 종료를, 미국 뉴스 조회(`scripts/query_us_news.py`)에 `--ticker` 개별 종목 조회 및 검색 폴백을 확장
+- **텔레그램 4,096자 초과 장문 메시지 자동 분할 전송(Chunking) 구현** ([상세 스펙](.backlog/done/alpha-holdings-weekly-monitor/spec.md))
+  - `TelegramClient.send_message`가 HTML 변환 기준 4,096자 초과 시 문단(`\n\n`) → 줄바꿈(`\n`) → 안전 길이 순으로 자동 분할하여 순차 전송하고, 청크별 평문 폴백(4,096자 상한 가드 포함)을 지원하도록 확장
+
+### Changed
+- **리포트 인덱스 확장 및 월간·감사·자문 에이전트 스킬 연동** ([상세 스펙](.backlog/done/alpha-holdings-weekly-monitor/spec.md))
+  - 단일 리포트 인덱스(`docs/reports/README.md`)에 `reports/stocks/{TICKER}/` 저장 계층 및 로컬 우선 조회 + `gdrive readonly` 폴백 절차 등록
+  - `asset-monthly-report`에 당월(월중 청산 종목 포함) 종목별 주간 리포트 수집 절차와 `보유 알파 종목 월간 동향 & 가설 요약` 독립 섹션 신설
+  - `asset-auditor` 및 `asset-advisor` 스킬이 종목별 주간 리포트를 로컬 우선 + `gdrive readonly` 폴백으로 함께 참조하도록 통합
+
+---
+
 ## [2.11.0] - 2026-12-06
 
 ### Added
