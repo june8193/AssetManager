@@ -1,40 +1,45 @@
 # -*- coding: utf-8 -*-
-"""네이버 뉴스 검색 API를 사용하여 특정 쿼리의 뉴스를 수집하고 마크다운 형태로 출력하는 CLI 스크립트입니다."""
+"""네이버 뉴스 검색 API를 사용하여 특정 쿼리의 뉴스와 원문 본문을 수집해 마크다운으로 출력하는 CLI 스크립트입니다."""
 
 import argparse
 import asyncio
 from email.utils import parsedate_to_datetime
-import html
 import io
 from pathlib import Path
-import re
 import sys
 from typing import Any
 import httpx
 
-# 프로젝트 루트 디렉터리를 sys.path에 추가하여 src 모듈 임포트 보장
+# 프로젝트 루트 디렉터리를 sys.path에 추가하여 src/scripts 모듈 임포트 보장
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from scripts.article_extractor import (
+    clean_text,
+    fetch_articles_bodies,
+    format_markdown_news_item,
+)
 from src.asset_query import AssetQueryError as AssetClientError
 from src.backend.config import get_settings
 
 
-def clean_html_text(text: str) -> str:
-    """HTML 태그를 제거하고 특수 HTML 엔티티를 일반 문자로 복원합니다.
+def _extract_pub_date(pub_date_str: str) -> str:
+    """RFC 822 발행일 문자열에서 YYYY-MM-DD 날짜를 추출합니다.
 
     Args:
-        text: 원본 문자열
+        pub_date_str: RFC 822 형식의 뉴스 발행 일시
 
     Returns:
-        정제된 순수 텍스트 문자열
+        'YYYY-MM-DD' 문자열. 파싱 실패 시 빈 문자열 반환.
     """
-    if not text:
+    if not pub_date_str:
         return ""
-    clean = re.sub(r"<[^>]*>", "", text)
-    clean = html.unescape(clean)
-    return clean
+    try:
+        dt = parsedate_to_datetime(pub_date_str)
+        return dt.strftime("%Y-%m-%d")
+    except Exception:
+        return ""
 
 
 def _compare_pub_date(pub_date_str: str, target_date_str: str) -> int:
@@ -51,16 +56,14 @@ def _compare_pub_date(pub_date_str: str, target_date_str: str) -> int:
     """
     if not pub_date_str or not target_date_str:
         return 0
-    try:
-        dt = parsedate_to_datetime(pub_date_str)
-        extracted_date = dt.strftime("%Y-%m-%d")
-        if extracted_date > target_date_str:
-            return 1
-        elif extracted_date < target_date_str:
-            return -1
+    extracted_date = _extract_pub_date(pub_date_str)
+    if not extracted_date:
         return 0
-    except Exception:
-        return 0
+    if extracted_date > target_date_str:
+        return 1
+    if extracted_date < target_date_str:
+        return -1
+    return 0
 
 
 def _match_pub_date(pub_date_str: str, target_date_str: str) -> bool:
@@ -114,8 +117,10 @@ async def search_naver_news(
     display: int = 10,
     sort: str = "date",
     target_date: str | None = None,
+    fetch_body: bool = True,
+    max_chars: int = 1500,
 ) -> list[dict[str, Any]]:
-    """네이버 뉴스 검색 API를 호출하고 가공한 뉴스 목록을 반환합니다.
+    """네이버 뉴스 검색 API를 호출하고 필요 시 기사 원문 본문을 수집해 반환합니다.
 
     날짜 필터(target_date)가 지정된 경우, 해당 날짜의 기사만 수집하기 위해
     페이지네이션(start 파라미터)을 수행하며, sort='date'인 경우 과거 날짜 도달 시 조기 종료합니다.
@@ -125,9 +130,11 @@ async def search_naver_news(
         display: 가져올 최대 기사 개수
         sort: 정렬 방식 (date, sim)
         target_date: 특정 날짜 필터 (YYYY-MM-DD, 생략 시 필터 없음)
+        fetch_body: 기사 원문 본문 수집 여부 (기본값: True)
+        max_chars: 원문 본문 최대 문자 수 (기본값: 1500)
 
     Returns:
-        정제된 뉴스 항목 리스트. 각 항목은 title, link, description, pubDate 키를 포함합니다.
+        정제된 뉴스 항목 리스트. 각 항목은 title, link, description, pubDate, pub_date, body 키를 포함합니다.
 
     Raises:
         AssetClientError: 설정 누락, HTTP 호출 실패 또는 네트워크 오류 발생 시
@@ -172,23 +179,22 @@ async def search_naver_news(
                     if target_date:
                         cmp = _compare_pub_date(pub_date_str, target_date)
                         if cmp > 0:
-                            # 타겟 날짜보다 미래 기사 -> 다음 기사 탐색
                             continue
                         elif cmp < 0:
-                            # 타겟 날짜보다 과거 기사
                             if sort == "date":
-                                # 날짜순 정렬 시 이미 과거로 넘어갔으므로 이후 기사는 모두 과거임 -> 즉시 종료
                                 stop_early = True
                                 break
                             continue
 
                     results.append(
                         {
-                            "title": clean_html_text(item.get("title", "")),
+                            "title": clean_text(item.get("title", "")),
                             "link": item.get("link", ""),
                             "originallink": item.get("originallink", ""),
-                            "description": clean_html_text(item.get("description", "")),
+                            "description": clean_text(item.get("description", "")),
                             "pubDate": pub_date_str,
+                            "pub_date": _extract_pub_date(pub_date_str),
+                            "body": "",
                         }
                     )
 
@@ -200,7 +206,15 @@ async def search_naver_news(
 
                 current_start += page_size
 
-            return results
+        if fetch_body and results:
+            bodies = await fetch_articles_bodies(
+                [item.get("link", "") for item in results],
+                max_chars=max_chars,
+            )
+            for item, body in zip(results, bodies):
+                item["body"] = body
+
+        return results
 
     except httpx.HTTPStatusError as exc:
         raise AssetClientError(
@@ -212,10 +226,30 @@ async def search_naver_news(
         raise AssetClientError(f"네이버 뉴스 조회 중 오류 발생: {exc}") from exc
 
 
+def format_news_item(item: dict[str, Any]) -> str:
+    """뉴스 항목을 마크다운 형식으로 포맷팅합니다.
+
+    Args:
+        item: 정제된 뉴스 항목 딕셔너리
+
+    Returns:
+        마크다운 형식의 단일 뉴스 문자열
+    """
+    pub_date = item.get("pub_date", "")
+    meta = f"({pub_date})" if pub_date else ""
+    return format_markdown_news_item(
+        title=item.get("title", ""),
+        link=item.get("link", ""),
+        meta=meta,
+        body=item.get("body", ""),
+        fallback_summary=item.get("description", ""),
+    )
+
+
 async def main_async() -> None:
     """CLI 메인 비동기 실행 함수입니다."""
     parser = argparse.ArgumentParser(
-        description="Query Naver News API and output formatted Markdown."
+        description="Query Naver News API and output formatted Markdown with article body."
     )
     parser.add_argument("--query", "-q", required=True, help="Search keyword query")
     parser.add_argument(
@@ -227,6 +261,17 @@ async def main_async() -> None:
     parser.add_argument(
         "--date", "-t", default="", help="Specific date filter (YYYY-MM-DD), default is empty"
     )
+    parser.add_argument(
+        "--no-body",
+        action="store_true",
+        help="Skip fetching full article body and use API snippet only",
+    )
+    parser.add_argument(
+        "--max-chars",
+        type=int,
+        default=1500,
+        help="Maximum character length for extracted article body (0 for unlimited)",
+    )
 
     args = parser.parse_args()
 
@@ -236,13 +281,12 @@ async def main_async() -> None:
             display=args.display,
             sort=args.sort,
             target_date=args.date if args.date else None,
+            fetch_body=not args.no_body,
+            max_chars=args.max_chars,
         )
 
         for item in results:
-            title = item.get("title", "")
-            link = item.get("link", "")
-            description = item.get("description", "")
-            print(f"- [{title}]({link}): {description}")
+            print(format_news_item(item))
 
     except AssetClientError as err:
         print(f"Error querying news: {err}", file=sys.stderr)

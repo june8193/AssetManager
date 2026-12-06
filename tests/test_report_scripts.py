@@ -250,7 +250,9 @@ async def test_query_news_date_pagination_and_early_exit(mock_settings):
     with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
         mock_get.side_effect = [resp1, resp2]
 
-        items = await search_naver_news(query="코스피 마감", display=10, sort="date", target_date="2026-09-24")
+        items = await search_naver_news(
+            query="코스피 마감", display=10, sort="date", target_date="2026-09-24", fetch_body=False
+        )
 
         # 1) 타겟 날짜인 2026-09-24 기사 2개만 수집되었는지 확인
         assert len(items) == 2
@@ -292,7 +294,7 @@ async def test_query_news_rate_limit_retry(mock_settings):
          patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
         mock_get.side_effect = [resp_429, resp_200]
 
-        items = await search_naver_news(query="코스피", display=1)
+        items = await search_naver_news(query="코스피", display=1, fetch_body=False)
         assert len(items) == 1
         assert items[0]["title"] == "재시도 성공 기사"
         assert mock_get.call_count == 2
