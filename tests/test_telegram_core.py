@@ -519,3 +519,175 @@ async def test_client_get_updates_logs_exception_type_when_message_empty(caplog)
         await client.aclose()
 
 
+# ============================================================================
+# 4. 장문 메시지 4,096자 자동 분할 전송(Chunking) 테스트
+# ============================================================================
+
+def _make_send_message_response(
+    status_code: int = 200,
+    message_id: int | None = 1001,
+    description: str | None = None,
+) -> httpx.Response:
+    """sendMessage API 모의 httpx.Response 객체를 생성합니다."""
+    payload = (
+        {"ok": True, "result": {"message_id": message_id}}
+        if status_code == 200
+        else {"ok": False, "description": description or "Error"}
+    )
+    return httpx.Response(
+        status_code=status_code,
+        json=payload,
+        request=httpx.Request("POST", "https://api.telegram.org/bottest_token/sendMessage"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_client_send_message_exact_4096_single_call():
+    """HTML 변환 후 길이가 정확히 4,096자인 메시지는 단일 API 호출로 전송되는지 검증합니다."""
+    text_4096 = "가" * 4096
+    mock_resp = _make_send_message_response(message_id=1001)
+
+    async with TelegramClient(bot_token="test_token") as client:
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=mock_resp) as mock_post:
+            msg_id = await client.send_message(chat_id=12345, text=text_4096)
+
+    assert msg_id == 1001
+    assert mock_post.await_count == 1
+    assert len(mock_post.await_args[1]["json"]["text"]) == 4096
+
+
+@pytest.mark.asyncio
+async def test_client_send_message_splits_long_text_by_paragraph():
+    """4,096자를 초과하는 메시지가 문단 경계(\\n\\n)로 분할되어 순서대로 전송되는지 검증합니다."""
+    p1 = "첫번째문단-" + ("A" * 2500)
+    p2 = "두번째문단-" + ("B" * 2500)
+    p3 = "세번째문단-" + ("C" * 500)
+    long_text = f"{p1}\n\n{p2}\n\n{p3}"
+
+    resp1 = _make_send_message_response(message_id=201)
+    resp2 = _make_send_message_response(message_id=202)
+
+    async with TelegramClient(bot_token="test_token") as client:
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=[resp1, resp2]) as mock_post:
+            msg_id = await client.send_message(chat_id=12345, text=long_text)
+
+    assert msg_id == 202
+    assert mock_post.await_count == 2
+    sent_texts = [call.kwargs["json"]["text"] for call in mock_post.await_args_list]
+    assert all(len(t) <= 4096 for t in sent_texts)
+    assert sent_texts[0] == p1
+    assert sent_texts[1] == f"{p2}\n\n{p3}"
+
+
+@pytest.mark.asyncio
+async def test_client_send_message_splits_long_paragraph_by_newline():
+    """단일 문단이 4,096자를 초과하면 줄바꿈(\\n) 경계로 분할하여 순서대로 전송하는지 검증합니다."""
+    line1 = "1번라인-" + ("X" * 2500)
+    line2 = "2번라인-" + ("Y" * 2500)
+    long_para = f"{line1}\n{line2}"
+    ok_resp = _make_send_message_response(message_id=301)
+
+    async with TelegramClient(bot_token="test_token") as client:
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=ok_resp) as mock_post:
+            msg_id = await client.send_message(chat_id=12345, text=long_para)
+
+    assert msg_id == 301
+    assert mock_post.await_count == 2
+    sent_texts = [call.kwargs["json"]["text"] for call in mock_post.await_args_list]
+    assert all(len(t) <= 4096 for t in sent_texts)
+    assert sent_texts == [line1, line2]
+
+
+@pytest.mark.asyncio
+async def test_client_send_message_splits_html_expansion_without_newlines():
+    """마크다운 원문은 4,096자 이하이지만 HTML 변환 후 4,096자를 초과하는 개행 없는 텍스트를 안전 길이로 분할하는지 검증합니다."""
+    raw_text = "&" * 1000
+    ok_resp = _make_send_message_response(message_id=401)
+
+    async with TelegramClient(bot_token="test_token") as client:
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=ok_resp) as mock_post:
+            msg_id = await client.send_message(chat_id=12345, text=raw_text)
+
+    assert msg_id == 401
+    assert mock_post.await_count == 2
+    sent_texts = [call.kwargs["json"]["text"] for call in mock_post.await_args_list]
+    assert all(len(t) <= 4096 for t in sent_texts)
+    assert "".join(sent_texts) == "&amp;" * 1000
+
+
+@pytest.mark.asyncio
+async def test_client_send_message_preserves_open_html_tags_across_chunks():
+    """마크다운 분할 시 열린 HTML 태그가 청크 경계에서 절단되지 않는지 검증합니다."""
+    p1 = f"**중요 공지** {'가' * 2500} [기사링크](https://example.com/1)"
+    p2 = f"**후속 분석** {'나' * 2500} [리포트](https://example.com/2)"
+    long_text = f"{p1}\n\n{p2}"
+    ok_resp = _make_send_message_response(message_id=501)
+
+    async with TelegramClient(bot_token="test_token") as client:
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=ok_resp) as mock_post:
+            msg_id = await client.send_message(chat_id=12345, text=long_text)
+
+    assert msg_id == 501
+    assert mock_post.await_count == 2
+    sent_texts = [call.kwargs["json"]["text"] for call in mock_post.await_args_list]
+    for chunk_html in sent_texts:
+        assert len(chunk_html) <= 4096
+        assert chunk_html.count("<b>") == chunk_html.count("</b>")
+        assert chunk_html.count("<a ") == chunk_html.count("</a>")
+
+
+@pytest.mark.asyncio
+async def test_client_send_message_chunk_fallback_on_parse_error():
+    """다중 청크 중 특정 청크에서 HTTP 오류 발생 시 해당 청크만 평문 폴백(4,096자 이내)으로 재전송되는지 검증합니다."""
+    p1 = "첫번째-" + ("A" * 2500)
+    p2 = "두번째-" + ("B" * 4050)
+    long_text = f"{p1}\n\n{p2}"
+
+    ok_resp1 = _make_send_message_response(message_id=601)
+    fail_resp = _make_send_message_response(
+        status_code=400, description="Bad Request: can't parse entities"
+    )
+    ok_resp2 = _make_send_message_response(message_id=602)
+
+    async with TelegramClient(bot_token="test_token") as client:
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+            mock_post.side_effect = [
+                ok_resp1,
+                httpx.HTTPStatusError("Bad Request", request=fail_resp.request, response=fail_resp),
+                ok_resp2,
+            ]
+            msg_id = await client.send_message(chat_id=12345, text=long_text)
+
+    assert msg_id == 602
+    assert mock_post.await_count == 3
+    fallback_payload = mock_post.await_args_list[2].kwargs["json"]
+    assert fallback_payload["parse_mode"] is None
+    assert "⚠️ 메시지 전송 중 오류가 발생했습니다." in fallback_payload["text"]
+    assert len(fallback_payload["text"]) <= 4096
+
+
+@pytest.mark.asyncio
+async def test_client_send_message_returns_none_when_chunk_and_fallback_fail():
+    """다중 청크 중 한 청크의 본 전송과 평문 폴백이 모두 실패하면 즉시 None을 반환하는지 검증합니다."""
+    long_text = ("A" * 2500) + "\n\n" + ("B" * 2500) + "\n\n" + ("C" * 2500)
+
+    ok_resp1 = _make_send_message_response(message_id=701)
+    fail_resp = _make_send_message_response(
+        status_code=500, description="Internal Server Error"
+    )
+
+    async with TelegramClient(bot_token="test_token") as client:
+        with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+            mock_post.side_effect = [
+                ok_resp1,
+                httpx.HTTPStatusError("Server Error", request=fail_resp.request, response=fail_resp),
+                httpx.HTTPStatusError("Server Error", request=fail_resp.request, response=fail_resp),
+            ]
+            msg_id = await client.send_message(chat_id=12345, text=long_text)
+
+    assert msg_id is None
+    # 1번 청크(1) + 2번 청크 1차(1) + 2번 청크 폴백(1) = 3회 호출 후 중단 (3번 청크 미호출)
+    assert mock_post.await_count == 3
+
+
+

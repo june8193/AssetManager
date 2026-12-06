@@ -143,6 +143,43 @@ def test_send_telegram_cli_with_text_and_file(mock_settings, tmp_path):
             mock_send.assert_called_with("📊 일일 보고서 내용 파일입니다.", chat_id=None)
 
 
+def test_send_telegram_cli_long_markdown_file_chunks_to_all_users(mock_settings, tmp_path):
+    """4,096자를 초과하는 마크다운 리포트 파일을 CLI로 전달 시 전체 허용 사용자에게 분할 발송되는지 검증합니다."""
+    from scripts.send_telegram import main_cli
+
+    part1 = "## 보유 알파 종목 주간 리포트\n" + ("A" * 2600)
+    part2 = "## 실적 및 가설 점검\n" + ("B" * 2600)
+    long_report = f"{part1}\n\n{part2}"
+
+    report_file = tmp_path / "long_alpha_report.md"
+    report_file.write_text(long_report, encoding="utf-8")
+
+    ok_resp = httpx.Response(
+        status_code=200,
+        json={"ok": True, "result": {"message_id": 901}},
+        request=httpx.Request("POST", "https://api.telegram.org/bottest_token_12345/sendMessage"),
+    )
+
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=ok_resp) as mock_post:
+        with patch.object(sys, "argv", ["scripts/send_telegram.py", str(report_file)]):
+            main_cli()
+
+    # 허용 사용자 2명 * 2개 청크 = 4회 호출
+    assert mock_post.await_count == 4
+    sent_by_chat: dict[int, list[str]] = {12345678: [], 87654321: []}
+    for call in mock_post.await_args_list:
+        payload = call.kwargs["json"]
+        assert len(payload["text"]) <= 4096
+        sent_by_chat[payload["chat_id"]].append(payload["text"])
+
+    for uid in (12345678, 87654321):
+        assert len(sent_by_chat[uid]) == 2
+        assert "보유 알파 종목 주간 리포트" in sent_by_chat[uid][0]
+        assert "실적 및 가설 점검" in sent_by_chat[uid][1]
+        assert "A" * 2600 in sent_by_chat[uid][0]
+        assert "B" * 2600 in sent_by_chat[uid][1]
+
+
 # ==============================================================================
 # 3. query_news.py 테스트
 # ==============================================================================

@@ -14,6 +14,95 @@ from src.utils import format_exception
 
 logger = logging.getLogger(__name__)
 
+TELEGRAM_MAX_MESSAGE_LENGTH = 4096
+
+
+def _render_telegram_text(text: str, parse_mode: str | None) -> str:
+    """파싱 모드에 따라 전송 직전 최종 문자열로 변환합니다."""
+    return markdown_to_html(text) if parse_mode == "HTML" else text
+
+
+def _split_by_safe_length(
+    text: str,
+    parse_mode: str | None,
+) -> list[str]:
+    """개행이 없는 초장문 텍스트를 변환 후 길이가 TELEGRAM_MAX_MESSAGE_LENGTH 이하가 되도록 분할합니다."""
+    chunks: list[str] = []
+    remaining = text
+    while remaining:
+        if len(_render_telegram_text(remaining, parse_mode)) <= TELEGRAM_MAX_MESSAGE_LENGTH:
+            chunks.append(remaining)
+            break
+
+        low, high = 1, len(remaining)
+        best = 1
+        while low <= high:
+            mid = (low + high) // 2
+            if len(_render_telegram_text(remaining[:mid], parse_mode)) <= TELEGRAM_MAX_MESSAGE_LENGTH:
+                best = mid
+                low = mid + 1
+            else:
+                high = mid - 1
+
+        chunks.append(remaining[:best])
+        remaining = remaining[best:]
+
+    return chunks
+
+
+def _split_with_separator(
+    text: str,
+    separator: str,
+    parse_mode: str | None,
+    overflow_splitter: Any,
+) -> list[str]:
+    """지정된 구분자 경계로 텍스트를 묶고 초과 조각은 하위 분할기에 위임합니다."""
+    chunks: list[str] = []
+    current = ""
+
+    for part in text.split(separator):
+        candidate = f"{current}{separator}{part}" if current else part
+        if len(_render_telegram_text(candidate, parse_mode)) <= TELEGRAM_MAX_MESSAGE_LENGTH:
+            current = candidate
+            continue
+
+        if current:
+            chunks.append(current)
+            current = ""
+
+        if len(_render_telegram_text(part, parse_mode)) <= TELEGRAM_MAX_MESSAGE_LENGTH:
+            current = part
+        else:
+            chunks.extend(overflow_splitter(part))
+
+    if current:
+        chunks.append(current)
+
+    return chunks
+
+
+def _split_message_chunks(
+    text: str,
+    parse_mode: str | None = "HTML",
+) -> list[str]:
+    """전송 변환 후 길이가 4,096자를 초과할 경우 문단·줄바꿈·안전 길이 순으로 분할합니다."""
+    if len(_render_telegram_text(text, parse_mode)) <= TELEGRAM_MAX_MESSAGE_LENGTH:
+        return [text]
+
+    return _split_with_separator(
+        text,
+        separator="\n\n",
+        parse_mode=parse_mode,
+        overflow_splitter=lambda para: _split_with_separator(
+            para,
+            separator="\n",
+            parse_mode=parse_mode,
+            overflow_splitter=lambda line: _split_by_safe_length(
+                line, parse_mode=parse_mode
+            ),
+        ),
+    ) or [text]
+
 
 def markdown_to_html(text: str) -> str:
     """마크다운 텍스트를 텔레그램 규격 HTML 서식으로 변환합니다.
@@ -133,8 +222,8 @@ class TelegramClient:
     ) -> int | None:
         """사용자에게 Telegram 메시지를 전송합니다.
 
-        1차로 지정된 parse_mode(기본 HTML)로 전송을 시도하고,
-        실패할 경우 마크다운 마크업을 제거한 일반 텍스트로 Fallback 재전송합니다.
+        변환 후 길이가 4,096자를 초과하면 문단·줄바꿈·안전 길이 순으로 자동 분할하여
+        순차 전송하며, 각 청크 전송 실패 시 평문 Fallback 재전송을 수행합니다.
 
         Args:
             chat_id: 텔레그램 대화방 또는 사용자 ID
@@ -142,10 +231,30 @@ class TelegramClient:
             parse_mode: 파싱 모드 ("HTML" 또는 None)
 
         Returns:
-            성공 시 생성된 메시지 ID (message_id: int), 최종 실패 시 None
+            성공 시 마지막 청크의 메시지 ID (message_id: int), 최종 실패 시 None
         """
+        chunks = _split_message_chunks(text, parse_mode=parse_mode)
+        last_message_id: int | None = None
+        for chunk in chunks:
+            msg_id = await self._send_single_chunk(
+                chat_id=chat_id,
+                text=chunk,
+                parse_mode=parse_mode,
+            )
+            if msg_id is None:
+                return None
+            last_message_id = msg_id
+        return last_message_id
+
+    async def _send_single_chunk(
+        self,
+        chat_id: int,
+        text: str,
+        parse_mode: str | None = "HTML",
+    ) -> int | None:
+        """단일 청크(4,096자 이하)를 전송하고 실패 시 평문 Fallback을 수행합니다."""
         url = f"{self.base_url}/sendMessage"
-        content_to_send = markdown_to_html(text) if parse_mode == "HTML" else text
+        content_to_send = _render_telegram_text(text, parse_mode)
 
         payload: dict[str, Any] = {
             "chat_id": chat_id,
@@ -184,7 +293,7 @@ class TelegramClient:
                 f"원인: {error_detail}\n\n"
                 "--- [전송 실패한 답변 내용] ---\n"
                 f"{plain_body}"
-            )
+            )[:TELEGRAM_MAX_MESSAGE_LENGTH]
 
             fallback_payload: dict[str, Any] = {
                 "chat_id": chat_id,
