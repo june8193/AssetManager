@@ -84,8 +84,17 @@ class AsyncKiwoomClient:
 
     @staticmethod
     def _is_transient_http_error(exc: Exception) -> bool:
-        """일시적 네트워크/타임아웃 또는 5xx 서버 오류 여부를 판정합니다."""
-        is_5xx = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code >= 500
+        """일시적 네트워크/타임아웃, 429(Rate Limit) 또는 5xx 서버 오류 여부를 판정합니다.
+
+        Args:
+            exc: 발생한 예외 인스턴스
+
+        Returns:
+            bool: 재시도 대상 일시적 오류이면 True
+        """
+        is_retryable_status = isinstance(exc, httpx.HTTPStatusError) and (
+            exc.response.status_code == 429 or exc.response.status_code >= 500
+        )
         is_transient = isinstance(
             exc,
             (
@@ -95,7 +104,7 @@ class AsyncKiwoomClient:
                 TimeoutError,
             ),
         )
-        return is_5xx or is_transient
+        return is_retryable_status or is_transient
 
     async def _run_with_backoff(
         self,

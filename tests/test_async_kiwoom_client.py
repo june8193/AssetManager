@@ -103,6 +103,58 @@ async def test_async_kiwoom_client_no_retry_on_4xx_error():
 
 
 @pytest.mark.asyncio
+async def test_async_kiwoom_client_retries_on_429_rate_limit():
+    """429 Rate Limit 응답 시 지수 백오프로 재시도한 뒤 정상 응답을 반환하는지 검증합니다."""
+    attempts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        if attempts["count"] <= 2:
+            return httpx.Response(429, json={"error": "too many requests"}, request=request)
+        return httpx.Response(200, json={"return_code": 0, "stk_nm": "삼성전자"}, request=request)
+
+    transport = httpx.MockTransport(handler)
+    auth = _make_mock_auth()
+
+    with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client)
+            res = await client.get_stock_info("005930")
+
+    assert res["return_code"] == 0
+    assert res["stk_nm"] == "삼성전자"
+    assert attempts["count"] == 3
+    assert mock_sleep.await_count == 2
+    assert mock_sleep.await_args_list[0].args == (1.0,)
+    assert mock_sleep.await_args_list[1].args == (2.0,)
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_429_exhausted_raises():
+    """429 응답이 최대 시도 횟수(3회)까지 지속되면 HTTPStatusError를 발생시키는지 검증합니다."""
+    attempts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        return httpx.Response(429, json={"error": "too many requests"}, request=request)
+
+    transport = httpx.MockTransport(handler)
+    auth = _make_mock_auth()
+
+    with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client)
+            with pytest.raises(httpx.HTTPStatusError) as exc_info:
+                await client.get_stock_info("005930")
+
+    assert exc_info.value.response.status_code == 429
+    assert attempts["count"] == 3
+    assert mock_sleep.await_count == 2
+    assert mock_sleep.await_args_list[0].args == (1.0,)
+    assert mock_sleep.await_args_list[1].args == (2.0,)
+
+
+@pytest.mark.asyncio
 async def test_async_kiwoom_client_domain_methods_and_holiday():
     """환율, 일별 시세, 종목 리스트, 휴장일 판정 메서드가 올바른 TR을 호출하는지 검증합니다."""
     calls = []

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """키움증권 REST API를 통해 거래내역 및 체결내역을 동기화하는 서비스 모듈입니다."""
 
+import asyncio
 import logging
 import datetime
 import re
@@ -11,6 +12,9 @@ from src.kiwoom.auth import KiwoomAuthManager
 from src.kiwoom.client import AsyncKiwoomClient
 
 logger = logging.getLogger("KiwoomTransactionService")
+
+# 키움 REST API 초당 호출 제한(429) 회피를 위한 연속 요청 간 기본 지연 시간(초)
+KIWOOM_API_REQUEST_DELAY_SEC = 0.25
 
 # 미국 주식은 한국 시간 기준 야간(22:30~익일 06:00)에 장이 열리므로 실시간 당일 동기화 시 전일(T-1) 및 당일(T) 2일치 오프셋을 순회
 OVERSEAS_REALTIME_DAY_OFFSETS = [1, 0]
@@ -162,10 +166,20 @@ class KiwoomTransactionService:
     DB의 자산 정보 유효성 검증 및 중복 적재 방지 처리를 수행합니다.
     """
 
-    def __init__(self):
-        """KiwoomTransactionService 인스턴스를 초기화합니다."""
+    def __init__(self, request_delay: float = KIWOOM_API_REQUEST_DELAY_SEC):
+        """KiwoomTransactionService 인스턴스를 초기화합니다.
+
+        Args:
+            request_delay: 연속 API 호출 사이의 스로틀링 지연 시간(초). 기본값 0.25초.
+        """
         self.auth_manager = KiwoomAuthManager()
         self.base_url = self.auth_manager.base_url if self.auth_manager.base_url else "https://api.kiwoom.com"
+        self.request_delay = request_delay
+
+    async def _throttle(self) -> None:
+        """연속적인 키움 REST API 호출 사이에 지연을 두어 Rate Limit(429) 발생을 방지합니다."""
+        if self.request_delay > 0:
+            await asyncio.sleep(self.request_delay)
 
     async def sync_transactions(self, db: Session, days: int = 7) -> dict:
         """키움증권 Open API를 통해 거래내역 및 체결내역을 동기화하여 DB에 저장합니다.
@@ -198,12 +212,17 @@ class KiwoomTransactionService:
         today_str = datetime.date.today().strftime("%Y%m%d")
         start_date_str = (datetime.date.today() - datetime.timedelta(days=days - 1)).strftime("%Y%m%d")
 
+        has_called_api = False
         async with httpx.AsyncClient() as http_client:
             for account in accounts:
                 if isinstance(self.auth_manager.accounts_config, dict) and self.auth_manager.accounts_config:
                     if account.name not in self.auth_manager.accounts_config:
                         logger.info(f"계좌 {account.name}은(는) settings.toml에 설정 정보가 없어 자동동기화 대상에서 제외(스킵)합니다.")
                         continue
+
+                if has_called_api:
+                    await self._throttle()
+                has_called_api = True
 
                 logger.info(f"계좌 동기화 시작: {account.name} (ID: {account.id})")
                 try:
@@ -242,6 +261,7 @@ class KiwoomTransactionService:
 
                         # 미국 주식은 시차(한국 밤~익일 새벽)를 고려하여 어제(T-1)와 오늘(T) 2일치를 조회
                         for d_offset in OVERSEAS_REALTIME_DAY_OFFSETS:
+                            await self._throttle()
                             dt_obj = datetime.date.today() - datetime.timedelta(days=d_offset)
                             dt_str = dt_obj.strftime("%Y%m%d")
                             overseas_executions = await self._fetch_overseas_executions(token, target_date=dt_str, client=http_client)
@@ -270,6 +290,7 @@ class KiwoomTransactionService:
                                     "memo": f"키움 자동저장 (해외체결)"
                                 })
 
+                        await self._throttle()
                         daily_ledger = await self._fetch_comprehensive_ledger(token, today_str, today_str, client=http_client)
                         raw_transactions.extend(self._parse_ledger_entries(daily_ledger, is_retroactive=False))
                     else:
@@ -277,6 +298,7 @@ class KiwoomTransactionService:
                         raw_transactions.extend(self._parse_ledger_entries(ledger_data, is_retroactive=True))
 
                         for d in range(days):
+                            await self._throttle()
                             dt_obj = datetime.date.today() - datetime.timedelta(days=d)
                             dt_str = dt_obj.strftime("%Y%m%d")
                             overseas_exes = await self._fetch_overseas_executions(token, target_date=dt_str, client=http_client)
@@ -786,7 +808,7 @@ class KiwoomTransactionService:
                 token=token,
                 extra_headers=extra_headers or None,
                 timeout=15.0,
-                max_attempts=1,
+                max_attempts=3,
             )
         finally:
             if client is None:

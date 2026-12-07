@@ -3,7 +3,21 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from sqlalchemy.orm import Session
 from src.backend.models import Account, Asset, Transaction, User
-from src.backend.services.kiwoom_sync_service import KiwoomTransactionService, _parse_traded_at
+from src.backend.services.kiwoom_sync_service import (
+    KIWOOM_API_REQUEST_DELAY_SEC,
+    KiwoomTransactionService,
+    _parse_traded_at,
+)
+
+
+@pytest.fixture(autouse=True)
+def mock_sync_throttle_sleep():
+    """동기화 테스트 중 스로틀링 대기로 인한 시간 지연을 방지하고 호출 횟수를 검증합니다."""
+    with patch(
+        "src.backend.services.kiwoom_sync_service.asyncio.sleep",
+        new_callable=AsyncMock,
+    ) as mock_sleep:
+        yield mock_sleep
 
 
 @pytest.fixture
@@ -1456,6 +1470,136 @@ async def test_sync_retroactive_filters_foreign_or_zero_amount_variations(
     assert txs[0].total_amount == 720000.0
     assert txs[0].currency == "KRW"
     assert txs[0].external_id == f"{today_str}_000000204"
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_transactions_throttles_consecutive_requests_for_multi_days(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+    mock_sync_throttle_sleep,
+):
+    """다일 동기화(days=10) 시 연속 API 호출 및 계좌 전환 사이에 스로틀링 대기가 수행되는지 검증합니다."""
+    mock_auth = mock_auth_class.return_value
+    mock_auth.base_url = "https://api.kiwoom.com"
+    mock_auth.accounts_config = {
+        "5526-9093": {"app_key": "k1", "secret_key": "s1"},
+        "6066-7729": {"app_key": "k2", "secret_key": "s2"},
+    }
+    mock_auth.get_valid_token = AsyncMock(return_value="valid_token")
+
+    def mock_api_responses(url, *args, **kwargs):
+        mock_response = MagicMock()
+        mock_response.raise_for_status = lambda: None
+        mock_response.json = lambda: {
+            "return_code": 0,
+            "cntr": [],
+            "result_list": [],
+            "trst_ovrl_trde_prps_array": [],
+        }
+        return mock_response
+
+    mock_post.side_effect = mock_api_responses
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=10)
+
+    assert result["status"] == "success"
+    # 계좌1(원장1 + 해외10 -> 10회 sleep) + 계좌2 전환(1회 sleep) + 계좌2(원장1 + 해외10 -> 10회 sleep) = 총 21회
+    assert mock_sync_throttle_sleep.await_count == 21
+    for call in mock_sync_throttle_sleep.await_args_list:
+        assert call.args == (KIWOOM_API_REQUEST_DELAY_SEC,)
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_transactions_recovers_from_429_via_backoff_retry(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+    mock_sync_throttle_sleep,
+):
+    """다일 동기화 중 해외체결 API(ust21510)에서 429가 발생해도 지수 백오프 재시도로 복구되는지 검증합니다."""
+    import httpx
+
+    mock_auth = mock_auth_class.return_value
+    mock_auth.base_url = "https://api.kiwoom.com"
+    mock_auth.accounts_config = {
+        "6066-7729": {"app_key": "k2", "secret_key": "s2"},
+    }
+    mock_auth.get_valid_token = AsyncMock(return_value="valid_token")
+
+    today_str = datetime.date.today().strftime("%Y%m%d")
+    us_today_calls = {"count": 0}
+
+    def mock_api_responses(url, *args, **kwargs):
+        headers = kwargs.get("headers", {})
+        api_id = headers.get("api-id")
+        json_data = kwargs.get("json", {})
+
+        if api_id == "ust21510" and json_data.get("ord_dt") == today_str:
+            us_today_calls["count"] += 1
+            if us_today_calls["count"] == 1:
+                req = httpx.Request("POST", url)
+                return httpx.Response(429, text="Too Many Requests", request=req)
+            return httpx.Response(
+                200,
+                json={
+                    "return_code": 0,
+                    "result_list": [
+                        {
+                            "ord_no": "ORD_RETRY_429",
+                            "stk_cd": "AAPL",
+                            "frgn_stk_nm": "Apple",
+                            "slby_tp": "2",
+                            "slby_tp_nm": "매수",
+                            "cntr_uv": "190.0",
+                            "cntr_qty": "2",
+                            "ord_stat": "체결완료",
+                        }
+                    ],
+                },
+                request=httpx.Request("POST", url),
+            )
+
+        return httpx.Response(
+            200,
+            json={
+                "return_code": 0,
+                "cntr": [],
+                "result_list": [],
+                "trst_ovrl_trde_prps_array": [],
+            },
+            request=httpx.Request("POST", url),
+        )
+
+    mock_post.side_effect = mock_api_responses
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=10)
+
+    assert result["status"] == "success"
+    assert result["failed_accounts"] == []
+    assert us_today_calls["count"] == 2
+    sleep_args = [call.args for call in mock_sync_throttle_sleep.await_args_list]
+    assert sleep_args.count((1.0,)) == 1
+    assert sleep_args.count((KIWOOM_API_REQUEST_DELAY_SEC,)) == 10
+
+    account = setup_test_data["accounts"]["6066-7729"]
+    apple = setup_test_data["assets"]["AAPL"]
+    saved_tx = db_session.query(Transaction).filter(
+        Transaction.account_id == account.id,
+        Transaction.asset_id == apple.id,
+        Transaction.external_id == "ORD_RETRY_429",
+    ).first()
+    assert saved_tx is not None
+    assert saved_tx.quantity == 2.0
+    assert saved_tx.price == 190.0
 
 
 
