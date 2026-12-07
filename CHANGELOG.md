@@ -5,6 +5,15 @@
 
 ---
 
+## [2.12.1] - 2026-12-07
+
+### Fixed
+- **키움증권 다일 거래내역 동기화 Rate Limit(`HTTP 429`) 오류 수정**
+  - `KiwoomTransactionService`의 계좌 전환 및 일자별 해외체결(`ust21510`) 등 연속 REST API 호출 사이에 기본 `0.25`초 스로틀링(`_throttle`)을 적용해 초당 호출 제한 초과를 방지
+  - `AsyncKiwoomClient._is_transient_http_error`의 일시적 재시도 대상에 `HTTP 429 Too Many Requests`를 추가하고, 거래내역 동기화 API(`_post_api`)의 지수 백오프 재시도(`max_attempts=3`)를 활성화
+
+---
+
 ## [2.12.0] - 2026-12-06
 
 ### Added
