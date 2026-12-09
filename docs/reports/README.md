@@ -23,6 +23,7 @@
 | 2026년 8월 | `Asset_monthly_report_202608.md` | [docs/reports/monthly/Asset_monthly_report_202608.md](monthly/Asset_monthly_report_202608.md) |
 | 2026년 9월 | `Asset_monthly_report_202609.md` | [docs/reports/monthly/Asset_monthly_report_202609.md](monthly/Asset_monthly_report_202609.md) |
 | 2026년 10월 | `Asset_monthly_report_202610.md` | [docs/reports/monthly/Asset_monthly_report_202610.md](monthly/Asset_monthly_report_202610.md) |
+| 2026년 11월 | `Asset_monthly_report_202611.md` | [docs/reports/monthly/Asset_monthly_report_202611.md](monthly/Asset_monthly_report_202611.md) |
 
 ---
 
