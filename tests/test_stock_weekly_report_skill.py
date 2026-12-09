@@ -80,7 +80,8 @@ def test_stock_weekly_report_skill_storage_cli_and_readonly_guardrails():
     content = SKILL_PATH.read_text(encoding="utf-8")
 
     assert "scripts/get_storage_dir.py" in content
-    assert "reports/stocks/{TICKER}/{TICKER}_weekly_report_YYYYMMDD.md" in content
+    assert "reports/stocks/{TICKER}_{종목명}/{TICKER}_weekly_report_YYYYMMDD.md" in content
+    assert "{TICKER}_*" in content
     assert "scripts/query_news.py" in content
     assert "--days 7" in content
     assert "scripts/query_us_news.py" in content
@@ -125,7 +126,7 @@ def test_report_index_includes_stocks_tier_and_readonly_fallback():
     assert REPORT_INDEX_PATH.exists()
     content = REPORT_INDEX_PATH.read_text(encoding="utf-8")
 
-    assert "reports/stocks/{TICKER}/" in content
+    assert "reports/stocks/{TICKER}_{종목명}/" in content
     assert "{TICKER}_weekly_report_YYYYMMDD.md" in content
     assert "1KnP1YfifySxvTQ4b4qindeElUU_jzbsD" in content
     assert "gdrive readonly" in content

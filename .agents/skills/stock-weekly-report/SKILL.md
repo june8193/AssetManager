@@ -18,7 +18,7 @@ description: 보유 중인 알파(성장) 주식·ETF의 주간 펀더멘털·�
   - [ ] `START_DATE`~`END_DATE`(직전 7일) 및 대상 종목 목록(`ticker`, `name`, `country`) 확정 완료
 
 ## 2단계: 저장소 경로 및 종목별 데이터 수집
-1. `uv run python scripts/get_storage_dir.py`를 실행해 `STORAGE_DIR`을 획득하고, `<STORAGE_DIR>/reports/stocks/{TICKER}` 디렉터리 존재를 보장합니다.
+1. `uv run python scripts/get_storage_dir.py`를 실행해 `STORAGE_DIR`을 획득하고, `<STORAGE_DIR>/reports/stocks/{TICKER}_{종목명}` 디렉터리 존재를 보장합니다(기존 `{TICKER}_*` 폴더가 있으면 우선 재사용하고, 신규 생성 시 `name`에서 파일시스템 금지 문자 `\ / : * ? " < > |` 및 끝 마침표(`.`)를 제거하고 공백은 `_`로 치환).
 2. 각 대상 종목마다 아래 세 가지 데이터를 수집합니다:
    - **주간 주가 흐름**: `get_stock_history(ticker=TICKER, start_date=START_DATE, end_date=END_DATE)` MCP 도구를 호출해 기간 내 첫 거래일·마지막 거래일 종가 및 주간 등락률을 산출합니다.
    - **실적 & 어닝 일정**: `uv run python scripts/query_stock_fundamentals.py --ticker {TICKER}`를 실행해 차기 실적발표 예정일과 최근 분기 핵심 재무(매출액, 영업이익, 순이익, FCF)를 조회합니다.
@@ -39,10 +39,10 @@ description: 보유 중인 알파(성장) 주식·ETF의 주간 펀더멘털·�
 
 ## 4단계: 종목별 주간 리포트 생성 및 텔레그램 발송
 1. 작성 전 [report-template.md](references/report-template.md)를 읽어 4대 섹션 구조, ETF 예외 처리, 시장 소음 제외 선언, 표 서식 금지 규칙을 확인합니다.
-2. 각 대상 종목마다 `<STORAGE_DIR>/reports/stocks/{TICKER}/{TICKER}_weekly_report_YYYYMMDD.md` 경로에 개별 마크다운 파일을 저장합니다(`YYYYMMDD`는 `END_DATE` 기준).
+2. 각 대상 종목마다 `<STORAGE_DIR>/reports/stocks/{TICKER}_{종목명}/{TICKER}_weekly_report_YYYYMMDD.md` 경로에 개별 마크다운 파일을 저장합니다(`YYYYMMDD`는 `END_DATE` 기준).
 3. 저장한 파일 경로를 첫 번째 인자로 전달해 종목별로 텔레그램 발송을 실행하고 성공 로그를 확인합니다:
    ```powershell
-   uv run python scripts/send_telegram.py "<STORAGE_DIR>/reports/stocks/{TICKER}/{TICKER}_weekly_report_YYYYMMDD.md"
+   uv run python scripts/send_telegram.py "<STORAGE_DIR>/reports/stocks/{TICKER}_{종목명}/{TICKER}_weekly_report_YYYYMMDD.md"
    ```
 - **완료 검증 조건 (Completion Criterion)**:
   - [ ] 모든 대상 종목 리포트 파일 저장 및 `send_telegram.py` 성공 로그 확인 완료

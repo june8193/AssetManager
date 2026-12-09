@@ -10,7 +10,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **장기 자산 지식** | 자산 월간 리포트 | [`docs/reports/monthly/`](monthly/) | `Asset_monthly_report_YYYYMM.md` | Git 레포지토리 단독 저장 및 버전 관리 (Google Drive 이중 저장 안 함) |
 | **고빈도 시장 시황** | 국내·미국 일간/주간 시황 4종 | Google Drive `AssetManager_storage/reports` | `Korea_{daily,weekly}_report_*.md`, `US_{daily,weekly}_report_*.md` | 서버 PC 로컬 마운트(`STORAGE_DIR`) 쓰기 유지, 조회 시 로컬 우선 + `gdrive readonly` 폴백 |
-| **개별 종목 주간 점검** | 보유 알파 종목 주간 리포트 | Google Drive `AssetManager_storage/reports/stocks/{TICKER}/` | `{TICKER}_weekly_report_YYYYMMDD.md` | 서버 PC 로컬 마운트(`STORAGE_DIR`) 쓰기 유지, 조회 시 로컬 우선 + `gdrive readonly` 폴백 |
+| **개별 종목 주간 점검** | 보유 알파 종목 주간 리포트 | Google Drive `AssetManager_storage/reports/stocks/{TICKER}_{종목명}/` | `{TICKER}_weekly_report_YYYYMMDD.md` | 서버 PC 로컬 마운트(`STORAGE_DIR`) 쓰기 유지, 조회 시 로컬 우선 + `gdrive readonly` 폴백 |
 
 ---
 
@@ -35,7 +35,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **루트** | `AssetManager_storage` | `1tOuca2Fta2TEqUI4c7TA7Pv6MlwoCxOg` | https://drive.google.com/drive/folders/1tOuca2Fta2TEqUI4c7TA7Pv6MlwoCxOg | 최상위 운영 스토리지 |
 | **리포트 루트** | `AssetManager_storage/reports` | `1KnP1YfifySxvTQ4b4qindeElUU_jzbsD` | https://drive.google.com/drive/folders/1KnP1YfifySxvTQ4b4qindeElUU_jzbsD | 시황·종목 리포트 상위 폴더 (`stocks` 하위 계층 포함) |
-| **종목 주간 점검** | `stocks/{TICKER}` | `1KnP1YfifySxvTQ4b4qindeElUU_jzbsD` 하위 `stocks` | - | 보유 알파 종목별 주간 모니터링 리포트(`reports/stocks/{TICKER}/`) |
+| **종목 주간 점검** | `stocks/{TICKER}_{종목명}` | `1KnP1YfifySxvTQ4b4qindeElUU_jzbsD` 하위 `stocks` | - | 보유 알파 종목별 주간 모니터링 리포트(`reports/stocks/{TICKER}_{종목명}/`) |
 | **국내 시황** | `korea_market` | `14sO8eTG7gsXmxmxYewh83-bXelh02h38` | https://drive.google.com/drive/folders/14sO8eTG7gsXmxmxYewh83-bXelh02h38 | 국내 일간/주간 지수 마감 리포트 |
 | **미국 시황** | `us_market` | `1aY2l727Phih_sPuS6_i2aHfRm4xojOVL` | https://drive.google.com/drive/folders/1aY2l727Phih_sPuS6_i2aHfRm4xojOVL | 미국 일간/주간 지수 마감 리포트 |
 | **월간 아카이브** | `asset_monthly` | `1PzkwuiLpaMgr5qOplL7b7nBLDUGw-o8f` | https://drive.google.com/drive/folders/1PzkwuiLpaMgr5qOplL7b7nBLDUGw-o8f | 이관 완료된 과거 원본 보관용(읽기 전용 아카이브, 삭제 금지·신규 저장 안 함) |
@@ -44,15 +44,15 @@
 
 ## 4. 시황 및 종목 주간 리포트 조회 절차 (로컬 우선 + `gdrive readonly` 폴백)
 
-`asset-monthly-report`, `asset-auditor`, `asset-advisor` 스킬이 국내·미국 일간/주간 시황 리포트 및 보유 알파 종목 주간 리포트(`reports/stocks/{TICKER}/`)를 조회할 때는 반드시 아래 순서로 접근합니다.
+`asset-monthly-report`, `asset-auditor`, `asset-advisor` 스킬이 국내·미국 일간/주간 시황 리포트 및 보유 알파 종목 주간 리포트(`reports/stocks/{TICKER}_{종목명}/`)를 조회할 때는 반드시 아래 순서로 접근합니다.
 
 ### 1단계: 로컬 `STORAGE_DIR` 우선 조회
 1. `uv run scripts/get_storage_dir.py`를 실행해 현재 환경의 `STORAGE_DIR` 경로를 확인합니다.
-2. `<STORAGE_DIR>/reports/korea_market`, `<STORAGE_DIR>/reports/us_market`, 또는 `<STORAGE_DIR>/reports/stocks/{TICKER}` 디렉터리가 실제로 존재하고 대상 리포트 파일이 있으면, **로컬 파일 시스템에서 직접 읽어 조회**합니다.
+2. `<STORAGE_DIR>/reports/korea_market`, `<STORAGE_DIR>/reports/us_market`, 또는 `<STORAGE_DIR>/reports/stocks/{TICKER}_{종목명}` 디렉터리가 실제로 존재하고 대상 리포트 파일이 있으면, **로컬 파일 시스템에서 직접 읽어 조회**합니다.
    - 로컬 마운트 환경에서 즉시 읽으면 네트워크 지연과 `gdrive` API 쿼터(`RATE_LIMIT_EXCEEDED`) 소모를 방지할 수 있습니다.
 
 ### 2단계: `gdrive readonly` 폴백 조회 (로컬 경로 미존재 시에만 실행)
-로컬 `STORAGE_DIR`에 `reports/korea_market`, `reports/us_market`, 또는 `reports/stocks/{TICKER}` 디렉터리가 존재하지 않는 환경(Google Drive 마운트 미연결 PC·세션 등)에서만 3절의 폴더 ID를 사용해 `gdrive readonly` CLI로 조회합니다.
+로컬 `STORAGE_DIR`에 `reports/korea_market`, `reports/us_market`, 또는 `reports/stocks/{TICKER}_{종목명}` 디렉터리가 존재하지 않는 환경(Google Drive 마운트 미연결 PC·세션 등)에서만 3절의 폴더 ID를 사용해 `gdrive readonly` CLI로 조회합니다.
 
 - **최신 파일 및 `stocks` 하위 폴더 목록 확인** (불필요한 재귀 호출 없이 `--max` 지정 권장):
   ```powershell

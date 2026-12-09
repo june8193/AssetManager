@@ -14,7 +14,7 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
     - **회차별 상세 리포트**: `docs/audits/reports/YYYYMMDD_HHMMSS.md`
     - **종목별 투자 가설**: `docs/theses/{TICKER}_{종목영문명}.md` 및 색인 `docs/theses/README.md`
     - **월간 자산 리포트**: `docs/reports/monthly/Asset_monthly_report_YYYYMM.md`
-  - 텔레그램 발행 국내·미국 일간/주간 시황 보고서 및 보유 알파 종목 주간 리포트(`reports/stocks/{TICKER}/`)는 로컬 스토리지 우선 조회, 미존재 시 `gdrive readonly` 폴백으로 탐색한다 (세부 절차는 1단계 2번 참조).
+  - 텔레그램 발행 국내·미국 일간/주간 시황 보고서 및 보유 알파 종목 주간 리포트(`reports/stocks/{TICKER}_{종목명}/`)는 로컬 스토리지 우선 조회, 미존재 시 `gdrive readonly` 폴백으로 탐색한다 (세부 절차는 1단계 2번 참조).
 - **엄격한 1질의 1답 (Grill-Me 인터뷰)**:
   - 한 번에 단 하나의 명확한 질문만 던지고 사용자의 답변을 대기한다. 모호한 답변에는 구체적 수치와 근거를 즉시 재질의한다.
 - **비판적 가설 감사 (Thesis Auditor)**:

@@ -75,7 +75,7 @@ def test_asset_advisor_skill_references_stock_weekly_reports():
     """자산 자문 스킬의 참조 자원 및 조회 안내에 종목별 주간 리포트(로컬 우선 + gdrive readonly 폴백)가 반영되었는지 검증합니다."""
     content = ADVISOR_SKILL_PATH.read_text(encoding="utf-8")
 
-    assert "reports/stocks/{TICKER}/" in content
+    assert "reports/stocks/{TICKER}_{종목명}/" in content
     assert "{TICKER}_weekly_report_YYYYMMDD.md" in content
     assert "docs/theses/" in content
     assert "STORAGE_DIR/reports/" in content
