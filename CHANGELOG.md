@@ -5,6 +5,19 @@
 
 ---
 
+## [2.12.2] - 2026-12-09
+
+### Changed
+- **주간 종목 보고서 폴더 명명 규칙을 `{TICKER}_{종목명}` 형식으로 개선**
+  - `stock-weekly-report` 스킬의 리포트 저장 경로를 `reports/stocks/{TICKER}_{종목명}/`으로 변경하고, 기존 `{TICKER}_*` 폴더 우선 재사용 및 파일시스템 금지 문자·끝 마침표 제거/공백 `_` 치환 규칙 명시
+  - 단일 리포트 인덱스(`docs/reports/README.md`) 및 연관 스킬(`asset-advisor`, `asset-auditor`), 계약 테스트(`tests/test_stock_weekly_report_skill.py`, `tests/test_monthly_auditor_advisor_integration.py`)의 경로 표기를 일괄 정합화
+
+### Added
+- **2026년 11월 자산 월간 종합 보고서 추가**
+  - `docs/reports/monthly/Asset_monthly_report_202611.md` 등록 및 `docs/reports/README.md` 월간 리포트 목록 갱신
+
+---
+
 ## [2.12.1] - 2026-12-07
 
 ### Fixed
