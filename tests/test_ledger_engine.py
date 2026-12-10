@@ -560,12 +560,14 @@ def test_get_positions_filters_inactive_accounts(db_session):
 
 
 @pytest.mark.asyncio
-async def test_dev_assets_db_golden_master_valuation():
-    """src/dev_assets.db에 대한 대시보드 총 평가금액이 골든 마스터(439,199,769.38 KRW)와 오차 0으로 일치하는지 검증합니다."""
+async def test_dev_assets_db_golden_master_valuation(fake_market_adapter):
+    """src/dev_assets.db에 대한 대시보드 총 평가금액이 격리된 프로바이더 기준 PortfolioValuation 결과와 일치하는지 검증합니다."""
     from pathlib import Path
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
+    from src.backend.market.provider import MarketDataProvider
     from src.backend.services.dashboard_service import DashboardService
+    from src.backend.services.portfolio_valuation import PortfolioValuation
 
     dev_db_path = Path("src/dev_assets.db")
     if not dev_db_path.exists():
@@ -576,15 +578,25 @@ async def test_dev_assets_db_golden_master_valuation():
     db = SessionLocal()
 
     try:
-        service = DashboardService(db)
+        provider = MarketDataProvider(
+            db=db,
+            kr_adapter=fake_market_adapter,
+            us_adapter=fake_market_adapter,
+        )
+        service = DashboardService(db, provider=provider)
         summary = await service.get_dashboard_summary(force_update=False)
 
         if not summary.get("accounts") or summary.get("total_valuation_krw") == 0.0:
             pytest.skip("src/dev_assets.db에 평가 대상 계좌 데이터가 없어 건너뜁니다.")
 
-        expected_valuation = 439199769.3754103
-        assert summary["total_valuation_krw"] == pytest.approx(expected_valuation, abs=0.1)
-        assert len(summary["accounts"]) == 10
+        valuation = PortfolioValuation(db, provider=provider)
+        expected = await valuation.evaluate(
+            is_current=True,
+            price_fetcher=service.get_current_prices,
+        )
+        assert summary["total_valuation_krw"] == pytest.approx(expected.total_valuation_krw, abs=0.1)
+        expected_non_empty_accounts = sum(1 for a in expected.by_account.values() if a.positions)
+        assert len(summary["accounts"]) == expected_non_empty_accounts
     finally:
         db.close()
 

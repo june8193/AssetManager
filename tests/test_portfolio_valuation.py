@@ -60,9 +60,13 @@ def _seed_multi_account_portfolio(db_session):
 
 
 @pytest.mark.asyncio
-async def test_portfolio_valuation_evaluates_accounts_tickers_and_categories(db_session, fake_market_provider):
+async def test_portfolio_valuation_evaluates_accounts_tickers_and_categories(
+    db_session, fake_market_adapter, fake_market_provider
+):
     """PortfolioValuation이 계좌별·티커별·카테고리별 원화/외화 평가액을 일괄 산출하고 비활성 계좌를 제외한다."""
     acc_kr, acc_us, acc_inactive = _seed_multi_account_portfolio(db_session)
+    fake_market_adapter.set_current_price("005930", 80_000.0)
+    fake_market_adapter.set_current_price("AAPL", 250.0)
     today = datetime.date.today()
 
     valuation = PortfolioValuation(db_session, provider=fake_market_provider)

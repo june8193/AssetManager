@@ -97,9 +97,13 @@ def continuous_snapshot_fixture(db_session: Session):
 
 
 @pytest.mark.asyncio
-async def test_continuous_snapshot_backfill_all_calendar_days(db_session, continuous_snapshot_fixture):
+async def test_continuous_snapshot_backfill_all_calendar_days(
+    db_session, continuous_snapshot_fixture, fake_market_adapter, fake_market_provider
+):
     """직전 스냅샷(8/1) 이후 8/5에 스냅샷 저장 시 중간 8/2, 8/3, 8/4 스냅샷이 모두 자동 생성되는지 검증."""
-    engine = SnapshotEngine(db_session)
+    fake_market_adapter.clear()
+    fake_market_adapter.set_current_price("005930", 55000.0)
+    engine = SnapshotEngine(db_session, provider=fake_market_provider)
 
     # 8/3에 추가 원장 거래 발생: 100,000원 입금
     tx_deposit = Transaction(
@@ -179,9 +183,13 @@ async def test_continuous_snapshot_backfill_all_calendar_days(db_session, contin
 
 
 @pytest.mark.asyncio
-async def test_continuous_snapshot_cash_adjustment_isolation(db_session, continuous_snapshot_fixture):
+async def test_continuous_snapshot_cash_adjustment_isolation(
+    db_session, continuous_snapshot_fixture, fake_market_adapter, fake_market_provider
+):
     """오늘 날짜(T_today)에 생성된 CASH_ADJUSTMENT가 과거 중간 날짜(T_intermediate)에 영향을 주지 않는지 검증."""
-    engine = SnapshotEngine(db_session)
+    fake_market_adapter.clear()
+    fake_market_adapter.set_current_price("005930", 50000.0)
+    engine = SnapshotEngine(db_session, provider=fake_market_provider)
 
     # 8/4 스냅샷 저장 (8/2, 8/3 중간 생성)
     # 오늘 8/4에 CASH_ADJUSTMENT 500,000원 대폭 추가

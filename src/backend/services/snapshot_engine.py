@@ -21,6 +21,7 @@ from ..schemas import (
     SnapshotRecalculateResponse,
     SnapshotRecalculateItemDiff,
 )
+from ..market import MarketDataProvider
 from ..market.cache import HistoricalPriceCache
 from .dashboard_service import DashboardService
 from .ledger_engine import LedgerEngine
@@ -32,14 +33,15 @@ from .transaction_service import TransactionService
 class SnapshotEngine:
     """스냅샷 미리보기, 정산 계산 및 단일 DB 트랜잭션 영속화를 캡슐화한 딥 도메인 엔진 클래스입니다."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, provider: Optional[MarketDataProvider] = None):
         """SnapshotEngine 인스턴스를 초기화합니다.
         
         Args:
             db (Session): 데이터베이스 세션.
+            provider (Optional[MarketDataProvider]): 마켓 데이터 프로바이더 (생략 시 기본 생성).
         """
         self.db = db
-        self.dashboard_service = DashboardService(db)
+        self.dashboard_service = DashboardService(db, provider=provider)
         self.transaction_service = TransactionService(db)
         self.valuation = PortfolioValuation(db, provider=self.dashboard_service.provider)
 
