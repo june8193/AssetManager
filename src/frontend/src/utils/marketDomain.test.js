@@ -10,6 +10,8 @@ import {
   calculateMarketDateRange,
   buildMarketChartData,
   extractLatestVix,
+  extractLatestDrawdown,
+  resolveIndexPriceInfo,
   calculateExtremeStats,
   calculateMddFromReturns,
   buildBenchmarkChartData,
@@ -131,10 +133,36 @@ describe('marketDomain — 시장 지수·VIX·기간·극단값 도메인 모�
       });
 
       expect(extractLatestVix(historicalData)).toBe(24.1);
+      expect(extractLatestDrawdown(historicalData)).toBe(0.0);
 
       const extremes = calculateExtremeStats(chartData);
       expect(extremes?.maxVix).toEqual(chartData[1]);
       expect(extremes?.worstMdd).toEqual(chartData[2]);
+    });
+
+    it('extractLatestDrawdown은 mdd 시계열 끝부분의 null/undefined/NaN을 건너뛰고 최신 유효 낙폭을 반환한다', () => {
+      expect(extractLatestDrawdown(null)).toBeNull();
+      expect(extractLatestDrawdown({})).toBeNull();
+      expect(extractLatestDrawdown({ mdd: [] })).toBeNull();
+      expect(extractLatestDrawdown({ mdd: [null, undefined, NaN] })).toBeNull();
+      expect(extractLatestDrawdown({ mdd: [-4.2, -1.5, null, undefined] })).toBe(-1.5);
+      expect(extractLatestDrawdown({ mdd: [-3.0, 0] })).toBe(0);
+    });
+
+    it('resolveIndexPriceInfo는 시세 맵 우선 조회 후 선택된 지수에 한해 차트 시계열 폴백을 계산한다', () => {
+      const pricesMap = { 'S&P 500': { current_price: 5200, change_rate: 1.25 } };
+      const series = [{ value: 100 }, { value: 105 }];
+
+      expect(resolveIndexPriceInfo(pricesMap, 'S&P 500', series, true)).toEqual({
+        current_price: 5200,
+        change_rate: 1.25,
+      });
+      expect(resolveIndexPriceInfo({}, 'NASDAQ', series, false)).toBeNull();
+      expect(resolveIndexPriceInfo({}, 'NASDAQ', series, true)).toEqual({
+        current_price: 105,
+        change_rate: 5,
+      });
+      expect(resolveIndexPriceInfo({}, 'NASDAQ', [], true)).toBeNull();
     });
 
     it('유효한 극단값이 없으면 null을 반환한다', () => {

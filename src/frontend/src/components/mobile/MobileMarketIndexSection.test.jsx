@@ -171,6 +171,35 @@ describe('MobileMarketIndexSection', () => {
       });
     });
 
+    it('차트 위 상시 요약 바에 현재 지수, 등락률 배지, 현재 DD, 현재 VIX가 표시되고 지수 변경 시 즉시 갱신된다', async () => {
+      render(<MobileMarketIndexSection />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('mobile-market-chart-summary-bar')).toBeInTheDocument();
+      });
+
+      // 기본 S&P 500: 종가 5,200.0 pt, +1.25%, 현재 DD 0.00%(빨간색), VIX 16.10 (안정)
+      expect(screen.getByTestId('market-summary-price')).toHaveTextContent('5,200.0 pt');
+      expect(screen.getByTestId('market-summary-change-rate')).toHaveTextContent('+1.25%');
+
+      const ddEl = screen.getByTestId('market-summary-current-dd');
+      expect(ddEl).toHaveTextContent('0.00%');
+      expect(ddEl.className).toContain('text-[#F04452]');
+
+      expect(screen.getByTestId('market-summary-current-vix')).toHaveTextContent('16.10');
+      expect(screen.getByTestId('market-summary-vix-badge')).toHaveTextContent('안정');
+
+      // NASDAQ (^IXIC) 칩 클릭 시 음수 DD(-1.00%, 파란색) 및 지수 정보로 갱신
+      fireEvent.click(screen.getByTestId('index-chip-^IXIC'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('market-summary-price')).toHaveTextContent('17,500.0 pt');
+        expect(screen.getByTestId('market-summary-change-rate')).toHaveTextContent('+1.74%');
+        expect(screen.getByTestId('market-summary-current-dd')).toHaveTextContent('-1.00%');
+      });
+      expect(screen.getByTestId('market-summary-current-dd').className).toContain('text-[#3182F6]');
+    });
+
     it('차트 카드 상단에 3개 서브탭 스위처가 렌더링되고 기본값은 지수 종가 단독 뷰(260px)이다', async () => {
       render(<MobileMarketIndexSection />);
 
@@ -384,8 +413,8 @@ describe('MobileMarketIndexSection', () => {
     });
   });
 
-  describe('티켓 03: 지수·MDD·VIX 통합 초슬림 인스펙터 툴팁 및 터치 종료 즉시 소멸', () => {
-    it('기본 상태(미터치/미호버)에서는 차트 상단 슬림 바에 탐색 안내 문구가 노출되고 기존의 170px 불투명 팝업은 존재하지 않는다', async () => {
+  describe('티켓 03: 지수·MDD·VIX 통합 터치 상세 바 및 터치 종료 즉시 소멸', () => {
+    it('기본 상태(미터치/미호버)에서는 차트 하단 상세 바에 탐색 안내 문구가 노출되고 기존의 170px 불투명 팝업은 존재하지 않는다', async () => {
       const { container } = render(<MobileMarketIndexSection />);
 
       await waitFor(() => {
@@ -508,22 +537,36 @@ describe('MobileMarketIndexSection', () => {
       expect(screen.getByTestId('inspector-placeholder')).toBeInTheDocument();
     });
 
-    it('서브탭 전환(MDD, VIX) 상태에서도 슬림 인스펙터 바가 항상 동일하게 상단에 유지된다', async () => {
+    it('서브탭 전환(MDD, VIX) 상태에서도 상시 요약 바와 차트 하단 상세 바가 항상 동일하게 유지된다', async () => {
       render(<MobileMarketIndexSection />);
 
       await waitFor(() => {
         expect(screen.getByTestId('slim-inspector-bar')).toBeInTheDocument();
       });
 
+      const assertInspectorBelowCanvas = () => {
+        const canvas = screen.getByTestId('mobile-chart-canvas-container');
+        const inspector = screen.getByTestId('slim-inspector-bar');
+        const position = canvas.compareDocumentPosition(inspector);
+        expect(Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+      };
+
+      expect(screen.getByTestId('mobile-market-chart-summary-bar')).toBeInTheDocument();
+      assertInspectorBelowCanvas();
+
       // MDD 서브탭 전환
       fireEvent.click(screen.getByTestId('chart-tab-mdd'));
+      expect(screen.getByTestId('mobile-market-chart-summary-bar')).toBeInTheDocument();
       expect(screen.getByTestId('slim-inspector-bar')).toBeInTheDocument();
       expect(screen.getByTestId('chart-tier-mdd')).toBeInTheDocument();
+      assertInspectorBelowCanvas();
 
       // VIX 서브탭 전환
       fireEvent.click(screen.getByTestId('chart-tab-vix'));
+      expect(screen.getByTestId('mobile-market-chart-summary-bar')).toBeInTheDocument();
       expect(screen.getByTestId('slim-inspector-bar')).toBeInTheDocument();
       expect(screen.getByTestId('chart-tier-vix')).toBeInTheDocument();
+      assertInspectorBelowCanvas();
     });
   });
 

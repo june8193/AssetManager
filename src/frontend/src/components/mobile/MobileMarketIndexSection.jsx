@@ -21,7 +21,10 @@ import {
   calculateMarketDateRange as calculateDateRange,
   buildMarketChartData,
   extractLatestVix,
+  extractLatestDrawdown,
+  resolveIndexPriceInfo,
 } from '../../utils/marketDomain';
+import { formatDrawdown, isNegativeDrawdown } from '../../utils/assetTrendDomain';
 
 export { getVixStatus, calculateDateRange };
 
@@ -66,44 +69,46 @@ export const CHART_TABS = [
 ];
 
 /**
- * 모바일 차트 상단 고정 통합 초슬림 인스펙터 바 (클린 라이트 톤)
+ * 모바일 차트 하단 고정 높이 터치/호버 상세 바 (홈 화면 자산추이 차트와 통일)
  */
 export function MobileSlimInspectorBar({ hoveredData, activeChartTab }) {
   return (
     <div
       data-testid="slim-inspector-bar"
-      className="bg-[#F9FAFB] px-3 py-2 rounded-xl min-h-[36px] flex items-center justify-between text-xs transition-colors"
+      className={`min-h-[56px] px-3.5 py-2.5 rounded-xl flex items-center justify-between text-xs transition-colors ${
+        hoveredData
+          ? 'bg-[#E8F3FF]/60 border border-[#3182F6]/20'
+          : 'bg-[#F9FAFB]'
+      }`}
     >
       {hoveredData ? (
-        <div data-testid="inspector-values" className="flex items-center justify-between w-full tabular-nums">
-          <span
-            data-testid="inspector-date"
-            className="text-[#6B7684] text-[10px] font-semibold"
-          >
-            {hoveredData.date}
-          </span>
+        <div data-testid="inspector-values" className="w-full space-y-1 tabular-nums">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              data-testid="inspector-date"
+              className="text-xs font-semibold text-[#4E5968]"
+            >
+              {hoveredData.date}
+            </span>
 
-          <div className="flex items-center gap-1.5 text-[11px]">
-            {/* 1. 지수 종가 */}
             <div
               data-testid="inspector-price-group"
-              className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md transition-all ${
+              className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md transition-all text-[11px] ${
                 activeChartTab === 'price'
                   ? 'bg-white text-[#191F28] font-bold shadow-xs'
                   : 'text-[#6B7684] opacity-70'
               }`}
             >
-              <span className="text-[9px] text-[#8B95A1]">지수</span>
+              <span className="text-[10px] text-[#8B95A1]">지수</span>
               <span data-testid="inspector-price-value" className="font-semibold">
                 {hoveredData.value !== undefined && hoveredData.value !== null
                   ? `${Number(hoveredData.value).toLocaleString(undefined, { maximumFractionDigits: 1 })} pt`
                   : '-'}
               </span>
             </div>
+          </div>
 
-            <span className="text-[#CBD5E1]">·</span>
-
-            {/* 2. MDD */}
+          <div className="flex items-center justify-between gap-2 text-[11px]">
             <div
               data-testid="inspector-mdd-group"
               className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md transition-all ${
@@ -112,7 +117,7 @@ export function MobileSlimInspectorBar({ hoveredData, activeChartTab }) {
                   : 'text-[#3182F6] opacity-70'
               }`}
             >
-              <span className="text-[9px] opacity-80">MDD</span>
+              <span className="text-[10px] opacity-80">MDD</span>
               <span data-testid="inspector-mdd-value" className="font-semibold">
                 {hoveredData.mdd !== undefined && hoveredData.mdd !== null
                   ? `${Number(hoveredData.mdd).toFixed(2)}%`
@@ -120,9 +125,6 @@ export function MobileSlimInspectorBar({ hoveredData, activeChartTab }) {
               </span>
             </div>
 
-            <span className="text-[#CBD5E1]">·</span>
-
-            {/* 3. VIX */}
             <div
               data-testid="inspector-vix-group"
               className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md transition-all ${
@@ -131,7 +133,7 @@ export function MobileSlimInspectorBar({ hoveredData, activeChartTab }) {
                   : 'text-[#6366F1] opacity-70'
               }`}
             >
-              <span className="text-[9px] opacity-80">VIX</span>
+              <span className="text-[10px] opacity-80">VIX</span>
               <span data-testid="inspector-vix-value" className="font-semibold">
                 {hoveredData.vix !== undefined && hoveredData.vix !== null
                   ? `${Number(hoveredData.vix).toFixed(2)} pt`
@@ -143,12 +145,102 @@ export function MobileSlimInspectorBar({ hoveredData, activeChartTab }) {
       ) : (
         <div
           data-testid="inspector-placeholder"
-          className="flex items-center justify-between w-full text-[11px] text-[#8B95A1]"
+          className="flex items-center justify-between w-full text-xs text-[#8B95A1]"
         >
           <span>차트를 터치하여 날짜별 지표 탐색</span>
-          <span className="text-[10px] text-[#B0B8C1]">지수 · MDD · VIX</span>
+          <span className="text-[11px] text-[#B0B8C1]">지수 · MDD · VIX</span>
         </div>
       )}
+    </div>
+  );
+}
+
+function getChangeRateBadgeTone(rate) {
+  if (rate > 0) return 'bg-[#FFF0F1] text-[#F04452]';
+  if (rate < 0) return 'bg-[#E8F3FF] text-[#3182F6]';
+  return 'bg-[#F2F4F6] text-[#8B95A1]';
+}
+
+function getDrawdownTextTone(drawdown) {
+  if (drawdown === null) return 'text-[#8B95A1]';
+  return isNegativeDrawdown(drawdown) ? 'text-[#3182F6]' : 'text-[#F04452]';
+}
+
+/**
+ * 차트 위 상시 요약 바 (현재 지수 / 현재 DD | 현재 VIX)
+ */
+function MobileMarketChartSummaryBar({ priceInfo, latestDrawdown, latestVix, vixStatus }) {
+  const hasPrice =
+    priceInfo?.current_price !== undefined && priceInfo?.current_price !== null;
+  const hasChangeRate =
+    priceInfo?.change_rate !== undefined && priceInfo?.change_rate !== null;
+  const numericRate = hasChangeRate ? Number(priceInfo.change_rate) : 0;
+
+  return (
+    <div
+      data-testid="mobile-market-chart-summary-bar"
+      className="px-3.5 py-3 rounded-xl bg-[#F9FAFB] space-y-2"
+    >
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E8EB]/80">
+        <span className="text-xs font-medium text-[#6B7684]">현재 지수</span>
+        <div className="flex items-center gap-2">
+          <span
+            data-testid="market-summary-price"
+            className="text-sm font-bold text-[#191F28] tabular-nums"
+          >
+            {hasPrice
+              ? `${Number(priceInfo.current_price).toLocaleString(undefined, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1,
+                })} pt`
+              : '-'}
+          </span>
+          {hasChangeRate && (
+            <span
+              data-testid="market-summary-change-rate"
+              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${getChangeRateBadgeTone(
+                numericRate
+              )}`}
+            >
+              {`${numericRate > 0 ? '+' : ''}${numericRate.toFixed(2)}%`}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-xs text-[#8B95A1]">현재 DD</span>
+          <span
+            data-testid="market-summary-current-dd"
+            className={`text-xs font-bold tabular-nums ${getDrawdownTextTone(latestDrawdown)}`}
+          >
+            {latestDrawdown !== null ? formatDrawdown(latestDrawdown) : '-'}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-1 pl-2 border-l border-[#E5E8EB]">
+          <span className="text-xs text-[#8B95A1]">현재 VIX</span>
+          <div className="flex items-center gap-1">
+            <span
+              data-testid="market-summary-current-vix"
+              className="text-xs font-bold text-[#6366F1] tabular-nums"
+            >
+              {latestVix !== null && latestVix !== undefined
+                ? Number(latestVix).toFixed(2)
+                : '-'}
+            </span>
+            {vixStatus && (
+              <span
+                data-testid="market-summary-vix-badge"
+                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${vixStatus.badgeClass}`}
+              >
+                {vixStatus.label}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -281,7 +373,14 @@ const MobileMarketIndexSection = forwardRef(function MobileMarketIndexSection(_,
 
   const latestVix = useMemo(() => extractLatestVix(historicalData), [historicalData]);
 
+  const latestDrawdown = useMemo(() => extractLatestDrawdown(historicalData), [historicalData]);
+
   const vixStatus = useMemo(() => getVixStatus(latestVix), [latestVix]);
+
+  const activeIndexPriceInfo = useMemo(
+    () => resolveIndexPriceInfo(indicesPrices, activeIndexInfo.name, chartData, true),
+    [indicesPrices, activeIndexInfo.name, chartData]
+  );
 
   const containerRef = useRef(null);
   const isInteractingRef = useRef(false);
@@ -407,19 +506,7 @@ const MobileMarketIndexSection = forwardRef(function MobileMarketIndexSection(_,
       <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
         {INDICES.map((idx) => {
           const isSelected = selectedTicker === idx.ticker;
-          const priceInfo = indicesPrices[idx.name] || (
-            isSelected && chartData.length > 0
-              ? {
-                  current_price: chartData[chartData.length - 1].value,
-                  change_rate:
-                    chartData.length > 1
-                      ? ((chartData[chartData.length - 1].value - chartData[chartData.length - 2].value) /
-                          chartData[chartData.length - 2].value) *
-                        100
-                      : 0,
-                }
-              : null
-          );
+          const priceInfo = resolveIndexPriceInfo(indicesPrices, idx.name, chartData, isSelected);
 
           const changeRate = priceInfo?.change_rate;
           const isUp = changeRate > 0;
@@ -595,10 +682,12 @@ const MobileMarketIndexSection = forwardRef(function MobileMarketIndexSection(_,
           )}
         </div>
 
-        {/* 상단 초슬림 인스펙터 바 */}
-        <MobileSlimInspectorBar
-          hoveredData={hoveredData}
-          activeChartTab={activeChartTab}
+        {/* 차트 위: 상시 요약 바 (현재 지수 / 현재 DD | 현재 VIX) */}
+        <MobileMarketChartSummaryBar
+          priceInfo={activeIndexPriceInfo}
+          latestDrawdown={latestDrawdown}
+          latestVix={latestVix}
+          vixStatus={vixStatus}
         />
 
         {/* [1단] 지수 종가 */}
@@ -815,6 +904,12 @@ const MobileMarketIndexSection = forwardRef(function MobileMarketIndexSection(_,
             </div>
           </div>
         )}
+
+        {/* 차트 아래: 고정 높이 터치/호버 상세 바 */}
+        <MobileSlimInspectorBar
+          hoveredData={hoveredData}
+          activeChartTab={activeChartTab}
+        />
       </section>
 
       {/* 4. 기간 내 2대 극단값 분석 카드 */}

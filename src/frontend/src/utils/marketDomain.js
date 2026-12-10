@@ -264,22 +264,70 @@ export function buildMarketChartData(historicalData) {
 }
 
 /**
+ * 시계열 숫자 배열 끝에서부터 가장 최근의 유효한 숫자 값을 추출합니다.
+ *
+ * @param {Array<number|null|undefined>|null|undefined} series - 숫자 시계열 배열
+ * @returns {number|null} 최근 유효 숫자 또는 null
+ */
+function extractLatestNumeric(series) {
+  if (!Array.isArray(series) || series.length === 0) {
+    return null;
+  }
+  for (let i = series.length - 1; i >= 0; i -= 1) {
+    const val = series[i];
+    if (val !== null && val !== undefined && val !== '' && !Number.isNaN(Number(val))) {
+      return Number(val);
+    }
+  }
+  return null;
+}
+
+/**
  * 시계열 응답에서 가장 최근 유효 VIX 수치를 추출합니다.
  *
  * @param {{ vix?: Array<number|null|undefined> }|null|undefined} historicalData - 시계열 응답
  * @returns {number|null} 최근 유효 VIX 값 또는 null
  */
 export function extractLatestVix(historicalData) {
-  if (!historicalData?.vix || !Array.isArray(historicalData.vix) || historicalData.vix.length === 0) {
+  return extractLatestNumeric(historicalData?.vix);
+}
+
+/**
+ * 시계열 응답에서 가장 최근 유효 낙폭(DD/MDD) 수치를 추출합니다.
+ *
+ * @param {{ mdd?: Array<number|null|undefined> }|null|undefined} historicalData - 시계열 응답
+ * @returns {number|null} 최근 유효 낙폭 값(%) 또는 null
+ */
+export function extractLatestDrawdown(historicalData) {
+  return extractLatestNumeric(historicalData?.mdd);
+}
+
+/**
+ * 지수 현재가 및 전일 대비 등락률을 요약 맵에서 우선 조회하고,
+ * 선택된 지수인데 요약 맵이 비어 있으면 차트 시계열 마지막 두 포인트로 폴백 계산합니다.
+ *
+ * @param {Record<string, { current_price?: number, change_rate?: number }>|null|undefined} indicesPrices - 지수 시세 맵
+ * @param {string} indexName - 지수명
+ * @param {Array<{ value?: number|null }>} chartData - 차트 시계열 배열
+ * @param {boolean} [isSelected=false] - 현재 선택된 지수 여부
+ * @returns {{ current_price: number|null, change_rate: number }|null} 시세 요약 객체 또는 null
+ */
+export function resolveIndexPriceInfo(indicesPrices, indexName, chartData, isSelected = false) {
+  if (indicesPrices?.[indexName]) {
+    return indicesPrices[indexName];
+  }
+  if (!isSelected || !Array.isArray(chartData) || chartData.length === 0) {
     return null;
   }
-  for (let i = historicalData.vix.length - 1; i >= 0; i -= 1) {
-    const val = historicalData.vix[i];
-    if (val !== null && val !== undefined && !isNaN(val)) {
-      return val;
-    }
-  }
-  return null;
+  const latest = chartData[chartData.length - 1];
+  const prev = chartData.length > 1 ? chartData[chartData.length - 2] : null;
+  return {
+    current_price: latest.value,
+    change_rate:
+      prev && prev.value
+        ? ((latest.value - prev.value) / prev.value) * 100
+        : 0,
+  };
 }
 
 /**
