@@ -5,6 +5,19 @@
 
 ---
 
+## [2.13.0] - 2026-12-10
+
+### Added
+- **모바일 시장 지수 차트 상시 요약 바(현재 DD · 현재 VIX) 추가**
+  - `/m/market` 시장 지수 차트 카드 상단에 홈 화면 자산추이 차트와 동일한 패턴의 2행 상시 요약 바(`MobileMarketChartSummaryBar`)를 추가해 차트 터치 없이도 현재 지수(종가·전일대비 등락률 배지), 선택 기간 고점 대비 현재 DD, 현재 VIX(리스크 상태 배지 포함)를 상시 표시
+  - `src/frontend/src/utils/marketDomain.js`에 시계열 최신 유효 숫자 추출(`extractLatestNumeric`, `extractLatestDrawdown`) 및 시세 맵 우선/시계열 폴백 조회(`resolveIndexPriceInfo`) 도메인 헬퍼와 단위 테스트 추가
+
+### Changed
+- **모바일 시장 지수 차트 터치 상세 바 하단 배치 통일**
+  - 기존 상단 `VIX 공포지수` 요약 카드는 유지하면서 `MobileSlimInspectorBar`를 차트 영역 아래로 이동하고 고정 높이(`min-h-[56px]`) 및 호버 강조 스타일을 적용해 홈 화면 자산추이 차트와 모바일 차트 UX를 통일
+
+---
+
 ## [2.12.2] - 2026-12-09
 
 ### Changed
