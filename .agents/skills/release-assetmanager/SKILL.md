@@ -118,7 +118,7 @@ description: AssetManager 프로젝트 릴리즈(버전 추천, CHANGELOG 작성
 
 1. **커밋 생성**:
    ```powershell
-   git add pyproject.toml CHANGELOG.md
+   git add pyproject.toml uv.lock CHANGELOG.md
    git commit -m "release: vX.Y.Z"
    ```
 2. **원격 저장소 푸시**:
