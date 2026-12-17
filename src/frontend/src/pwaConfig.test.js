@@ -25,4 +25,21 @@ describe('PWA Workbox 보안 설정', () => {
     const swText = fs.readFileSync(swPath, 'utf-8');
     expect(swText).not.toContain('api-cache');
   });
+
+  it('vite.config.js에 /api/ 내비게이션 요청을 제외하는 navigateFallbackDenylist가 설정되어 있어야 한다', () => {
+    const viteConfigText = fs.readFileSync(path.join(frontendRoot, 'vite.config.js'), 'utf-8');
+
+    expect(viteConfigText).toContain('navigateFallbackDenylist');
+    expect(viteConfigText).toContain('/^\\/api\\//');
+  });
+
+  it('빌드된 dist/sw.js가 존재할 경우 NavigationRoute denylist에 /api/ 제외 규칙이 포함되어야 한다', () => {
+    const swPath = path.join(frontendRoot, 'dist', 'sw.js');
+    if (!fs.existsSync(swPath)) {
+      return;
+    }
+    const swText = fs.readFileSync(swPath, 'utf-8');
+    expect(swText).toContain('denylist');
+    expect(swText).toContain('/^\\/api\\//');
+  });
 });
