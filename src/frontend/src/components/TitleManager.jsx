@@ -14,7 +14,9 @@ const TITLE_MAP = {
   '/performance': '리스크 관리',
   '/db': '마스터 관리',
   '/db/snapshots/new': '스냅샷 생성',
-  '/connection': 'API 연결 관리'
+  '/connection': 'API 연결 관리',
+  '/privacy': '개인정보처리방침',
+  '/terms': '서비스 약관',
 };
 
 /**

@@ -1,6 +1,7 @@
 import { Activity, AlertCircle } from 'lucide-react';
 import { API_BASE_URL } from '../../config';
 import { useAuth } from '../../contexts/AuthContext';
+import LegalLinks from '../legal/LegalLinks';
 
 /**
  * Google OAuth 로그인 시작 URL을 생성합니다.
@@ -54,6 +55,11 @@ export default function LoginPage() {
         <p className="text-[11px] text-center text-slate-400">
           화이트리스트에 등록된 계정만 접근할 수 있습니다.
         </p>
+
+        <LegalLinks
+          className="pt-2 border-t border-slate-100 flex items-center justify-center gap-3 text-[11px] text-slate-400"
+          linkClassName="hover:text-slate-600 underline-offset-2 hover:underline transition-colors"
+        />
       </div>
     </div>
   );

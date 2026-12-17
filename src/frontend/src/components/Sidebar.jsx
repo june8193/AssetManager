@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Activity, LayoutDashboard, Database, Menu, ChevronLeft, Link as LinkIcon, Eye, EyeOff, Calculator, ChevronDown, ChevronUp, TrendingUp, PieChart, DollarSign, Server, Receipt, ShieldCheck, LogOut } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMasking } from '../contexts/MaskingContext';
+import LegalLinks from './legal/LegalLinks';
 
 /**
  * 메뉴 항목 정의
@@ -248,6 +249,13 @@ const Sidebar = () => {
           <LogOut size={20} className="flex-shrink-0" />
           {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">로그아웃</span>}
         </button>
+
+        {isOpen && (
+          <LegalLinks
+            className="pt-1 px-3 flex items-center gap-2 text-[11px] text-slate-400"
+            linkClassName="hover:text-slate-600 hover:underline underline-offset-2"
+          />
+        )}
 
       </div>
     </div>

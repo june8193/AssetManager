@@ -141,4 +141,17 @@ describe('Sidebar Component', () => {
     fireEvent.click(screen.getByText('모자이크 해제'));
     expect(screen.getByText('모자이크 설정')).toBeInTheDocument();
   });
+
+  it('사이드바가 펼쳐진 상태에서 하단에 개인정보처리방침·서비스 약관 링크가 표시되고 접히면 숨겨져야 한다', () => {
+    renderSidebar();
+
+    expect(screen.getByRole('link', { name: '개인정보처리방침' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: '서비스 약관' })).toHaveAttribute('href', '/terms');
+
+    const toggleButton = screen.getByLabelText('사이드바 접기');
+    fireEvent.click(toggleButton);
+
+    expect(screen.queryByRole('link', { name: '개인정보처리방침' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '서비스 약관' })).not.toBeInTheDocument();
+  });
 });

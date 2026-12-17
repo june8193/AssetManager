@@ -37,6 +37,7 @@ describe('App 적응형 레이아웃 분기', () => {
 
   afterEach(() => {
     window.innerWidth = originalInnerWidth;
+    window.history.pushState({}, '', '/');
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
@@ -80,6 +81,49 @@ describe('App 적응형 레이아웃 분기', () => {
     await waitFor(() => {
       expect(screen.getByText(/자산 데이터를 불러오는 중/i)).toBeInTheDocument();
     });
+  });
+
+  it('미인증 상태에서 / 진입 시 LoginPage 하단에 개인정보처리방침 및 서비스 약관 링크가 렌더링되어야 한다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ authenticated: false }),
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Google 계정으로 로그인' })).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('link', { name: '개인정보처리방침' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: '서비스 약관' })).toHaveAttribute('href', '/terms');
+  });
+
+  it('인증 로딩 중이거나 미인증 상태여도 /privacy 경로는 즉시 개인정보처리방침을 렌더링해야 한다', () => {
+    globalThis.fetch = vi.fn().mockImplementation(() => new Promise(() => {}));
+    window.history.pushState({}, '', '/privacy');
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { level: 1, name: '개인정보처리방침' })).toBeInTheDocument();
+    expect(screen.queryByText(/인증 상태 확인 중/i)).not.toBeInTheDocument();
+  });
+
+  it('미인증 상태에서 /terms 경로는 즉시 서비스 약관을 렌더링해야 한다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ authenticated: false }),
+    });
+    window.history.pushState({}, '', '/terms');
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { level: 1, name: '서비스 약관' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Google 계정으로 로그인' })).not.toBeInTheDocument();
   });
 });
 

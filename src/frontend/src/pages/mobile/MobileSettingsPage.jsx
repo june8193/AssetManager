@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Eye, EyeOff, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import LegalLinks from '../../components/legal/LegalLinks';
 import { useAuth } from '../../contexts/AuthContext';
 import { useMasking } from '../../contexts/MaskingContext';
 import { apiClient } from '../../services/apiClient';
@@ -189,6 +190,11 @@ export default function MobileSettingsPage() {
         <div className="p-3 rounded-xl bg-[#F9FAFB] text-[11px] text-[#6B7684] leading-relaxed">
           모바일 브라우저 및 PWA 환경에서는 자산 데이터의 안전한 보호를 위해 읽기 전용으로 동작합니다. 계좌 생성, 거래내역 수정 및 DB 관리는 PC 데스크톱 웹 환경을 이용해 주세요.
         </div>
+
+        <LegalLinks
+          className="pt-2 border-t border-[#F2F4F6] flex items-center justify-center gap-3 text-xs text-[#6B7684]"
+          linkClassName="hover:text-[#191F28] hover:underline underline-offset-2"
+        />
       </section>
 
       {/* 4. 계정 및 로그아웃 */}

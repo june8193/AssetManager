@@ -31,6 +31,8 @@ import DbExplorerPage from './pages/DbExplorerPage';
 import SystemLogPage from './pages/SystemLogPage';
 import SystemSettingsPage from './pages/SystemSettingsPage';
 import ExpensesPage from './pages/ExpensesPage';
+import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
+import TermsOfServicePage from './pages/TermsOfServicePage';
 import TitleManager from './components/TitleManager';
 
 /**
@@ -123,7 +125,11 @@ function App() {
     <Router>
       <TitleManager />
       <AuthProvider>
-        <AppGate />
+        <Routes>
+          <Route path="/privacy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms" element={<TermsOfServicePage />} />
+          <Route path="*" element={<AppGate />} />
+        </Routes>
       </AuthProvider>
     </Router>
   );

@@ -74,4 +74,19 @@ describe('MobileSettingsPage', () => {
       expect(fakeHttp.requests.filter((r) => r.pathname === '/api/v1/system/tasks/status')).toHaveLength(2);
     });
   });
+
+  it('앱 정보 섹션에 개인정보처리방침과 서비스 약관 링크가 렌더링되어야 한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+    });
+
+    renderWithProviders(<MobileSettingsPage />);
+
+    await waitFor(() => {
+      expect(fakeHttp.requests.length).toBeGreaterThan(0);
+    });
+
+    expect(screen.getByRole('link', { name: '개인정보처리방침' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByRole('link', { name: '서비스 약관' })).toHaveAttribute('href', '/terms');
+  });
 });

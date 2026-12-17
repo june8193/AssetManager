@@ -61,6 +61,32 @@ describe('TitleManager', () => {
     expect(document.title).toBe('AssetManager - 리스크 관리');
   });
 
+  it('개인정보처리방침 경로(/privacy)에서 타이틀을 "AssetManager - 개인정보처리방침"으로 변경한다', () => {
+    render(
+      <MemoryRouter initialEntries={['/privacy']}>
+        <TitleManager />
+        <Routes>
+          <Route path="/privacy" element={<div>Privacy</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(document.title).toBe('AssetManager - 개인정보처리방침');
+  });
+
+  it('서비스 약관 경로(/terms)에서 타이틀을 "AssetManager - 서비스 약관"으로 변경한다', () => {
+    render(
+      <MemoryRouter initialEntries={['/terms']}>
+        <TitleManager />
+        <Routes>
+          <Route path="/terms" element={<div>Terms</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(document.title).toBe('AssetManager - 서비스 약관');
+  });
+
   it('매핑되지 않은 알 수 없는 경로에서는 기본 타이틀인 "AssetManager"로 변경한다', () => {
     render(
       <MemoryRouter initialEntries={['/unknown']}>
