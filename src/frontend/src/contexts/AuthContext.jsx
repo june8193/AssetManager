@@ -5,8 +5,12 @@ const DEFAULT_AUTH_CONTEXT = {
   status: 'authenticated',
   user: null,
   authError: null,
+  isViewer: false,
+  isAdmin: true,
+  devRoleSwitcherEnabled: false,
   logout: async () => {},
   refreshAuth: async () => {},
+  switchDevRole: async () => {},
 };
 
 const AuthContext = createContext(DEFAULT_AUTH_CONTEXT);
@@ -18,10 +22,12 @@ export function AuthProvider({ children }) {
   const [status, setStatus] = useState('loading'); // 'loading' | 'authenticated' | 'unauthenticated'
   const [user, setUser] = useState(null);
   const [authError, setAuthError] = useState(null);
+  const [devRoleSwitcherEnabled, setDevRoleSwitcherEnabled] = useState(false);
 
   const refreshAuth = useCallback(async () => {
     try {
       const data = await apiClient.get('/api/auth/me');
+      setDevRoleSwitcherEnabled(Boolean(data?.dev_role_switcher_enabled));
       if (data && data.authenticated) {
         setUser({
           email: data.email || null,
@@ -38,6 +44,7 @@ export function AuthProvider({ children }) {
       }
     } catch {
       setUser(null);
+      setDevRoleSwitcherEnabled(false);
       setStatus('unauthenticated');
     }
   }, []);
@@ -67,8 +74,28 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const switchDevRole = useCallback(async (nextRole) => {
+    await apiClient.post('/api/auth/dev/role', { role: nextRole });
+    await refreshAuth();
+  }, [refreshAuth]);
+
+  const isViewer = user?.role === 'viewer';
+  const isAdmin = user?.role === 'admin';
+
   return (
-    <AuthContext.Provider value={{ status, user, authError, logout, refreshAuth }}>
+    <AuthContext.Provider
+      value={{
+        status,
+        user,
+        authError,
+        isViewer,
+        isAdmin,
+        devRoleSwitcherEnabled,
+        logout,
+        refreshAuth,
+        switchDevRole,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

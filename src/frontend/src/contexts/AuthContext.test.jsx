@@ -167,4 +167,131 @@ describe('AuthProvider 및 로그인 게이트 통합', () => {
       expect.objectContaining({ method: 'POST' }),
     );
   });
+
+  function mockDevRoleSwitcherFetch(calledUrls = []) {
+    let currentRole = 'admin';
+    globalThis.fetch.mockImplementation(async (url, options = {}) => {
+      const urlStr = String(url);
+      calledUrls.push(urlStr);
+      if (urlStr.includes('/api/auth/me')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify({
+            authenticated: true,
+            email: 'dev@local.test',
+            name: 'Developer',
+            role: currentRole,
+            auth_method: 'dev_bypass',
+            dev_role_switcher_enabled: true,
+          }),
+        };
+      }
+      if (urlStr.includes('/api/auth/dev/role') && options.method === 'POST') {
+        const body = JSON.parse(options.body);
+        currentRole = body.role;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify({
+            status: 'ok',
+            role: currentRole,
+            dev_role_switcher_enabled: true,
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: async () => JSON.stringify({ status: 'ok' }),
+      };
+    });
+  }
+
+  it('dev_role_switcher_enabled=true일 때 원클릭 역할 전환기로 Admin↔Viewer 전환 시 사이드바 메뉴가 즉시 반영된다', async () => {
+    mockDevRoleSwitcherFetch();
+
+    window.innerWidth = 1024;
+    window.history.pushState({}, '', '/');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('DB 관리')).toBeInTheDocument();
+      expect(screen.getByText('서버 점검')).toBeInTheDocument();
+    });
+
+    const switcherBtn = screen.getByRole('button', { name: /Viewer로 전환/i });
+    fireEvent.click(switcherBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
+      expect(screen.queryByText('서버 점검')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Admin으로 전환/i })).toBeInTheDocument();
+  });
+
+  it('dev_role_switcher_enabled=false일 때 역할 전환기를 표시하지 않는다', async () => {
+    mockAuthMe({
+      authenticated: true,
+      email: 'admin@example.com',
+      name: '운영 관리자',
+      role: 'admin',
+      auth_method: 'session',
+      dev_role_switcher_enabled: false,
+    });
+
+    window.innerWidth = 1024;
+    window.history.pushState({}, '', '/');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /로그아웃/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: /Viewer로 전환/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Admin으로 전환/i })).not.toBeInTheDocument();
+  });
+
+  it('Viewer 역할일 때 비허용 URL(/system/settings, /db) 직접 접근 시 대시보드(/)로 리다이렉트된다', async () => {
+    mockAuthMe({
+      authenticated: true,
+      email: 'viewer@example.com',
+      name: '가족 뷰어',
+      role: 'viewer',
+      auth_method: 'session',
+      dev_role_switcher_enabled: false,
+    });
+
+    window.innerWidth = 1024;
+    window.history.pushState({}, '', '/system/settings');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/');
+    });
+    expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
+    expect(screen.queryByText('서버 점검')).not.toBeInTheDocument();
+  });
+
+  it('모바일 설정 화면에서 dev_role_switcher_enabled=true일 때 역할 전환기가 동작하고 Viewer는 /api/health로 헬스체크한다', async () => {
+    const calledUrls = [];
+    mockDevRoleSwitcherFetch(calledUrls);
+
+    window.innerWidth = 500;
+    window.history.pushState({}, '', '/m/settings');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Viewer로 전환/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Viewer로 전환/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Admin으로 전환/i })).toBeInTheDocument();
+    });
+    expect(calledUrls.some((u) => u.includes('/api/health'))).toBe(true);
+  });
 });

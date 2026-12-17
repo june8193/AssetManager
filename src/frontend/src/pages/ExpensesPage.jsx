@@ -30,6 +30,7 @@ import {
 } from 'recharts';
 import { expenseService } from '../services/expenseService';
 import useFormatters from '../hooks/useFormatters';
+import { useAuth } from '../contexts/AuthContext';
 import { useExpenses } from '../hooks/useExpenses';
 import { EXPENSE_OWNER_OPTIONS } from '../utils/expenseDomain';
 import ExpensePeriodSelector from '../components/ExpensePeriodSelector';
@@ -45,6 +46,7 @@ const OWNER_OPTIONS = EXPENSE_OWNER_OPTIONS;
  */
 export default function ExpensesPage() {
   const { formatCurrency, isMasked } = useFormatters();
+  const { isViewer } = useAuth();
   const {
     selectedOwner,
     setSelectedOwner,
@@ -361,38 +363,42 @@ export default function ExpensesPage() {
           <div className="h-6 w-px bg-slate-200 hidden sm:block" />
 
           {/* 액션 버튼 그룹 */}
-          <button
-            type="button"
-            onClick={() => setIsUploadOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors"
-          >
-            <UploadCloud size={16} />
-            <span>명세서 업로드</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsPaymentMethodsOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
-          >
-            <CreditCard size={16} />
-            <span>결제수단 관리</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsCategoriesOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
-          >
-            <Tag size={16} />
-            <span>카테고리 관리</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsRulesOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
-          >
-            <Filter size={16} />
-            <span>자동분류 규칙</span>
-          </button>
+          {!isViewer && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsUploadOpen(true)}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors"
+              >
+                <UploadCloud size={16} />
+                <span>명세서 업로드</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPaymentMethodsOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
+              >
+                <CreditCard size={16} />
+                <span>결제수단 관리</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCategoriesOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
+              >
+                <Tag size={16} />
+                <span>카테고리 관리</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsRulesOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
+              >
+                <Filter size={16} />
+                <span>자동분류 규칙</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -810,15 +816,17 @@ export default function ExpensesPage() {
             </select>
 
             {/* 조건부 전체 삭제 버튼 */}
-            <button
-              type="button"
-              onClick={handleClearFiltered}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg text-xs font-medium transition-colors"
-              title="현재 조회 조건의 거래 전체 삭제"
-            >
-              <Trash2 size={14} />
-              <span>현재 조건 전체 삭제</span>
-            </button>
+            {!isViewer && (
+              <button
+                type="button"
+                onClick={handleClearFiltered}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-lg text-xs font-medium transition-colors"
+                title="현재 조회 조건의 거래 전체 삭제"
+              >
+                <Trash2 size={14} />
+                <span>현재 조건 전체 삭제</span>
+              </button>
+            )}
 
             {/* 필터 초기화 버튼 */}
             {(searchKeyword || selectedCategory || selectedPaymentMethod || selectedExcludedFilter !== 'all') && (
@@ -840,7 +848,7 @@ export default function ExpensesPage() {
         </div>
 
         {/* 선택 항목 일괄 작업 액션바 (선택 항목 1개 이상일 때 노출) */}
-        {selectedIds.length > 0 && (
+        {!isViewer && selectedIds.length > 0 && (
           <div className="flex items-center justify-between p-3 bg-blue-50/80 border border-blue-200/80 rounded-xl text-sm animate-fade-in">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-blue-600" />
@@ -873,24 +881,26 @@ export default function ExpensesPage() {
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
-                <th className="py-3 px-3 text-center w-10">
-                  <input
-                    type="checkbox"
-                    data-testid="select-all-header"
-                    checked={
-                      expenses.length > 0 &&
-                      expenses.every((item) => selectedIds.includes(item.id))
-                    }
-                    onChange={handleToggleSelectAll}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                    title={
-                      expenses.length > 0 &&
-                      expenses.every((item) => selectedIds.includes(item.id))
-                        ? '전체 선택 해제'
-                        : '전체 선택'
-                    }
-                  />
-                </th>
+                {!isViewer && (
+                  <th className="py-3 px-3 text-center w-10">
+                    <input
+                      type="checkbox"
+                      data-testid="select-all-header"
+                      checked={
+                        expenses.length > 0 &&
+                        expenses.every((item) => selectedIds.includes(item.id))
+                      }
+                      onChange={handleToggleSelectAll}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      title={
+                        expenses.length > 0 &&
+                        expenses.every((item) => selectedIds.includes(item.id))
+                          ? '전체 선택 해제'
+                          : '전체 선택'
+                      }
+                    />
+                  </th>
+                )}
                 <th className="py-3 px-4">거래일시</th>
                 <th className="py-3 px-4">가맹점 / 내용</th>
                 <th className="py-3 px-4">결제수단</th>
@@ -898,13 +908,13 @@ export default function ExpensesPage() {
                 <th className="py-3 px-4 text-right">금액</th>
                 <th className="py-3 px-4">카테고리</th>
                 <th className="py-3 px-4 text-center">통계 제외</th>
-                <th className="py-3 px-4 text-center">관리</th>
+                {!isViewer && <th className="py-3 px-4 text-center">관리</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {expenses.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={isViewer ? 7 : 9} className="py-12 text-center text-slate-400">
                     <Receipt size={36} className="mx-auto text-slate-300 mb-2" />
                     <p className="text-sm">해당 조건에 일치하는 지출 내역이 없습니다.</p>
                   </td>
@@ -920,16 +930,18 @@ export default function ExpensesPage() {
                     }`}
                   >
                     {/* 개별 행 다중 선택 체크박스 */}
-                    <td className="py-3 px-3 text-center whitespace-nowrap">
-                      <input
-                        type="checkbox"
-                        data-testid={`select-row-${tx.id}`}
-                        checked={selectedIds.includes(tx.id)}
-                        onChange={() => handleToggleSelectRow(tx.id)}
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        title="항목 선택"
-                      />
-                    </td>
+                    {!isViewer && (
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          data-testid={`select-row-${tx.id}`}
+                          checked={selectedIds.includes(tx.id)}
+                          onChange={() => handleToggleSelectRow(tx.id)}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          title="항목 선택"
+                        />
+                      </td>
+                    )}
 
                     {/* 거래일시 */}
                     <td className="py-3 px-4 text-xs font-mono whitespace-nowrap">
@@ -976,7 +988,7 @@ export default function ExpensesPage() {
                       <select
                         value={tx.category_id || ''}
                         onChange={(e) => handleCategoryChange(tx.id, e.target.value)}
-                        disabled={Boolean(tx.is_excluded)}
+                        disabled={isViewer || Boolean(tx.is_excluded)}
                         className="text-xs bg-white border border-slate-200 rounded px-2 py-1 text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                       >
                         <option value="">미분류</option>
@@ -993,23 +1005,26 @@ export default function ExpensesPage() {
                       <input
                         type="checkbox"
                         checked={Boolean(tx.is_excluded)}
+                        disabled={isViewer}
                         onChange={() => handleExcludedToggle(tx.id, tx.is_excluded)}
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                         title={tx.is_excluded ? '통계에 다시 포함' : '통계에서 제외'}
                       />
                     </td>
 
                     {/* 관리: 삭제 버튼 */}
-                    <td className="py-3 px-4 text-center whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteExpense(tx.id)}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
-                        title="삭제"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </td>
+                    {!isViewer && (
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExpense(tx.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
+                          title="삭제"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

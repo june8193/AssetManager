@@ -3,6 +3,7 @@ import { RefreshCw, Wallet } from 'lucide-react';
 import { usePortfolioSummary } from '../../hooks/useDashboard';
 import { dbService } from '../../services';
 import { useMasking } from '../../contexts/MaskingContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { useMobileHeaderRefresh } from '../../contexts/MobileHeaderContext';
 import { MobileToast, MobileErrorCard } from '../../components/mobile/MobileStatusFeedback';
 import MobileAccountCard from '../../components/mobile/MobileAccountCard';
@@ -16,6 +17,7 @@ import MobileTransactionList from '../../components/mobile/MobileTransactionList
  * - 단일 헤더 새로고침 버튼 및 마스킹 연동
  */
 export default function MobileAssetsPage() {
+  const { isViewer } = useAuth();
   const { data: dashboardData, loading: dashboardLoading, error: dashboardError, refresh } = usePortfolioSummary();
   const [activeTab, setActiveTab] = useState('accounts'); // 'accounts' | 'transactions'
   const [transactions, setTransactions] = useState([]);
@@ -78,7 +80,7 @@ export default function MobileAssetsPage() {
     }
   };
 
-  useMobileHeaderRefresh(handleRefresh, isRefreshing);
+  useMobileHeaderRefresh(isViewer ? null : handleRefresh, isRefreshing);
 
   // 로딩 상태 (모바일 스켈레톤)
   if (dashboardLoading) {

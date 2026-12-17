@@ -61,6 +61,8 @@ function MobileAppRoutes() {
  * 데스크톱 환경 라우트 구성
  */
 function DesktopAppRoutes() {
+  const { isViewer } = useAuth();
+
   return (
     <div className="flex h-screen bg-slate-50 text-slate-900 font-sans overflow-hidden">
       <Sidebar />
@@ -78,14 +80,15 @@ function DesktopAppRoutes() {
           <Route path="/performance" element={<PerformanceAnalysisPage />} />
           <Route path="/simulation/asset-allocation" element={<AssetAllocationSimulationPage />} />
           <Route path="/simulation/compound-interest" element={<CompoundInterestPage />} />
-          <Route path="/connection" element={<ConnectionPage />} />
           <Route path="/expenses" element={<ExpensesPage />} />
-          <Route path="/db" element={<DbManagementPage />} />
-          <Route path="/db/snapshots/new" element={<SnapshotWizardPage />} />
-          <Route path="/db/watchlist-sector" element={<WatchlistSectorPage />} />
-          <Route path="/system/db-explorer" element={<DbExplorerPage />} />
-          <Route path="/system/logs" element={<SystemLogPage />} />
-          <Route path="/system/settings" element={<SystemSettingsPage />} />
+          <Route path="/connection" element={isViewer ? <Navigate to="/" replace /> : <ConnectionPage />} />
+          <Route path="/db" element={isViewer ? <Navigate to="/" replace /> : <DbManagementPage />} />
+          <Route path="/db/snapshots/new" element={isViewer ? <Navigate to="/" replace /> : <SnapshotWizardPage />} />
+          <Route path="/db/watchlist-sector" element={isViewer ? <Navigate to="/" replace /> : <WatchlistSectorPage />} />
+          <Route path="/system/db-explorer" element={isViewer ? <Navigate to="/" replace /> : <DbExplorerPage />} />
+          <Route path="/system/logs" element={isViewer ? <Navigate to="/" replace /> : <SystemLogPage />} />
+          <Route path="/system/settings" element={isViewer ? <Navigate to="/" replace /> : <SystemSettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>
     </div>

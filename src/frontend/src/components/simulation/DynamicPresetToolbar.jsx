@@ -21,6 +21,7 @@ const DynamicPresetToolbar = ({
   onUpdatePreset,
   onDeletePreset,
   isLoading = false,
+  readOnly = false,
 }) => {
   // 모달 상태 관리
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
@@ -148,47 +149,49 @@ const DynamicPresetToolbar = ({
         </div>
 
         {/* 우측: 프리셋 관리 액션 버튼들 */}
-        <div className="flex items-center gap-2">
-          {/* 새 프리셋 저장 버튼 */}
-          <button
-            type="button"
-            aria-label="현재 설정 프리셋 저장"
-            onClick={handleOpenSaveModal}
-            disabled={isLoading}
-            className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
-          >
-            <BookmarkPlus size={14} />
-            프리셋 저장
-          </button>
+        {!readOnly && (
+          <div className="flex items-center gap-2">
+            {/* 새 프리셋 저장 버튼 */}
+            <button
+              type="button"
+              aria-label="현재 설정 프리셋 저장"
+              onClick={handleOpenSaveModal}
+              disabled={isLoading}
+              className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 shadow-xs"
+            >
+              <BookmarkPlus size={14} />
+              프리셋 저장
+            </button>
 
-          {/* 현재 프리셋 수정 버튼 */}
-          <button
-            type="button"
-            aria-label="현재 프리셋 수정"
-            onClick={handleOpenEditModal}
-            disabled={isLoading || !currentPreset}
-            className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 border border-slate-200/60"
-          >
-            <Edit3 size={14} />
-            프리셋 수정
-          </button>
+            {/* 현재 프리셋 수정 버튼 */}
+            <button
+              type="button"
+              aria-label="현재 프리셋 수정"
+              onClick={handleOpenEditModal}
+              disabled={isLoading || !currentPreset}
+              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 border border-slate-200/60"
+            >
+              <Edit3 size={14} />
+              프리셋 수정
+            </button>
 
-          {/* 현재 프리셋 삭제 버튼 */}
-          <button
-            type="button"
-            aria-label="현재 프리셋 삭제"
-            onClick={handleOpenDeleteModal}
-            disabled={isLoading || !currentPreset || currentPreset.is_default}
-            title={currentPreset?.is_default ? '기본 추천 프리셋은 삭제할 수 없습니다' : '프리셋 삭제'}
-            className={`p-2 rounded-xl transition-all border ${
-              currentPreset?.is_default
-                ? 'border-slate-100 text-slate-300 cursor-not-allowed bg-slate-50/50'
-                : 'border-slate-200/60 text-slate-500 hover:text-rose-600 hover:bg-rose-50'
-            }`}
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
+            {/* 현재 프리셋 삭제 버튼 */}
+            <button
+              type="button"
+              aria-label="현재 프리셋 삭제"
+              onClick={handleOpenDeleteModal}
+              disabled={isLoading || !currentPreset || currentPreset.is_default}
+              title={currentPreset?.is_default ? '기본 추천 프리셋은 삭제할 수 없습니다' : '프리셋 삭제'}
+              className={`p-2 rounded-xl transition-all border ${
+                currentPreset?.is_default
+                  ? 'border-slate-100 text-slate-300 cursor-not-allowed bg-slate-50/50'
+                  : 'border-slate-200/60 text-slate-500 hover:text-rose-600 hover:bg-rose-50'
+              }`}
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 1. 새 프리셋 저장 모달 */}

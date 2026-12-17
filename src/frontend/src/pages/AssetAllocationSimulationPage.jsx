@@ -5,6 +5,7 @@ import {
   RefreshCw, AlertCircle, ArrowUpRight, TrendingDown, Info, Trash 
 } from 'lucide-react';
 import { useMasking } from '../contexts/MaskingContext';
+import { useAuth } from '../contexts/AuthContext';
 import { formatWithCommas } from '../utils/formatters';
 import { apiClient } from '../services/apiClient';
 import DynamicSimulationDetailSection, { STRATEGY_NAMES } from '../components/simulation/DynamicSimulationDetailSection';
@@ -44,6 +45,7 @@ const INITIAL_ALLOCATIONS = [
 
 const AssetAllocationSimulationPage = () => {
   const { maskValue, isMasked } = useMasking();
+  const { isViewer } = useAuth();
 
   // 상태 관리 정의
   const [activeTab, setActiveTab] = useState('recurring'); // 'recurring' | 'lump' | 'dynamic'
@@ -465,6 +467,7 @@ const AssetAllocationSimulationPage = () => {
                 onUpdatePreset={handleUpdatePreset}
                 onDeletePreset={handleDeletePreset}
                 isLoading={presetLoading}
+                readOnly={isViewer}
               />
 
               {/* 기본 주식 비중 슬라이더 카드 */}

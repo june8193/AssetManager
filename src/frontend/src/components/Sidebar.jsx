@@ -35,6 +35,7 @@ const MENU_ITEMS = [
   { 
     label: 'DB 관리', 
     icon: Database,
+    adminOnly: true,
     subItems: [
       { path: '/db', label: '마스터 관리' },
       { path: '/db/snapshots/new', label: '스냅샷 생성' },
@@ -44,6 +45,7 @@ const MENU_ITEMS = [
   { 
     label: '서버 점검', 
     icon: Server,
+    adminOnly: true,
     subItems: [
       { path: '/system/settings', label: '환경 설정 및 서버 관리' },
       { path: '/system/db-explorer', label: 'DB 탐색기' },
@@ -61,7 +63,8 @@ const Sidebar = () => {
   const [openMenus, setOpenMenus] = useState({});
   const location = useLocation();
   const { isMasked, toggleMasking } = useMasking();
-  const { user, logout } = useAuth();
+  const { user, isViewer, devRoleSwitcherEnabled, switchDevRole, logout } = useAuth();
+  const visibleMenuItems = MENU_ITEMS.filter((item) => !(isViewer && item.adminOnly));
 
   const isActive = (path) => {
     if (!path) return false;
@@ -127,7 +130,7 @@ const Sidebar = () => {
 
       {/* 메뉴 항목 */}
       <nav aria-label="메인 메뉴" className="flex-1 overflow-y-auto py-4 px-3 flex flex-col gap-2">
-        {MENU_ITEMS.map((item) => {
+        {visibleMenuItems.map((item) => {
           const Icon = item.icon;
           const hasSubItems = item.subItems && item.subItems.length > 0;
           const active = isParentActive(item);
@@ -200,9 +203,37 @@ const Sidebar = () => {
         </button>
 
         {user?.email && isOpen && (
-          <div className="px-3 py-1.5 text-xs text-slate-500 truncate" title={user.email}>
-            {user.email}
+          <div className="px-3 py-1.5 text-xs text-slate-500 truncate flex items-center justify-between gap-2" title={user.email}>
+            <span className="truncate">{user.email}</span>
+            {user?.role && (
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase flex-shrink-0 ${
+                isViewer ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'
+              }`}>
+                {user.role}
+              </span>
+            )}
           </div>
+        )}
+
+        {devRoleSwitcherEnabled && (
+          <button
+            type="button"
+            onClick={() => switchDevRole(isViewer ? 'admin' : 'viewer')}
+            className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all border ${
+              isViewer
+                ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+            } ${!isOpen && 'justify-center'}`}
+            title={!isOpen ? (isViewer ? 'Admin으로 전환' : 'Viewer로 전환') : ''}
+            aria-label={isViewer ? 'Admin으로 전환' : 'Viewer로 전환'}
+          >
+            <ShieldCheck size={18} className="flex-shrink-0" />
+            {isOpen && (
+              <span className="whitespace-nowrap overflow-hidden text-ellipsis">
+                {isViewer ? 'Admin으로 전환' : 'Viewer로 전환'}
+              </span>
+            )}
+          </button>
         )}
 
         <button

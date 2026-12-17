@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useRatios } from '../hooks/useRatios';
 import { useMasking } from '../contexts/MaskingContext';
+import { useAuth } from '../contexts/AuthContext';
 import { PieChart as ReChartsPieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { PieChart, ChevronRight, ChevronDown, ChevronUp, Home, RotateCcw, AlertCircle, Loader2, Save, Calculator, DollarSign, Sparkles } from 'lucide-react';
 import {
@@ -103,6 +104,7 @@ const getSubColor = (majorName, index) => {
 const RatioCheckPage = () => {
   const { hierarchy, loading, error, refreshHierarchy, updateTargets } = useRatios();
   const { isMasked, maskValue } = useMasking();
+  const { isViewer } = useAuth();
 
   // 탭 상태관리 ('list' or 'calc')
   const [activeTab, setActiveTab] = useState('list');
@@ -906,29 +908,31 @@ const RatioCheckPage = () => {
               </div>
 
               {/* 저장 및 유효성 검사 패널 */}
-              <div className="border-t border-slate-100 pt-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="text-slate-500">목표 비중 합계</span>
-                  <span className={Math.abs(currentTotalPercentage - 100) < 0.001 ? "text-emerald-600" : "text-rose-500"}>
-                    {currentTotalPercentage.toFixed(1)}% / 100%
-                  </span>
+              {!isViewer && (
+                <div className="border-t border-slate-100 pt-4 flex flex-col gap-3">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-500">목표 비중 합계</span>
+                    <span className={Math.abs(currentTotalPercentage - 100) < 0.001 ? "text-emerald-600" : "text-rose-500"}>
+                      {currentTotalPercentage.toFixed(1)}% / 100%
+                    </span>
+                  </div>
+
+                  {Math.abs(currentTotalPercentage - 100) > 0.001 && (
+                    <p className="text-[10px] text-rose-500 leading-normal">
+                      ⚠️ 비중 합계가 정확히 100%여야 저장이 활성화됩니다. '자동채우기'를 이용해보세요.
+                    </p>
+                  )}
+
+                  <button
+                    onClick={handleSaveTargets}
+                    disabled={Math.abs(currentTotalPercentage - 100) > 0.001 || loading}
+                    className="w-full py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    목표 비중 저장
+                  </button>
                 </div>
-
-                {Math.abs(currentTotalPercentage - 100) > 0.001 && (
-                  <p className="text-[10px] text-rose-500 leading-normal">
-                    ⚠️ 비중 합계가 정확히 100%여야 저장이 활성화됩니다. '자동채우기'를 이용해보세요.
-                  </p>
-                )}
-
-                <button
-                  onClick={handleSaveTargets}
-                  disabled={Math.abs(currentTotalPercentage - 100) > 0.001 || loading}
-                  className="w-full py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  목표 비중 저장
-                </button>
-              </div>
+              )}
             </div>
           )}
         </div>

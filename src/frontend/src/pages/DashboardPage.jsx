@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useDashboard } from '../hooks/useDashboard';
+import { useAuth } from '../contexts/AuthContext';
 import { Wallet, PieChart, TrendingUp, RefreshCw, AlertCircle, Calendar, Clock, ChevronDown, ChevronUp } from 'lucide-react';
 import { useMasking } from '../contexts/MaskingContext';
 import PerformanceTable from '../components/PerformanceTable';
@@ -16,6 +17,7 @@ import TaskAlertBanner from '../components/TaskAlertBanner';
  *     JSX.Element: 대시보드 화면 렌더링 결과
  */
 const DashboardPage = () => {
+  const { isViewer } = useAuth();
   const { data, loading, error, refresh } = useDashboard();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
@@ -158,19 +160,21 @@ const DashboardPage = () => {
               {toastMessage.text}
             </div>
           )}
-          <button 
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className={`flex items-center gap-2 px-5 py-3 rounded-2xl font-bold transition-all shadow-md hover:shadow-lg ${
-              isRefreshing 
-                ? 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none'
-                : 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow-blue-500/10 active:scale-95'
-            }`}
-            title="실시간 시세 새로고침"
-          >
-            <RefreshCw size={16} className={isRefreshing ? "animate-spin" : "transition-transform group-hover:rotate-180"} />
-            <span className="text-sm">{isRefreshing ? "시세 최신화 중..." : "실시간 시세 새로고침"}</span>
-          </button>
+          {!isViewer && (
+            <button 
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              className={`flex items-center gap-2 px-5 py-3 rounded-2xl font-bold transition-all shadow-md hover:shadow-lg ${
+                isRefreshing 
+                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed shadow-none'
+                  : 'bg-blue-600 text-white hover:bg-blue-700 hover:shadow-blue-500/10 active:scale-95'
+              }`}
+              title="실시간 시세 새로고침"
+            >
+              <RefreshCw size={16} className={isRefreshing ? "animate-spin" : "transition-transform group-hover:rotate-180"} />
+              <span className="text-sm">{isRefreshing ? "시세 최신화 중..." : "실시간 시세 새로고침"}</span>
+            </button>
+          )}
         </div>
       </div>
 

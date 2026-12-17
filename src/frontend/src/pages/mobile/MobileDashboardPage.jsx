@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useDashboard } from '../../hooks/useDashboard';
+import { useAuth } from '../../contexts/AuthContext';
 import { useMobileHeaderRefresh } from '../../contexts/MobileHeaderContext';
 import { MobileToast, MobileErrorCard } from '../../components/mobile/MobileStatusFeedback';
 import MobileTotalAssetCard from '../../components/mobile/MobileTotalAssetCard';
@@ -15,6 +16,7 @@ import MobilePerformanceSummaryCard from '../../components/mobile/MobilePerforma
  * - 로딩 스켈레톤 및 에러 재시도 처리
  */
 export default function MobileDashboardPage() {
+  const { isViewer } = useAuth();
   const { data, loading, error, refresh } = useDashboard();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
@@ -47,7 +49,7 @@ export default function MobileDashboardPage() {
     }
   };
 
-  useMobileHeaderRefresh(handleRefresh, isRefreshing);
+  useMobileHeaderRefresh(isViewer ? null : handleRefresh, isRefreshing);
 
   // 로딩 상태 (모바일 스켈레톤)
   if (loading) {

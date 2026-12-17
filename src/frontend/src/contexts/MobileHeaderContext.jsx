@@ -113,10 +113,11 @@ export function useMobileHeaderRefresh(onRefresh, isRefreshing = false) {
 
   const setRefreshHandler = ctx?.setRefreshHandler;
   const clearRefreshHandler = ctx?.clearRefreshHandler;
+  const hasHandler = Boolean(onRefresh);
 
   useEffect(() => {
     if (!setRefreshHandler || !clearRefreshHandler) return;
-    if (!onRefreshRef.current) {
+    if (!hasHandler) {
       clearRefreshHandler();
       return;
     }
@@ -127,5 +128,5 @@ export function useMobileHeaderRefresh(onRefresh, isRefreshing = false) {
     return () => {
       clearRefreshHandler();
     };
-  }, [setRefreshHandler, clearRefreshHandler, isRefreshing]);
+  }, [setRefreshHandler, clearRefreshHandler, isRefreshing, hasHandler]);
 }

@@ -16,6 +16,7 @@ from ..adapters.google_oauth import (
 from ..config import AuthConfig
 from ..database import get_db
 from ..services.auth_service import (
+    DEV_ROLE_COOKIE_NAME,
     OAUTH_STATE_COOKIE_NAME,
     OAUTH_STATE_TTL_SECONDS,
     AuthMethod,
@@ -24,6 +25,7 @@ from ..services.auth_service import (
     create_auth_session,
     create_pkce_pair,
     get_auth_settings,
+    is_dev_role_switcher_enabled,
     resolve_auth_context,
     revoke_session_by_token,
     sign_oauth_state_payload,
@@ -48,6 +50,7 @@ class AuthMeResponse(BaseModel):
     picture: str | None = None
     role: AuthRole | None = None
     auth_method: AuthMethod | None = None
+    dev_role_switcher_enabled: bool = False
 
 
 class LogoutResponse(BaseModel):
@@ -55,6 +58,20 @@ class LogoutResponse(BaseModel):
 
     status: str
     authenticated: bool
+
+
+class DevRoleSwitchRequest(BaseModel):
+    """POST /api/auth/dev/role 요청 스키마입니다."""
+
+    role: AuthRole
+
+
+class DevRoleSwitchResponse(BaseModel):
+    """POST /api/auth/dev/role 응답 스키마입니다."""
+
+    status: str
+    role: AuthRole
+    dev_role_switcher_enabled: bool
 
 
 @router.get("/me", response_model=AuthMeResponse)
@@ -68,9 +85,13 @@ def get_current_auth_me(
     프론트엔드 콘솔의 401 노이즈를 방지하기 위해 미인증 시에도 HTTP 200과
     authenticated=false 상태를 반환합니다.
     """
+    switcher_enabled = is_dev_role_switcher_enabled(auth_config)
     ctx = resolve_auth_context(request=request, db=db, auth_config=auth_config)
     if not ctx.authenticated:
-        return AuthMeResponse(authenticated=False)
+        return AuthMeResponse(
+            authenticated=False,
+            dev_role_switcher_enabled=switcher_enabled,
+        )
 
     return AuthMeResponse(
         authenticated=True,
@@ -79,6 +100,35 @@ def get_current_auth_me(
         picture=ctx.picture,
         role=ctx.role,
         auth_method=ctx.auth_method,
+        dev_role_switcher_enabled=switcher_enabled,
+    )
+
+
+@router.post("/dev/role", response_model=DevRoleSwitchResponse)
+def switch_dev_role(
+    payload: DevRoleSwitchRequest,
+    response: Response,
+    auth_config: AuthConfig = Depends(get_auth_settings),
+) -> DevRoleSwitchResponse:
+    """개발/E2E 환경 전용으로 현재 요청자의 Admin/Viewer 역할을 전환합니다."""
+    if not is_dev_role_switcher_enabled(auth_config):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Not Found",
+        )
+
+    response.set_cookie(
+        key=DEV_ROLE_COOKIE_NAME,
+        value=payload.role,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=False,
+    )
+    return DevRoleSwitchResponse(
+        status="ok",
+        role=payload.role,
+        dev_role_switcher_enabled=True,
     )
 
 

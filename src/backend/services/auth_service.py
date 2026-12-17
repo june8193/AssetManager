@@ -26,8 +26,23 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     "/api/auth/logout",
     "/api/auth/google/login",
     "/api/auth/google/callback",
+    "/api/auth/dev/role",
     "/api/health",
 })
+
+DEV_ROLE_COOKIE_NAME = "assetmanager_dev_role"
+DEV_ROLE_HEADER_NAME = "X-Dev-Role"
+
+VIEWER_ALLOWED_POST_PATHS: frozenset[str] = frozenset({
+    "/api/simulation/run",
+    "/api/simulation/run-recurring",
+    "/api/simulation/run-dynamic",
+})
+
+SYSTEM_API_PREFIXES: tuple[str, ...] = (
+    "/api/system",
+    "/api/v1/system",
+)
 
 OAUTH_STATE_COOKIE_NAME = "assetmanager_oauth_state"
 OAUTH_STATE_TTL_SECONDS = 600
@@ -212,6 +227,23 @@ def get_auth_settings() -> AuthConfig:
     return get_settings().auth
 
 
+def is_dev_role_switcher_enabled(
+    auth_config: AuthConfig,
+    app_env: AppEnv | None = None,
+) -> bool:
+    """개발/E2E 환경에서 Admin/Viewer 역할 전환기 활성화 여부를 반환합니다."""
+    current_env = app_env or resolve_app_env()
+    return current_env in ("development", "e2e") and bool(auth_config.dev_auth_bypass)
+
+
+def _resolve_dev_bypass_role(request: Request) -> AuthRole:
+    """개발/E2E 우회 요청의 헤더 또는 쿠키에서 전환된 역할을 해석합니다."""
+    header_role = (request.headers.get(DEV_ROLE_HEADER_NAME) or "").strip().lower()
+    cookie_role = (request.cookies.get(DEV_ROLE_COOKIE_NAME) or "").strip().lower()
+    candidate = header_role or cookie_role
+    return "viewer" if candidate == "viewer" else "admin"
+
+
 def resolve_auth_context(
     request: Request,
     db: Session,
@@ -253,16 +285,58 @@ def resolve_auth_context(
             auth_method="dev_bypass",
         )
 
-    if app_env in ("development", "e2e") and auth_config.dev_auth_bypass:
+    if is_dev_role_switcher_enabled(auth_config, app_env=app_env):
+        dev_role = _resolve_dev_bypass_role(request)
         return AuthContext(
             authenticated=True,
             email="dev@local.test",
-            name="Developer",
-            role="admin",
+            name="Developer (Viewer)" if dev_role == "viewer" else "Developer",
+            role=dev_role,
             auth_method="dev_bypass",
         )
 
     return AuthContext(authenticated=False)
+
+
+def is_system_api_path(path: str) -> bool:
+    """요청 경로가 시스템 관리(/api/system/* 또는 /api/v1/system/*) 엔드포인트인지 판별합니다."""
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in SYSTEM_API_PREFIXES)
+
+
+def enforce_rbac(method: str, path: str, auth_ctx: AuthContext) -> None:
+    """인증된 사용자의 역할(admin/viewer)에 따라 API 접근 권한을 강제합니다.
+
+    Args:
+        method: HTTP 요청 메서드
+        path: 요청 URL 경로
+        auth_ctx: 해석된 인증 컨텍스트
+
+    Raises:
+        HTTPException: 권한이 없는 요청 시 403 Forbidden
+    """
+    if auth_ctx.role == "admin":
+        return
+
+    if auth_ctx.role == "viewer":
+        if is_system_api_path(path):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="뷰어(Viewer) 권한으로는 시스템 API에 접근할 수 없습니다.",
+            )
+        upper_method = method.upper()
+        if upper_method in ("GET", "HEAD", "OPTIONS"):
+            return
+        if upper_method == "POST" and path in VIEWER_ALLOWED_POST_PATHS:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="뷰어(Viewer) 권한으로는 읽기 및 시뮬레이션 계산 외 작업을 수행할 수 없습니다.",
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="유효한 역할 권한이 없습니다.",
+    )
 
 
 def require_api_auth(
@@ -281,7 +355,7 @@ def require_api_auth(
         인증된 경우 AuthContext, 공개 경로 또는 비-API 경로는 None
 
     Raises:
-        HTTPException: 운영 설정 누락 시 503, 미인증 요청 시 401
+        HTTPException: 운영 설정 누락 시 503, 미인증 요청 시 401, 권한 부족 시 403
     """
     path = request.url.path
     if not path.startswith("/api/"):
@@ -303,6 +377,8 @@ def require_api_auth(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="인증이 필요합니다.",
         )
+
+    enforce_rbac(method=request.method, path=path, auth_ctx=auth_ctx)
 
     request.state.auth = auth_ctx
     return auth_ctx
