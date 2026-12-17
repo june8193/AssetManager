@@ -5,6 +5,19 @@
 
 ---
 
+## [2.15.0] - 2026-12-18
+
+### Added
+- **개인정보처리방침 및 서비스 약관 공개 페이지·링크 추가**
+  - 로그인 없이 접근 가능한 `/privacy`(`PrivacyPolicyPage`)·`/terms`(`TermsOfServicePage`) 공개 라우트, 공통 레이아웃(`LegalPageLayout`), 페이지 타이틀 매핑(`TitleManager`) 추가
+  - 로그인 화면(`LoginPage`), 데스크탑 사이드바(`Sidebar`), 모바일 설정 화면(`MobileSettingsPage`)에 공통 법적 문서 링크 컴포넌트(`LegalLinks`) 및 단위 테스트 추가
+
+### Fixed
+- **PWA 서비스 워커의 `/api/` 내비게이션 요청 fallback 가로채기 수정**
+  - `src/frontend/vite.config.js`의 Workbox 설정에 `navigateFallbackDenylist: [/^\/api\//]`를 추가하여 OAuth 로그인 등 `/api/` 내비게이션 요청이 SPA fallback(`index.html`)으로 가로채이지 않도록 수정하고 관련 단위 테스트(`pwaConfig.test.js`) 추가
+
+---
+
 ## [2.14.0] - 2026-12-18
 
 ### Added
