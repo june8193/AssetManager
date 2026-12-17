@@ -6,7 +6,7 @@
 
 **Blocked by:** 03-rbac-viewer-restrictions-and-dev-role-switcher, 04-mcp-api-key-scoped-auth-and-client-integration
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 시스템 설정 조회 응답에 `[auth]` 상태(이메일 화이트리스트 목록, OAuth 설정 여부, 마스킹된 `google_client_secret` 및 `mcp_api_key`)가 포함되며 비밀키 원문은 노출되지 않는다.
 - [ ] Admin이 이메일 화이트리스트(`admin_emails`, `viewer_emails`)를 수정해 저장하면 `settings.toml`의 기존 섹션(키움·텔레그램·네이버·DB·백업)과 주석이 손상 없이 보존된다.

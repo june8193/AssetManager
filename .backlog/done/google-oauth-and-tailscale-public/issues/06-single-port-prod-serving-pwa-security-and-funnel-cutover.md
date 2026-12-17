@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-google-oauth-pkce-login-and-frontend-gate, 04-mcp-api-key-scoped-auth-and-client-integration
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 운영 환경에서 FastAPI(`8000`)가 빌드된 프론트엔드 정적 자산과 SPA 경로 fallback을 직접 서빙하며, `/api/*` 라우터가 우선 매칭되고 미존재 API 경로는 `index.html`이 아닌 `404` JSON을 반환한다.
 - [ ] 운영 실행 스크립트에서 `vite preview` 프로세스 기동이 제거되고 프론트엔드 빌드 후 단일 백엔드 프로세스로 동작한다.

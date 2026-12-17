@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `[auth]` 설정 섹션(`google_client_id`, `google_client_secret`, `google_redirect_uri`, `session_cookie_name` 기본값 `assetmanager_session`, `session_ttl_days` 기본값 `180`, `session_cookie_secure` 기본값 `true`, `oauth_state_secret`, `admin_emails`, `viewer_emails`, `mcp_api_key`, `dev_auth_bypass`) 및 대응 환경변수 오버라이드가 로드되고, 이메일은 소문자·공백 제거로 정규화된다.
 - [ ] `auth_sessions` 테이블(`token_hash`, `email`, `name`, `picture`, `created_at`, `expires_at`, `revoked_at`)이 SQLite 배치 모드 지원 Alembic 마이그레이션으로 추가되며 서버 기동 시 정상 적용된다.

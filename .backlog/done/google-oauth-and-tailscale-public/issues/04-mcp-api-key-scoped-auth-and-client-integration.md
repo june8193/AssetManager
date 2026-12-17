@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-auth-config-sessions-and-fail-closed-guard
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 백엔드 인증 계층이 `X-API-Key` 헤더를 `hmac.compare_digest` 상수 시간 비교로 검증하며, 누락되거나 잘못된 키 또는 서버에 `mcp_api_key`가 미설정된 상태에서 요청 시 `401`을 반환한다.
 - [ ] 유효한 MCP API Key는 모든 MCP 도구가 사용하는 조회 `GET` 엔드포인트와 `POST /api/dashboard/refresh`, `POST /api/system/db/query`, `/api/system/db/tables`, `/api/system/db/schema/*`, `/api/system/logs` 호출을 정상 수행한다.

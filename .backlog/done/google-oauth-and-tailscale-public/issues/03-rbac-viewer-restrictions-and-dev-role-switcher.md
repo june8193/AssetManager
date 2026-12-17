@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-google-oauth-pkce-login-and-frontend-gate
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 백엔드 RBAC 가드가 `viewer` 역할의 `GET` 요청(단 `/api/system/*` 제외)과 비파괴 시뮬레이션 계산 `POST /api/simulation/run`, `/api/simulation/run-recurring`, `/api/simulation/run-dynamic`만 허용한다.
 - [ ] `viewer` 역할이 `/api/system/*` 또는 자산·거래·스냅샷·지출·관심종목·시뮬레이션 프리셋·키움 동기화 등 모든 쓰기(`POST`/`PUT`/`PATCH`/`DELETE`)를 요청하면 `403`을 반환한다.

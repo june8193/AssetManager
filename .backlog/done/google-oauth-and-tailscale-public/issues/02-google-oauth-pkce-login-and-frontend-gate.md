@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-auth-config-sessions-and-fail-closed-guard
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `GET /api/auth/google/login`이 PKCE `code_verifier`/`code_challenge`(S256)와 서명된 `state`를 생성해 단기 HttpOnly 쿠키에 저장하고 Google 인가 URL로 리다이렉트한다.
 - [ ] `GET /api/auth/google/callback`이 `state` 서명·만료 및 PKCE를 검증한 뒤 주입 가능한 OAuth 클라이언트 어댑터로 토큰 교환 및 사용자 정보를 조회하며, `email_verified`가 거짓이거나 화이트리스트에 없는 계정은 `403`으로 차단한다.
