@@ -382,4 +382,280 @@ def test_dev_and_e2e_auth_bypass_boundary(monkeypatch):
         app.dependency_overrides.pop(get_auth_settings, None)
 
 
+def _build_prod_oauth_config(
+    *,
+    session_cookie_secure: bool = True,
+    configured: bool = True,
+):
+    """OAuth 테스트용 운영 AuthConfig 인스턴스를 생성합니다."""
+    from src.backend.config import AuthConfig
+
+    if not configured:
+        return AuthConfig(google_client_id="", google_redirect_uri="", oauth_state_secret="")
+    return AuthConfig(
+        google_client_id="google-client-123",
+        google_client_secret="google-secret-456",
+        google_redirect_uri="https://asset.example.com/api/auth/google/callback",
+        oauth_state_secret="super-secret-hmac-key",
+        session_cookie_secure=session_cookie_secure,
+        session_ttl_days=180,
+        admin_emails=["admin@example.com"],
+    )
+
+
+def _override_auth_dependencies(monkeypatch, auth_cfg, oauth_client=None):
+    """운영 환경 변수 및 인증/OAuth 의존성을 테스트용으로 설정하는 컨텍스트 매니저를 반환합니다."""
+    from contextlib import contextmanager
+    from src.backend.adapters.google_oauth import get_google_oauth_client
+    from src.backend.main import app
+    from src.backend.services.auth_service import get_auth_settings
+
+    @contextmanager
+    def _ctx():
+        monkeypatch.setenv("APP_ENV", "production")
+        app.dependency_overrides[get_auth_settings] = lambda: auth_cfg
+        if oauth_client is not None:
+            app.dependency_overrides[get_google_oauth_client] = lambda: oauth_client
+        try:
+            yield
+        finally:
+            app.dependency_overrides.pop(get_auth_settings, None)
+            if oauth_client is not None:
+                app.dependency_overrides.pop(get_google_oauth_client, None)
+
+    return _ctx()
+
+
+def test_google_oauth_login_generates_pkce_and_signed_state_cookie(monkeypatch):
+    """GET /api/auth/google/login이 PKCE(S256) 및 서명된 state 쿠키를 생성해 Google 인가 URL로 리다이렉트하는지 검증합니다."""
+    from urllib.parse import parse_qs, urlparse
+    from fastapi.testclient import TestClient
+    from src.backend.main import app
+
+    auth_cfg = _build_prod_oauth_config(session_cookie_secure=True)
+    with _override_auth_dependencies(monkeypatch, auth_cfg):
+        client = TestClient(app)
+        resp = client.get("/api/auth/google/login", follow_redirects=False)
+        assert resp.status_code in (302, 307)
+
+        location = resp.headers["location"]
+        parsed = urlparse(location)
+        assert parsed.scheme == "https"
+        assert parsed.netloc == "accounts.google.com"
+        assert parsed.path == "/o/oauth2/v2/auth"
+
+        qs = parse_qs(parsed.query)
+        assert qs["client_id"] == ["google-client-123"]
+        assert qs["redirect_uri"] == ["https://asset.example.com/api/auth/google/callback"]
+        assert qs["response_type"] == ["code"]
+        assert qs["code_challenge_method"] == ["S256"]
+        assert len(qs["code_challenge"][0]) >= 43
+        assert len(qs["state"][0]) >= 16
+        assert "openid" in qs["scope"][0]
+        assert "email" in qs["scope"][0]
+
+        set_cookie = resp.headers.get("set-cookie", "")
+        assert "assetmanager_oauth_state=" in set_cookie
+        assert "HttpOnly" in set_cookie
+        assert "SameSite=lax" in set_cookie.lower().replace("samesite=lax", "SameSite=lax")
+        assert "Secure" in set_cookie
+
+
+def test_google_oauth_login_fails_closed_when_oauth_unconfigured(monkeypatch):
+    """OAuth 필수 설정이 누락된 경우 GET /api/auth/google/login이 503으로 차단되는지 검증합니다."""
+    from fastapi.testclient import TestClient
+    from src.backend.main import app
+
+    auth_cfg = _build_prod_oauth_config(configured=False)
+    with _override_auth_dependencies(monkeypatch, auth_cfg):
+        client = TestClient(app)
+        resp = client.get("/api/auth/google/login", follow_redirects=False)
+        assert resp.status_code == 503
+
+
+def test_google_oauth_callback_pkce_success_issues_session_cookie(db_session, monkeypatch):
+    """Fake OAuth 어댑터 심으로 login -> callback PKCE 검증, 세션 생성 및 쿠키 발급 후 / 리다이렉트를 검증합니다."""
+    import base64
+    import hashlib
+    from urllib.parse import parse_qs, urlparse
+    from fastapi.testclient import TestClient
+    from src.backend.adapters.google_oauth import GoogleUserInfo
+    from src.backend.main import app
+    from src.backend.models import AuthSession
+
+    auth_cfg = _build_prod_oauth_config(session_cookie_secure=True)
+    captured_calls = []
+
+    class FakeGoogleOAuthClient:
+        async def exchange_code(self, *, code, code_verifier, redirect_uri, client_id, client_secret):
+            captured_calls.append({
+                "code": code,
+                "code_verifier": code_verifier,
+                "redirect_uri": redirect_uri,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            })
+            return {"access_token": "fake-access-token"}
+
+        async def fetch_userinfo(self, *, access_token):
+            assert access_token == "fake-access-token"
+            return GoogleUserInfo(
+                email="Admin@Example.com",
+                email_verified=True,
+                name="홍길동",
+                picture="https://example.com/avatar.png",
+            )
+
+    with _override_auth_dependencies(monkeypatch, auth_cfg, FakeGoogleOAuthClient()):
+        client = TestClient(app, base_url="https://testserver")
+        login_resp = client.get("/api/auth/google/login", follow_redirects=False)
+        assert login_resp.status_code == 302
+        qs = parse_qs(urlparse(login_resp.headers["location"]).query)
+        state = qs["state"][0]
+        code_challenge = qs["code_challenge"][0]
+
+        callback_resp = client.get(
+            "/api/auth/google/callback",
+            params={"code": "auth-code-xyz", "state": state},
+            follow_redirects=False,
+        )
+        assert callback_resp.status_code in (302, 307)
+        assert callback_resp.headers["location"] == "/"
+
+        # PKCE code_verifier -> S256(code_verifier) == code_challenge 일치 검증
+        assert len(captured_calls) == 1
+        verifier = captured_calls[0]["code_verifier"]
+        computed_challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode("ascii")).digest()
+        ).rstrip(b"=").decode("ascii")
+        assert computed_challenge == code_challenge
+        assert captured_calls[0]["code"] == "auth-code-xyz"
+
+        # 세션 쿠키 발급 및 DB 레코드 생성 확인
+        set_cookies = callback_resp.headers.get_list("set-cookie")
+        session_cookie_headers = [h for h in set_cookies if h.startswith("assetmanager_session=")]
+        assert len(session_cookie_headers) == 1
+        assert "HttpOnly" in session_cookie_headers[0]
+        assert "Secure" in session_cookie_headers[0]
+        assert "samesite=lax" in session_cookie_headers[0].lower()
+
+        assert db_session.query(AuthSession).count() == 1
+        me_resp = client.get("/api/auth/me")
+        assert me_resp.status_code == 200
+        assert me_resp.json()["authenticated"] is True
+        assert me_resp.json()["email"] == "admin@example.com"
+        assert me_resp.json()["role"] == "admin"
+
+
+def test_google_oauth_callback_rejects_tampered_state_unverified_and_non_whitelisted(db_session, monkeypatch):
+    """state 변조/누락(400), email_verified=False(403), 비화이트리스트 계정(403)을 차단하는지 검증합니다."""
+    from urllib.parse import parse_qs, urlparse
+    from fastapi.testclient import TestClient
+    from src.backend.adapters.google_oauth import GoogleUserInfo
+    from src.backend.main import app
+    from src.backend.models import AuthSession
+
+    auth_cfg = _build_prod_oauth_config(session_cookie_secure=False)
+    user_to_return = GoogleUserInfo(
+        email="admin@example.com",
+        email_verified=False,
+        name="미인증",
+    )
+
+    class ConfigurableFakeOAuthClient:
+        async def exchange_code(self, **_kwargs):
+            return {"access_token": "tok"}
+
+        async def fetch_userinfo(self, **_kwargs):
+            return user_to_return
+
+    with _override_auth_dependencies(monkeypatch, auth_cfg, ConfigurableFakeOAuthClient()):
+        client = TestClient(app)
+
+        def _login_and_get_state() -> str:
+            login_resp = client.get("/api/auth/google/login", follow_redirects=False)
+            return parse_qs(urlparse(login_resp.headers["location"]).query)["state"][0]
+
+        # 1. state 쿠키 없이 콜백 호출 -> 400
+        resp_no_cookie = client.get(
+            "/api/auth/google/callback",
+            params={"code": "c1", "state": "missing-cookie-state"},
+            follow_redirects=False,
+        )
+        assert resp_no_cookie.status_code == 400
+
+        # 2. 로그인 후 변조된 state로 콜백 호출 -> 400
+        valid_state = _login_and_get_state()
+        resp_bad_state = client.get(
+            "/api/auth/google/callback",
+            params={"code": "c1", "state": valid_state + "-tampered"},
+            follow_redirects=False,
+        )
+        assert resp_bad_state.status_code == 400
+
+        # 3. email_verified=False -> 403
+        state2 = _login_and_get_state()
+        resp_unverified = client.get(
+            "/api/auth/google/callback",
+            params={"code": "c2", "state": state2},
+            follow_redirects=False,
+        )
+        assert resp_unverified.status_code == 403
+
+        # 4. 화이트리스트 미등록 이메일 -> 403
+        user_to_return = GoogleUserInfo(
+            email="outsider@example.com",
+            email_verified=True,
+            name="외부인",
+        )
+        state3 = _login_and_get_state()
+        resp_outsider = client.get(
+            "/api/auth/google/callback",
+            params={"code": "c3", "state": state3},
+            follow_redirects=False,
+        )
+        assert resp_outsider.status_code == 403
+
+        assert db_session.query(AuthSession).count() == 0
+
+
+def test_auth_endpoints_ip_sliding_window_rate_limit():
+    """/api/auth/* 엔드포인트에 IP 기반 슬라이딩 윈도우 Rate Limiting(429)이 적용되는지 검증합니다."""
+    from fastapi.testclient import TestClient
+    from src.backend.main import app
+    from src.backend.services.rate_limiter import SlidingWindowRateLimiter, get_auth_rate_limiter
+
+    now = [1000.0]
+    limiter = SlidingWindowRateLimiter(
+        max_requests=3,
+        window_seconds=60.0,
+        clock=lambda: now[0],
+    )
+    app.dependency_overrides[get_auth_rate_limiter] = lambda: limiter
+
+    try:
+        client = TestClient(app)
+        ip1_headers = {"X-Forwarded-For": "203.0.113.10"}
+        ip2_headers = {"X-Forwarded-For": "203.0.113.11"}
+
+        for _ in range(3):
+            assert client.get("/api/auth/me", headers=ip1_headers).status_code == 200
+
+        # 4번째 요청은 429 차단
+        blocked = client.get("/api/auth/me", headers=ip1_headers)
+        assert blocked.status_code == 429
+
+        # 다른 IP는 독립적으로 허용
+        assert client.get("/api/auth/me", headers=ip2_headers).status_code == 200
+
+        # 윈도우 경과 후 다시 허용
+        now[0] += 61.0
+        assert client.get("/api/auth/me", headers=ip1_headers).status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_auth_rate_limiter, None)
+
+
+
+
+
 

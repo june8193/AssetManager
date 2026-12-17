@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Eye, EyeOff, RefreshCw } from 'lucide-react';
+import { Eye, EyeOff, LogOut, RefreshCw } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
 import { useMasking } from '../../contexts/MaskingContext';
 import { systemService } from '../../services/systemService';
 
@@ -11,6 +12,7 @@ import { systemService } from '../../services/systemService';
  */
 export default function MobileSettingsPage() {
   const { isMasked, toggleMasking } = useMasking();
+  const { user, logout } = useAuth();
 
   const [healthStatus, setHealthStatus] = useState('checking'); // 'online' | 'offline' | 'checking'
   const [latency, setLatency] = useState(null);
@@ -182,6 +184,25 @@ export default function MobileSettingsPage() {
         <div className="p-3 rounded-xl bg-[#F9FAFB] text-[11px] text-[#6B7684] leading-relaxed">
           모바일 브라우저 및 PWA 환경에서는 자산 데이터의 안전한 보호를 위해 읽기 전용으로 동작합니다. 계좌 생성, 거래내역 수정 및 DB 관리는 PC 데스크톱 웹 환경을 이용해 주세요.
         </div>
+      </section>
+
+      {/* 4. 계정 및 로그아웃 */}
+      <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3">
+        <h2 className="text-[15px] font-bold text-[#191F28]">계정 및 세션</h2>
+        {user?.email && (
+          <div className="flex items-center justify-between text-xs py-1">
+            <span className="text-[#8B95A1]">로그인 계정</span>
+            <span className="font-semibold text-[#191F28] truncate max-w-[200px]">{user.email}</span>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={logout}
+          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#FFF0F1] hover:bg-[#FFE2E4] active:scale-[0.99] text-[#F04452] text-xs font-semibold transition-all"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>로그아웃</span>
+        </button>
       </section>
     </div>
   );

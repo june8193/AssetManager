@@ -2,12 +2,17 @@
 """사용자 인증 세션 및 Fail-Closed 접근 제어 서비스 모듈입니다."""
 
 from dataclasses import dataclass
+import base64
 import datetime
 import hashlib
+import hmac
+import json
 import os
 import secrets
 import sys
+import time
 from typing import Literal
+from urllib.parse import urlencode
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
@@ -23,6 +28,10 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
     "/api/auth/google/callback",
     "/api/health",
 })
+
+OAUTH_STATE_COOKIE_NAME = "assetmanager_oauth_state"
+OAUTH_STATE_TTL_SECONDS = 600
+GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 
 
 AuthRole = Literal["admin", "viewer"]
@@ -297,3 +306,133 @@ def require_api_auth(
 
     request.state.auth = auth_ctx
     return auth_ctx
+
+
+def _b64url_encode(data: bytes) -> str:
+    """패딩 없는 Base64URL 문자열로 인코딩합니다."""
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(encoded: str) -> bytes:
+    """패딩 없는 Base64URL 문자열을 디코딩합니다."""
+    padding = "=" * (-len(encoded) % 4)
+    return base64.urlsafe_b64decode((encoded + padding).encode("ascii"))
+
+
+def create_pkce_pair() -> tuple[str, str]:
+    """PKCE S256 code_verifier와 code_challenge 쌍을 생성합니다.
+
+    Returns:
+        (code_verifier, code_challenge) 튜플
+    """
+    code_verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    code_challenge = _b64url_encode(digest)
+    return code_verifier, code_challenge
+
+
+def sign_oauth_state_payload(
+    state: str,
+    code_verifier: str,
+    secret: str,
+    now_ts: int | None = None,
+) -> str:
+    """OAuth state와 PKCE code_verifier를 HMAC-SHA256으로 서명한 쿠키 값을 생성합니다.
+
+    Args:
+        state: CSRF 방지용 state 문자열
+        code_verifier: PKCE code_verifier 원문
+        secret: 서명용 HMAC 비밀키
+        now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+
+    Returns:
+        `<base64url_payload>.<base64url_signature>` 형식 문자열
+    """
+    issued_at = int(time.time()) if now_ts is None else int(now_ts)
+    payload = {
+        "state": state,
+        "code_verifier": code_verifier,
+        "exp": issued_at + OAUTH_STATE_TTL_SECONDS,
+    }
+    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload_b64}.{_b64url_encode(sig)}"
+
+
+def verify_oauth_state_payload(
+    cookie_value: str | None,
+    expected_state: str | None,
+    secret: str,
+    now_ts: int | None = None,
+) -> str | None:
+    """서명된 OAuth state 쿠키를 검증하고 일치하는 PKCE code_verifier를 반환합니다.
+
+    Args:
+        cookie_value: 요청 쿠키에서 추출한 서명 문자열
+        expected_state: 콜백 쿼리 파라미터로 전달된 state
+        secret: 서명 검증용 HMAC 비밀키
+        now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+
+    Returns:
+        검증 성공 시 code_verifier 문자열, 실패 시 None
+    """
+    if not cookie_value or not expected_state or not secret or "." not in cookie_value:
+        return None
+
+    try:
+        payload_b64, sig_b64 = cookie_value.split(".", 1)
+        expected_sig = hmac.new(
+            secret.encode("utf-8"),
+            payload_b64.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        if not hmac.compare_digest(sig_b64, _b64url_encode(expected_sig)):
+            return None
+
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        if not isinstance(payload, dict):
+            return None
+
+        current_ts = int(time.time()) if now_ts is None else int(now_ts)
+        exp = int(payload.get("exp", 0))
+        if exp < current_ts:
+            return None
+
+        stored_state = payload.get("state")
+        code_verifier = payload.get("code_verifier")
+        if not isinstance(stored_state, str) or not isinstance(code_verifier, str):
+            return None
+        if not hmac.compare_digest(stored_state, expected_state):
+            return None
+        return code_verifier
+    except Exception:
+        return None
+
+
+def build_google_authorize_url(
+    auth_config: AuthConfig,
+    state: str,
+    code_challenge: str,
+) -> str:
+    """Google OAuth 2.0 인가 엔드포인트 리다이렉트 URL을 생성합니다.
+
+    Args:
+        auth_config: OAuth 클라이언트 설정
+        state: CSRF 방지용 state
+        code_challenge: PKCE S256 code_challenge
+
+    Returns:
+        쿼리 파라미터가 포함된 Google 인가 URL
+    """
+    params = {
+        "client_id": auth_config.google_client_id.strip(),
+        "redirect_uri": auth_config.google_redirect_uri.strip(),
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    return f"{GOOGLE_AUTH_ENDPOINT}?{urlencode(params)}"

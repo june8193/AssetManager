@@ -3,6 +3,30 @@
  */
 import { API_BASE_URL } from '../config';
 
+const unauthorizedListeners = new Set();
+
+/**
+ * 401 Unauthorized 응답 수신 시 호출될 전역 리스너를 등록합니다.
+ * @param {() => void} listener - 401 발생 시 실행할 콜백
+ * @returns {() => void} 구독 해제 함수
+ */
+export function subscribeUnauthorized(listener) {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorized() {
+  for (const listener of unauthorizedListeners) {
+    try {
+      listener();
+    } catch {
+      // 리스너 내부 오류가 API 에러 전파를 방해하지 않도록 격리
+    }
+  }
+}
+
 /**
  * API 요청 실패 시 발생하는 커스텀 에러 클래스
  */
@@ -162,6 +186,10 @@ async function request(path, options = {}) {
       const message = typeof detail === 'string' 
         ? detail 
         : (typeof detail === 'object' ? JSON.stringify(detail) : `HTTP ${response.status}`);
+
+      if (response.status === 401) {
+        notifyUnauthorized();
+      }
 
       throw new ApiError(message, response.status, detail, parsed);
     }

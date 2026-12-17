@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { apiClient, ApiError, getApiErrorMessage } from './apiClient';
+import { apiClient, ApiError, getApiErrorMessage, subscribeUnauthorized } from './apiClient';
 
 describe('ApiError', () => {
   it('상태 코드, detail 메시지, data를 포함하는 ApiError 인스턴스를 생성한다', () => {
@@ -259,6 +259,26 @@ describe('apiClient', () => {
       });
 
       await expect(apiClient.get('/timeout-endpoint', null, { timeout: 20 })).rejects.toThrow();
+    });
+
+    it('401 응답 수신 시 등록된 unauthorized 리스너를 호출한 뒤 ApiError를 throw한다', async () => {
+      const listener = vi.fn();
+      const unsubscribe = subscribeUnauthorized(listener);
+
+      globalThis.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: vi.fn().mockResolvedValueOnce(JSON.stringify({ detail: '인증이 필요합니다.' })),
+      });
+
+      try {
+        await expect(apiClient.get('/api/accounts')).rejects.toMatchObject({ status: 401 });
+        expect(listener).toHaveBeenCalledTimes(1);
+      } finally {
+        unsubscribe();
+      }
     });
   });
 });

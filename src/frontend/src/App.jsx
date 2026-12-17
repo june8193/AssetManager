@@ -1,7 +1,9 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { MaskingProvider } from './contexts/MaskingContext';
 import useIsMobile from './hooks/useIsMobile';
 import Sidebar from './components/Sidebar';
+import LoginPage from './components/auth/LoginPage';
 import MobileLayout from './components/mobile/MobileLayout';
 import MobileRouteGuard from './components/mobile/MobileRouteGuard';
 import DashboardPage from './pages/DashboardPage';
@@ -90,15 +92,36 @@ function DesktopAppRoutes() {
   );
 }
 
-function App() {
+function AppGate() {
   const isMobile = useIsMobile();
+  const { status } = useAuth();
 
+  if (status === 'loading') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
+        인증 상태 확인 중...
+      </div>
+    );
+  }
+
+  if (status !== 'authenticated') {
+    return <LoginPage />;
+  }
+
+  return (
+    <MaskingProvider>
+      {isMobile ? <MobileAppRoutes /> : <DesktopAppRoutes />}
+    </MaskingProvider>
+  );
+}
+
+function App() {
   return (
     <Router>
       <TitleManager />
-      <MaskingProvider>
-        {isMobile ? <MobileAppRoutes /> : <DesktopAppRoutes />}
-      </MaskingProvider>
+      <AuthProvider>
+        <AppGate />
+      </AuthProvider>
     </Router>
   );
 }

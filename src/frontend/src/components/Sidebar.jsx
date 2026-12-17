@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, LayoutDashboard, Database, Menu, ChevronLeft, Link as LinkIcon, Eye, EyeOff, Calculator, ChevronDown, ChevronUp, TrendingUp, PieChart, DollarSign, Server, Receipt, ShieldCheck } from 'lucide-react';
+import { Activity, LayoutDashboard, Database, Menu, ChevronLeft, Link as LinkIcon, Eye, EyeOff, Calculator, ChevronDown, ChevronUp, TrendingUp, PieChart, DollarSign, Server, Receipt, ShieldCheck, LogOut } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { useMasking } from '../contexts/MaskingContext';
 
 /**
@@ -60,6 +61,7 @@ const Sidebar = () => {
   const [openMenus, setOpenMenus] = useState({});
   const location = useLocation();
   const { isMasked, toggleMasking } = useMasking();
+  const { user, logout } = useAuth();
 
   const isActive = (path) => {
     if (!path) return false;
@@ -195,6 +197,25 @@ const Sidebar = () => {
         >
           {isMasked ? <EyeOff size={20} className="flex-shrink-0" /> : <Eye size={20} className="flex-shrink-0" />}
           {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">{isMasked ? "모자이크 해제" : "모자이크 설정"}</span>}
+        </button>
+
+        {user?.email && isOpen && (
+          <div className="px-3 py-1.5 text-xs text-slate-500 truncate" title={user.email}>
+            {user.email}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={logout}
+          className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-600 transition-all ${
+            !isOpen && 'justify-center'
+          }`}
+          title={!isOpen ? '로그아웃' : ''}
+          aria-label="로그아웃"
+        >
+          <LogOut size={20} className="flex-shrink-0" />
+          {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">로그아웃</span>}
         </button>
 
       </div>
