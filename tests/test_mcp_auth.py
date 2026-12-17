@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from src.asset_query import AssetQueryError, HttpAssetQueryAdapter
 from src.backend.config import AuthConfig
 from src.backend.main import app
+from src.backend.routers import system as system_router
 from src.backend.services.auth_service import get_auth_settings
 
 
@@ -142,10 +143,12 @@ def test_mcp_api_key_blocks_settings_restart_and_all_mutations(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_http_adapter_sends_api_key_and_enforces_scope_via_asgi_transport(monkeypatch):
+async def test_http_adapter_sends_api_key_and_enforces_scope_via_asgi_transport(monkeypatch, tmp_path):
     """HttpAssetQueryAdapter가 ASSET_MANAGER_API_KEY를 X-API-Key로 전송하고 허용/차단 경계를 통과하는지 검증합니다."""
     auth_cfg = _build_prod_mcp_config(mcp_api_key="mcp-secret-key-12345")
     monkeypatch.setenv("APP_ENV", "production")
+    (tmp_path / "pm2-err.log").write_text("2026-12-18 INFO test log\n", encoding="utf-8")
+    monkeypatch.setattr(system_router, "ALLOWED_LOG_DIRS", [tmp_path.resolve()])
     app.dependency_overrides[get_auth_settings] = lambda: auth_cfg
 
     transport = httpx.ASGITransport(app=app)
