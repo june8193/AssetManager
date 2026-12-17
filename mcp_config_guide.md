@@ -24,8 +24,9 @@
 
 상황에 맞는 설정을 복사하여 해당 경로의 `mcp_config.json`에 붙여넣어 사용하세요.
 
-### 방법 A: 상대 경로 방식 (프로젝트 로컬 `.agents/mcp_config.json` 용)
-* 프로젝트 루트가 작업 디렉터리(`cwd`)로 동작하며, 실행 명령어 또한 로컬에서 기동될 때 최적의 방법입니다.
+### 방법 A: 로컬 개발 환경 (프로젝트 로컬 `.agents/mcp_config.json` 용)
+* 프로젝트 루트가 작업 디렉터리(`cwd`)로 동작하며, 로컬에서 개발 서버(`uv run scripts/dev.py`)를 기동할 때 사용합니다.
+* 운영/인증 활성화 환경과 동일하게 검증하려면 `ASSET_MANAGER_API_KEY`를 함께 지정하세요 (`DEV_AUTH_BYPASS=true` 개발 환경에서는 생략 가능).
 
 ```json
 {
@@ -37,7 +38,8 @@
         "src/mcp/main.py"
       ],
       "env": {
-        "MCP_BACKEND_URL": "http://localhost:8000",
+        "ASSET_MANAGER_API_URL": "http://localhost:8000",
+        "ASSET_MANAGER_API_KEY": "<선택사항_로컬_개발용_API_KEY>",
         "PYTHONPATH": "."
       }
     }
@@ -45,8 +47,9 @@
 }
 ```
 
-### 방법 B: 원격 서버 PC 접속 방식 (개발용 개인 노트북에서 실용 서버 DB/로그 조회 시)
-* 개인 노트북에서 개발할 때 서버 PC(운영 DB가 위치한 PC)의 IP 주소(예: `http://192.168.x.x:8000`)를 `MCP_BACKEND_URL`로 지정합니다.
+### 방법 B: 퍼블릭 Tailscale Funnel 원격 연동 방식 (운영 서버 DB/로그/자산 조회 시)
+* Tailscale Funnel 퍼블릭 URL(`https://seongeuns-macbook-air.tail9df66b.ts.net`)을 통해 원격 PC나 전역 설정에서 운영 AssetManager 백엔드에 안전하게 접속할 때 사용합니다.
+* 운영 백엔드는 `X-API-Key` 헤더 상수 시간 검증으로 인증하며, **데스크탑 시스템 설정 → 접근 권한 및 인증 관리**에서 발급한 `mcp_api_key`를 `ASSET_MANAGER_API_KEY`에 입력해야 합니다 (`MCP_BACKEND_URL`은 하위 호환용으로 계속 지원됩니다).
 
 ```json
 {
@@ -58,13 +61,16 @@
         "src/mcp/main.py"
       ],
       "env": {
-        "MCP_BACKEND_URL": "http://192.168.0.10:8000",
+        "ASSET_MANAGER_API_URL": "https://seongeuns-macbook-air.tail9df66b.ts.net",
+        "ASSET_MANAGER_API_KEY": "<발급받은_MCP_API_KEY>",
         "PYTHONPATH": "."
       }
     }
   }
 }
 ```
+
+> **참고 (최소 권한 보안 스코프)**: `ASSET_MANAGER_API_KEY`로 인증된 MCP 클라이언트는 조회(`GET`), 시세 갱신(`POST /api/dashboard/refresh`), Read-Only DB 탐색/SELECT 쿼리 및 시스템 로그 조회만 허용됩니다. 시스템 설정 조회/수정(`/api/v1/system/settings*`), 서버 재시작(`/api/v1/system/restart`), 자산·거래·지출·관심종목 등의 모든 쓰기·삭제 요청은 백엔드에서 `403 Forbidden`으로 차단됩니다.
 
 ---
 

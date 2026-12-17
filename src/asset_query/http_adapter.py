@@ -69,6 +69,20 @@ def resolve_backend_base_url(base_url: str | None = None) -> str:
     return raw.rstrip("/")
 
 
+def resolve_backend_api_key(api_key: str | None = None) -> str | None:
+    """설정 인자 또는 ASSET_MANAGER_API_KEY 환경변수로부터 MCP API Key를 결정합니다.
+
+    Args:
+        api_key: 명시적으로 전달된 API Key
+
+    Returns:
+        공백이 제거된 API Key 문자열 또는 미설정 시 None
+    """
+    raw = api_key if api_key is not None else os.getenv("ASSET_MANAGER_API_KEY")
+    cleaned = (raw or "").strip()
+    return cleaned or None
+
+
 class HttpAssetQueryAdapter:
     """FastAPI 백엔드와 단일 커넥션 풀로 통신하는 원격 HTTP 어댑터입니다."""
 
@@ -77,6 +91,7 @@ class HttpAssetQueryAdapter:
         base_url: str | None = None,
         timeout: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        api_key: str | None = None,
     ):
         """HttpAssetQueryAdapter를 초기화합니다.
 
@@ -84,16 +99,28 @@ class HttpAssetQueryAdapter:
             base_url: 백엔드 API 베이스 URL (생략 시 환경변수/기본값 사용)
             timeout: HTTP 요청 타임아웃(초)
             transport: 테스트용 커스텀 httpx 트랜스포트 (예: ``httpx.ASGITransport``)
+            api_key: X-API-Key 헤더로 전송할 API Key (생략 시 ``ASSET_MANAGER_API_KEY`` 사용)
         """
         self._base_url = base_url
         self.timeout = timeout
         self._transport = transport
+        self._api_key = api_key
         self._client: httpx.AsyncClient | None = None
 
     @property
     def base_url(self) -> str:
         """현재 적용되는 백엔드 베이스 URL을 반환합니다."""
         return resolve_backend_base_url(self._base_url)
+
+    @property
+    def api_key(self) -> str | None:
+        """현재 적용되는 MCP API Key를 반환합니다."""
+        return resolve_backend_api_key(self._api_key)
+
+    def _build_headers(self) -> dict[str, str] | None:
+        """설정된 API Key가 존재하면 X-API-Key 요청 헤더를 생성합니다."""
+        key = self.api_key
+        return {"X-API-Key": key} if key else None
 
     def _get_client(self) -> httpx.AsyncClient:
         """재사용 가능한 AsyncClient 커넥션 풀을 반환합니다."""
@@ -123,17 +150,25 @@ class HttpAssetQueryAdapter:
             ) from exc
         raise AssetQueryError(f"알 수 없는 오류 발생: {exc}") from exc
 
-    async def get_json(
+    async def _request_json(
         self,
+        method: str,
         endpoint: str,
         params: dict[str, Any] | None = None,
+        json_data: dict[str, Any] | None = None,
         response_model: Optional[Type[T]] = None,
     ) -> Any:
-        """HTTP GET 요청을 수행하고 JSON 또는 Pydantic 모델로 반환합니다."""
+        """공통 HTTP JSON 요청을 수행하고 응답을 검증·반환합니다."""
         url = f"{self.base_url}/{endpoint.lstrip('/')}"
         client = self._get_client()
         try:
-            response = await client.get(url, params=params)
+            response = await client.request(
+                method,
+                url,
+                params=params,
+                json=json_data,
+                headers=self._build_headers(),
+            )
             response.raise_for_status()
             data = response.json()
             if response_model is not None:
@@ -141,6 +176,17 @@ class HttpAssetQueryAdapter:
             return data
         except Exception as exc:
             self._handle_exception(exc)
+
+    async def get_json(
+        self,
+        endpoint: str,
+        params: dict[str, Any] | None = None,
+        response_model: Optional[Type[T]] = None,
+    ) -> Any:
+        """HTTP GET 요청을 수행하고 JSON 또는 Pydantic 모델로 반환합니다."""
+        return await self._request_json(
+            "GET", endpoint, params=params, response_model=response_model
+        )
 
     async def post_json(
         self,
@@ -150,17 +196,9 @@ class HttpAssetQueryAdapter:
         response_model: Optional[Type[T]] = None,
     ) -> Any:
         """HTTP POST 요청을 수행하고 JSON 또는 Pydantic 모델로 반환합니다."""
-        url = f"{self.base_url}/{endpoint.lstrip('/')}"
-        client = self._get_client()
-        try:
-            response = await client.post(url, params=params, json=json_data)
-            response.raise_for_status()
-            data = response.json()
-            if response_model is not None:
-                return response_model.model_validate(data)
-            return data
-        except Exception as exc:
-            self._handle_exception(exc)
+        return await self._request_json(
+            "POST", endpoint, params=params, json_data=json_data, response_model=response_model
+        )
 
     # ------------------------------------------------------------------
     # AssetQueryPort 구현 메서드

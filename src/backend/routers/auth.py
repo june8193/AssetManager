@@ -2,6 +2,7 @@
 """인증 상태 조회 및 로그아웃 엔드포인트 라우터 모듈입니다."""
 
 import secrets
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -63,14 +64,14 @@ class LogoutResponse(BaseModel):
 class DevRoleSwitchRequest(BaseModel):
     """POST /api/auth/dev/role 요청 스키마입니다."""
 
-    role: AuthRole
+    role: Literal["admin", "viewer"]
 
 
 class DevRoleSwitchResponse(BaseModel):
     """POST /api/auth/dev/role 응답 스키마입니다."""
 
     status: str
-    role: AuthRole
+    role: Literal["admin", "viewer"]
     dev_role_switcher_enabled: bool
 
 

@@ -32,6 +32,7 @@ PUBLIC_API_PATHS: frozenset[str] = frozenset({
 
 DEV_ROLE_COOKIE_NAME = "assetmanager_dev_role"
 DEV_ROLE_HEADER_NAME = "X-Dev-Role"
+MCP_API_KEY_HEADER_NAME = "X-API-Key"
 
 VIEWER_ALLOWED_POST_PATHS: frozenset[str] = frozenset({
     "/api/simulation/run",
@@ -44,13 +45,24 @@ SYSTEM_API_PREFIXES: tuple[str, ...] = (
     "/api/v1/system",
 )
 
+MCP_ALLOWED_POST_PATHS: frozenset[str] = frozenset({
+    "/api/dashboard/refresh",
+    "/api/system/db/query",
+    "/api/v1/system/db/query",
+})
+
+MCP_BLOCKED_PATH_PREFIXES: tuple[str, ...] = (
+    "/api/system/settings",
+    "/api/v1/system/settings",
+)
+
 OAUTH_STATE_COOKIE_NAME = "assetmanager_oauth_state"
 OAUTH_STATE_TTL_SECONDS = 600
 GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 
 
-AuthRole = Literal["admin", "viewer"]
-AuthMethod = Literal["session", "dev_bypass"]
+AuthRole = Literal["admin", "viewer", "mcp"]
+AuthMethod = Literal["session", "dev_bypass", "mcp_api_key"]
 AppEnv = Literal["production", "development", "e2e", "pytest"]
 
 
@@ -236,7 +248,7 @@ def is_dev_role_switcher_enabled(
     return current_env in ("development", "e2e") and bool(auth_config.dev_auth_bypass)
 
 
-def _resolve_dev_bypass_role(request: Request) -> AuthRole:
+def _resolve_dev_bypass_role(request: Request) -> Literal["admin", "viewer"]:
     """개발/E2E 우회 요청의 헤더 또는 쿠키에서 전환된 역할을 해석합니다."""
     header_role = (request.headers.get(DEV_ROLE_HEADER_NAME) or "").strip().lower()
     cookie_role = (request.cookies.get(DEV_ROLE_COOKIE_NAME) or "").strip().lower()
@@ -244,12 +256,41 @@ def _resolve_dev_bypass_role(request: Request) -> AuthRole:
     return "viewer" if candidate == "viewer" else "admin"
 
 
+def authenticate_mcp_api_key(
+    provided_key: str | None,
+    auth_config: AuthConfig,
+) -> AuthContext | None:
+    """X-API-Key 헤더 값을 상수 시간 비교로 검증하여 MCP 인증 컨텍스트를 반환합니다.
+
+    Args:
+        provided_key: 요청 헤더에서 추출한 API Key 문자열
+        auth_config: 현재 AuthConfig 설정
+
+    Returns:
+        유효한 키이면 role='mcp' AuthContext, 미설정·누락·불일치 시 None
+    """
+    expected_key = (auth_config.mcp_api_key or "").strip()
+    candidate = (provided_key or "").strip()
+    if not expected_key or not candidate:
+        return None
+    if not hmac.compare_digest(candidate, expected_key):
+        return None
+    return AuthContext(
+        authenticated=True,
+        email=None,
+        name="MCP API Client",
+        picture=None,
+        role="mcp",
+        auth_method="mcp_api_key",
+    )
+
+
 def resolve_auth_context(
     request: Request,
     db: Session,
     auth_config: AuthConfig,
 ) -> AuthContext:
-    """HTTP 요청의 세션 쿠키 및 실행 환경에 따라 AuthContext를 해석합니다.
+    """HTTP 요청의 API Key, 세션 쿠키 및 실행 환경에 따라 AuthContext를 해석합니다.
 
     운영 환경(APP_ENV=production)에서는 어떠한 우회도 허용하지 않으며,
     필수 설정이 누락된 경우 미인증 상태를 반환합니다.
@@ -268,7 +309,15 @@ def resolve_auth_context(
     if app_env == "production" and not auth_config.is_production_configured():
         return AuthContext(authenticated=False)
 
-    # 1. 세션 쿠키 기반 인증 시도
+    # 1. X-API-Key 헤더가 명시된 경우 상수 시간 검증 우선 수행 (실패 시 우회 불가)
+    if MCP_API_KEY_HEADER_NAME in request.headers:
+        mcp_ctx = authenticate_mcp_api_key(
+            provided_key=request.headers.get(MCP_API_KEY_HEADER_NAME),
+            auth_config=auth_config,
+        )
+        return mcp_ctx if mcp_ctx is not None else AuthContext(authenticated=False)
+
+    # 2. 세션 쿠키 기반 인증 시도
     raw_token = request.cookies.get(auth_config.session_cookie_name)
     if raw_token:
         session_ctx = authenticate_session_token(db=db, raw_token=raw_token, auth_config=auth_config)
@@ -298,9 +347,14 @@ def resolve_auth_context(
     return AuthContext(authenticated=False)
 
 
+def _matches_path_prefix(path: str, prefixes: tuple[str, ...]) -> bool:
+    """요청 경로가 주어진 접두사 목록 중 하나와 일치하거나 하위 경로인지 판별합니다."""
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes)
+
+
 def is_system_api_path(path: str) -> bool:
     """요청 경로가 시스템 관리(/api/system/* 또는 /api/v1/system/*) 엔드포인트인지 판별합니다."""
-    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in SYSTEM_API_PREFIXES)
+    return _matches_path_prefix(path, SYSTEM_API_PREFIXES)
 
 
 def enforce_rbac(method: str, path: str, auth_ctx: AuthContext) -> None:
@@ -316,6 +370,22 @@ def enforce_rbac(method: str, path: str, auth_ctx: AuthContext) -> None:
     """
     if auth_ctx.role == "admin":
         return
+
+    if auth_ctx.role == "mcp":
+        if _matches_path_prefix(path, MCP_BLOCKED_PATH_PREFIXES):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="MCP API Key로는 시스템 설정 엔드포인트에 접근할 수 없습니다.",
+            )
+        upper_method = method.upper()
+        if upper_method in ("GET", "HEAD", "OPTIONS"):
+            return
+        if upper_method == "POST" and path in MCP_ALLOWED_POST_PATHS:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="MCP API Key로는 허용된 조회·시세 갱신·DB SELECT 쿼리 외 작업을 수행할 수 없습니다.",
+        )
 
     if auth_ctx.role == "viewer":
         if is_system_api_path(path):
