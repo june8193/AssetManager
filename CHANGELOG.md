@@ -5,6 +5,33 @@
 
 ---
 
+## [2.14.0] - 2026-12-18
+
+### Added
+- **Google OAuth 2.0 PKCE 로그인 및 Fail-Closed DB 세션 인증 추가** ([상세 스펙](.backlog/done/google-oauth-and-tailscale-public/spec.md))
+  - `settings.toml`의 `[auth]` 섹션 로더(환경변수 오버라이드 및 이메일 정규화), `auth_sessions` Alembic 마이그레이션, SHA-256 해시 세션 검증 및 운영(`APP_ENV=production`) Fail-Closed 글로벌 인증 가드 구현
+  - `GET /api/auth/google/login`·`/callback`(S256 PKCE, 서명된 `state`, IP 기반 슬라이딩 윈도우 Rate Limiting)과 `GET /api/auth/me`·`POST /api/auth/logout` 엔드포인트 추가
+  - 프론트엔드 전역 `AuthProvider`, 데스크탑·모바일 공통 로그인 게이트(`LoginPage`), `401` 세션 만료 자동 복구 및 로그아웃 버튼 연동
+- **Admin/Viewer RBAC 권한 제어 및 개발용 역할 전환기 추가** ([상세 스펙](.backlog/done/google-oauth-and-tailscale-public/spec.md))
+  - Viewer 역할은 일반 조회 `GET` 및 비파괴 시뮬레이션 계산(`POST /api/simulation/run*`)만 허용하고 `/api/system/*` 및 모든 쓰기 요청은 `403`으로 차단
+  - 데스크탑·모바일 UI에서 Viewer용 관리·편집 메뉴/버튼 숨김 및 비허용 경로 리다이렉트 적용, 개발/E2E 전용 원클릭 Admin/Viewer 역할 전환기(`POST /api/auth/dev/role`) 제공
+- **MCP API Key 최소 권한 인증 및 원격 HTTP 어댑터 연동 추가** ([상세 스펙](.backlog/done/google-oauth-and-tailscale-public/spec.md))
+  - `X-API-Key` 상수 시간(`hmac.compare_digest`) 검증 및 MCP 최소 권한 스코프(조회 `GET`, `/api/dashboard/refresh`, `/api/system/db/*`, `/api/system/logs` 허용, `/api/system/settings*`·재시작·쓰기 차단) 구현
+  - `HttpAssetQueryAdapter`에 `ASSET_MANAGER_API_KEY` 환경변수 헤더 자동 주입 연동 및 `mcp_config_guide.md` 퍼블릭 Tailscale URL 연동 가이드 갱신
+- **데스크탑 인증·권한 설정 및 MCP API Key 관리 UI 추가** ([상세 스펙](.backlog/done/google-oauth-and-tailscale-public/spec.md))
+  - 시스템 설정 화면에 `[auth]` 상태 확인(비밀키 마스킹), `admin_emails`/`viewer_emails` 편집(본인 Admin 자가 잠금 방지 및 제거된 이메일 활성 세션 즉시 폐기, `tomlkit` 주석·섹션 보존), MCP API Key 원클릭 발급·재발급(1회 원문 표시·복사) UI 추가
+- **Tailscale Funnel 전환 운영 가이드 및 설정 템플릿 추가** ([상세 스펙](.backlog/done/google-oauth-and-tailscale-public/spec.md))
+  - `settings.toml.example`에 `[auth]` 템플릿 및 `family-time`(:8443) 공존 안내 추가, `docs/guides/tailscale-funnel-cutover-guide.md` 전환·검증·롤백 절차 작성
+
+### Changed
+- **운영 환경 단일 포트(`8000`) 서빙 전환 및 웹/PWA 보안 강화** ([상세 스펙](.backlog/done/google-oauth-and-tailscale-public/spec.md))
+  - FastAPI(`8000`)가 빌드된 프론트엔드 정적 자산과 SPA fallback을 직접 서빙하도록 전환하고 미존재 `/api/*` 경로는 `404` JSON을 반환하도록 구성, `scripts/run_prod.py`에서 `vite preview` 기동 제거
+  - 모든 HTTP 응답에 보안 헤더(`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`) 추가 및 PWA Workbox의 `/api/` 런타임 캐시 제거
+- **릴리즈 스크립트 커밋 대상 개선**
+  - `release-assetmanager` 스킬의 릴리즈 커밋 대상에 `uv.lock`을 포함하고 `uv.lock` 프로젝트 버전을 동기화
+
+---
+
 ## [2.13.0] - 2026-12-10
 
 ### Added
