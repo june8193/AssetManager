@@ -6,11 +6,12 @@ import asyncio
 import os
 import sys
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import engine
 from .config import TelegramConfig, get_settings
+from .services.auth_service import require_api_auth
 from .telegram import (
     TelegramBot,
     TelegramClient,
@@ -20,6 +21,7 @@ from .telegram import (
 from .routers import (
     accounts,
     assets,
+    auth,
     transactions,
     snapshots,
     watchlist,
@@ -185,7 +187,11 @@ async def lifespan(app: FastAPI):
         await task_manager_instance.stop()
 
 
-app = FastAPI(title="AssetManager Backend API", lifespan=lifespan)
+app = FastAPI(
+    title="AssetManager Backend API",
+    lifespan=lifespan,
+    dependencies=[Depends(require_api_auth)],
+)
 
 # CORS 활성화 (Vite 개발 서버 및 사설 IP 대역 접속을 유연하게 허용)
 allow_origin_regex = (
@@ -202,6 +208,7 @@ app.add_middleware(
 )
 
 # 모듈화된 라우터 연결
+app.include_router(auth.router)
 app.include_router(accounts.router)
 app.include_router(assets.router)
 app.include_router(transactions.router)

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import tomllib
-from typing import Any
+from typing import Any, Literal
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +78,119 @@ class NaverConfig:
     client_secret: str = ""
 
 
+def normalize_email(email: str) -> str:
+    """이메일 문자열을 소문자 및 앞뒤 공백 제거 형태로 정규화합니다.
+
+    Args:
+        email: 원본 이메일 문자열
+
+    Returns:
+        정규화된 이메일 문자열
+    """
+    return email.strip().lower()
+
+
+def _normalize_email_list(raw_emails: list[Any] | str | None) -> list[str]:
+    """이메일 목록 또는 쉼표 구분 문자열을 중복 제거된 정규화 리스트로 변환합니다.
+
+    Args:
+        raw_emails: 문자열 리스트 또는 쉼표 구분 문자열
+
+    Returns:
+        정규화된 이메일 문자열 리스트
+    """
+    if raw_emails is None:
+        return []
+    items = raw_emails.split(",") if isinstance(raw_emails, str) else raw_emails
+    if not isinstance(items, list):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        cleaned = normalize_email(item)
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
+
+def _parse_bool(value: Any, default: bool) -> bool:
+    """불리언 또는 문자열 표현을 bool 값으로 변환합니다."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "t", "yes", "y")
+    return default
+
+
+@dataclass
+class AuthConfig:
+    """Google OAuth, 세션 쿠키, 화이트리스트 및 MCP API Key 설정 데이터 클래스입니다."""
+
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
+    session_cookie_name: str = "assetmanager_session"
+    session_ttl_days: int = 180
+    session_cookie_secure: bool = True
+    oauth_state_secret: str = ""
+    admin_emails: list[str] = field(default_factory=list)
+    viewer_emails: list[str] = field(default_factory=list)
+    mcp_api_key: str = ""
+    dev_auth_bypass: bool = False
+
+    def __post_init__(self) -> None:
+        """이메일 목록과 쿠키·TTL 설정값을 정규화합니다."""
+        self.admin_emails = _normalize_email_list(self.admin_emails)
+        self.viewer_emails = _normalize_email_list(self.viewer_emails)
+        self.session_cookie_name = (self.session_cookie_name or "assetmanager_session").strip()
+        try:
+            self.session_ttl_days = max(1, int(self.session_ttl_days))
+        except (ValueError, TypeError):
+            self.session_ttl_days = 180
+        self.session_cookie_secure = _parse_bool(self.session_cookie_secure, True)
+        self.dev_auth_bypass = _parse_bool(self.dev_auth_bypass, False)
+
+    def resolve_role(self, email: str | None) -> Literal["admin", "viewer"] | None:
+        """이메일 주소를 기반으로 현재 화이트리스트상의 역할을 판정합니다.
+
+        동일 이메일이 admin_emails와 viewer_emails에 모두 존재하면 admin을 우선합니다.
+
+        Args:
+            email: 판정할 사용자 이메일
+
+        Returns:
+            'admin', 'viewer' 또는 화이트리스트 미포함 시 None
+        """
+        if not email or not isinstance(email, str):
+            return None
+        normalized = normalize_email(email)
+        if not normalized:
+            return None
+        if normalized in self.admin_emails:
+            return "admin"
+        if normalized in self.viewer_emails:
+            return "viewer"
+        return None
+
+    def is_production_configured(self) -> bool:
+        """운영 환경(Fail-Closed)에서 요구되는 OAuth 및 화이트리스트 필수 설정 완비 여부를 반환합니다.
+
+        Returns:
+            필수 OAuth 4개 항목과 최소 1개 이상의 화이트리스트 이메일이 존재하면 True
+        """
+        has_oauth = all([
+            bool(self.google_client_id.strip()),
+            bool(self.google_client_secret.strip()),
+            bool(self.google_redirect_uri.strip()),
+            bool(self.oauth_state_secret.strip()),
+        ])
+        has_whitelist = bool(self.admin_emails or self.viewer_emails)
+        return has_oauth and has_whitelist
+
+
 @dataclass
 class ExpensesConfig:
     """지출 관리 설정 정보를 저장하는 데이터 클래스입니다."""
@@ -143,6 +256,7 @@ class Settings:
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     naver: NaverConfig = field(default_factory=NaverConfig)
     expenses: ExpensesConfig = field(default_factory=ExpensesConfig)
+    auth: AuthConfig = field(default_factory=AuthConfig)
 
     @classmethod
     def load_from_toml(cls, filepath: str | Path | None = None) -> "Settings":
@@ -255,6 +369,61 @@ class Settings:
         # 6. Expenses
         expenses_config = ExpensesConfig()
 
+        # 7. Auth
+        auth_dict = data.get("auth", {})
+        if not isinstance(auth_dict, dict):
+            auth_dict = {}
+
+        auth_google_client_id = auth_dict.get("google_client_id", "")
+        auth_google_client_secret = auth_dict.get("google_client_secret", "")
+        auth_google_redirect_uri = auth_dict.get("google_redirect_uri", "")
+        auth_cookie_name = auth_dict.get("session_cookie_name", "assetmanager_session")
+        auth_ttl_days = auth_dict.get("session_ttl_days", 180)
+        auth_cookie_secure = auth_dict.get("session_cookie_secure", True)
+        auth_state_secret = auth_dict.get("oauth_state_secret", "")
+        auth_admin_emails = auth_dict.get("admin_emails", [])
+        auth_viewer_emails = auth_dict.get("viewer_emails", [])
+        auth_mcp_api_key = auth_dict.get("mcp_api_key", "")
+        auth_dev_bypass = auth_dict.get("dev_auth_bypass", False)
+
+        # Auth 환경변수 오버라이드
+        if (val := os.getenv("GOOGLE_CLIENT_ID")) is not None:
+            auth_google_client_id = val
+        if (val := os.getenv("GOOGLE_CLIENT_SECRET")) is not None:
+            auth_google_client_secret = val
+        if (val := os.getenv("GOOGLE_REDIRECT_URI")) is not None:
+            auth_google_redirect_uri = val
+        if (val := os.getenv("SESSION_COOKIE_NAME")) is not None:
+            auth_cookie_name = val
+        if (val := os.getenv("SESSION_TTL_DAYS")) is not None:
+            auth_ttl_days = val
+        if (val := os.getenv("SESSION_COOKIE_SECURE")) is not None:
+            auth_cookie_secure = val
+        if (val := os.getenv("OAUTH_STATE_SECRET")) is not None:
+            auth_state_secret = val
+        if (val := os.getenv("ADMIN_EMAILS")) is not None:
+            auth_admin_emails = val
+        if (val := os.getenv("VIEWER_EMAILS")) is not None:
+            auth_viewer_emails = val
+        if (val := os.getenv("MCP_API_KEY")) is not None:
+            auth_mcp_api_key = val
+        if (val := os.getenv("DEV_AUTH_BYPASS")) is not None:
+            auth_dev_bypass = val
+
+        auth_config = AuthConfig(
+            google_client_id=auth_google_client_id,
+            google_client_secret=auth_google_client_secret,
+            google_redirect_uri=auth_google_redirect_uri,
+            session_cookie_name=auth_cookie_name,
+            session_ttl_days=auth_ttl_days,
+            session_cookie_secure=auth_cookie_secure,
+            oauth_state_secret=auth_state_secret,
+            admin_emails=auth_admin_emails,
+            viewer_emails=auth_viewer_emails,
+            mcp_api_key=auth_mcp_api_key,
+            dev_auth_bypass=auth_dev_bypass,
+        )
+
         return cls(
             base_url=base_url,
             ws_url=ws_url,
@@ -264,6 +433,7 @@ class Settings:
             telegram=tg_config,
             naver=naver_config,
             expenses=expenses_config,
+            auth=auth_config,
         )
 
 

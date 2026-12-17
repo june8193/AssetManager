@@ -500,5 +500,37 @@ class SimulationPreset(Base):
     updated_at = Column(DateTime, default=datetime.datetime.now, onupdate=datetime.datetime.now)
 
 
+class AuthSession(Base):
+    """사용자 인증 세션 모델입니다.
+
+    쿠키에 저장되는 원문 토큰의 SHA-256 해시만 DB에 영속화하여 세션 탈취 위험을 낮춥니다.
+
+    Attributes:
+        id (int): 세션 고유 ID
+        token_hash (str): 원문 세션 토큰의 SHA-256 해시 (고유 인덱스)
+        email (str): 정규화된 사용자 이메일 (소문자)
+        name (str | None): 사용자 표시 이름
+        picture (str | None): 사용자 프로필 이미지 URL
+        created_at (datetime): 세션 생성 시각 (UTC naive)
+        expires_at (datetime): 세션 만료 시각 (UTC naive)
+        revoked_at (datetime | None): 세션 폐기 시각 (NULL이면 활성 상태)
+    """
+    __tablename__ = "auth_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    email = Column(String(255), index=True, nullable=False)
+    name = Column(String(255), nullable=True)
+    picture = Column(String(1024), nullable=True)
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
+        nullable=False,
+    )
+    expires_at = Column(DateTime, index=True, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+
+
+
 
 
