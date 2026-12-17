@@ -221,4 +221,95 @@ describe('SystemSettingsPage Component', () => {
       expect(screen.getByText(/서버가 성공적으로 재기동되었습니다/i)).toBeInTheDocument();
     });
   });
+
+  it('접근 권한 및 인증 관리 섹션에서 화이트리스트 편집, 본인 삭제 방지 및 저장을 수행한다', async () => {
+    installSettingsRoutes({
+      'GET /api/auth/me': {
+        authenticated: true,
+        email: 'admin@example.com',
+        name: 'Admin',
+        role: 'admin',
+        auth_method: 'session',
+      },
+      'PUT /api/v1/system/settings/auth-whitelist': makeSystemSettings({
+        settings: {
+          ...mockSettingsData.settings,
+          auth: {
+            ...mockSettingsData.settings.auth,
+            admin_emails: ['admin@example.com'],
+            viewer_emails: ['viewer@example.com', 'family@example.com'],
+          },
+        },
+      }),
+    });
+
+    const { AuthProvider } = await import('../contexts/AuthContext');
+    renderWithProviders(
+      <AuthProvider>
+        <SystemSettingsPage />
+      </AuthProvider>
+    );
+
+    expect(await screen.findByText('접근 권한 및 인증 관리 ([auth])')).toBeInTheDocument();
+    expect(await screen.findByText('****9876')).toBeInTheDocument();
+    expect(screen.getByText('****1234')).toBeInTheDocument();
+    expect(screen.getByText('admin@example.com')).toBeInTheDocument();
+
+    // 본인 이메일 삭제 버튼은 비활성화되어 자가 잠금을 방지함
+    const selfRemoveBtn = screen.getByRole('button', { name: /^admin@example\.com 제거$/i });
+    expect(selfRemoveBtn).toBeDisabled();
+
+    // co-admin 제거 및 viewer 추가
+    fireEvent.click(screen.getByRole('button', { name: /^co-admin@example\.com 제거$/i }));
+    const viewerInput = screen.getByPlaceholderText(/뷰어 이메일 추가/i);
+    fireEvent.change(viewerInput, { target: { value: 'family@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /뷰어 추가/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /화이트리스트 저장/i }));
+
+    await waitFor(() => {
+      const putReq = fakeHttp.requests.find(
+        (r) => r.method === 'PUT' && r.pathname === '/api/v1/system/settings/auth-whitelist'
+      );
+      expect(putReq).toBeDefined();
+      expect(putReq.body.admin_emails).toEqual(['admin@example.com']);
+      expect(putReq.body.viewer_emails).toEqual(['viewer@example.com', 'family@example.com']);
+    });
+
+    expect(await screen.findByText(/이메일 화이트리스트가 저장되었습니다/i)).toBeInTheDocument();
+  });
+
+  it('MCP API Key 원클릭 재발급 시 1회 원문을 표시하고 클립보드 복사를 지원한다', async () => {
+    window.confirm = vi.fn(() => true);
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    installSettingsRoutes({
+      'POST /api/v1/system/settings/mcp-api-key': {
+        mcp_api_key: 'mcp_generated_once_token_9999',
+        mcp_api_key_masked: '****9999',
+        mcp_api_key_configured: true,
+      },
+    });
+
+    renderWithProviders(<SystemSettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('****1234')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /MCP API Key 재발급/i }));
+
+    expect(window.confirm).toHaveBeenCalled();
+    expect(await screen.findByText('mcp_generated_once_token_9999')).toBeInTheDocument();
+    expect(screen.getByText('****9999')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /키 복사/i }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith('mcp_generated_once_token_9999');
+    });
+  });
 });

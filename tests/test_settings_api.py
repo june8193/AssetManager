@@ -275,3 +275,166 @@ def test_put_settings_reduce_accounts(
     assert len(res2.json()["settings"]["accounts"]) == 1
     assert res2.json()["settings"]["accounts"][0]["broker"] == "키움증권"
 
+
+AUTH_TOML_ADDON = """
+# 인증 및 접근 제어 설정
+[auth]
+google_client_id = "test-client-id.apps.googleusercontent.com"
+google_client_secret = "GOCSPX-super-secret-value-9876"
+google_redirect_uri = "https://asset.example.com/api/auth/google/callback"
+oauth_state_secret = "state-hmac-secret-value-5432"
+admin_emails = ["Admin@Example.com", "owner@example.com"]
+viewer_emails = ["viewer@example.com"]
+mcp_api_key = "mcp-raw-secret-token-1234"
+dev_auth_bypass = false
+"""
+
+
+def test_get_settings_includes_auth_status_and_masks_secrets(
+    client: TestClient, isolated_settings_env: Path
+):
+    """GET /api/v1/system/settings가 [auth] 상태와 마스킹된 시크릿을 반환하고 원문을 노출하지 않는지 검증합니다."""
+    isolated_settings_env.write_text(
+        SAMPLE_TOML_CONTENT + AUTH_TOML_ADDON, encoding="utf-8"
+    )
+    get_settings(str(isolated_settings_env), reload=True)
+
+    response = client.get("/api/v1/system/settings")
+    assert response.status_code == 200
+    data = response.json()
+
+    auth_info = data["settings"]["auth"]
+    assert auth_info["oauth_configured"] is True
+    assert auth_info["google_client_id"] == "test-client-id.apps.googleusercontent.com"
+    assert auth_info["google_client_secret_masked"] == "****9876"
+    assert auth_info["mcp_api_key_configured"] is True
+    assert auth_info["mcp_api_key_masked"] == "****1234"
+    assert auth_info["admin_emails"] == ["admin@example.com", "owner@example.com"]
+    assert auth_info["viewer_emails"] == ["viewer@example.com"]
+
+    # 비밀키 원문이 응답 JSON 및 raw_toml 어디에도 노출되지 않아야 함
+    serialized = response.text
+    assert "GOCSPX-super-secret-value-9876" not in serialized
+    assert "state-hmac-secret-value-5432" not in serialized
+    assert "mcp-raw-secret-token-1234" not in serialized
+
+
+def test_update_auth_whitelist_preserves_toml_blocks_admin_self_lockout_and_revokes_removed_sessions(
+    client: TestClient, db_session, isolated_settings_env: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """화이트리스트 수정 시 기존 설정/주석 보존, 본인 삭제 400 차단, 제거된 이메일 세션 즉시 폐기를 검증합니다."""
+    from src.backend.models import AuthSession
+    from src.backend.services.auth_service import create_auth_session
+
+    isolated_settings_env.write_text(
+        SAMPLE_TOML_CONTENT + AUTH_TOML_ADDON, encoding="utf-8"
+    )
+    settings_obj = get_settings(str(isolated_settings_env), reload=True)
+    monkeypatch.setenv("APP_ENV", "production")
+
+    # 각 사용자별 활성 세션 생성
+    admin_token, _ = create_auth_session(
+        db_session, email="admin@example.com", name="Admin", picture=None
+    )
+    removed_admin_token, removed_admin_row = create_auth_session(
+        db_session, email="owner@example.com", name="Owner", picture=None
+    )
+    removed_viewer_token, removed_viewer_row = create_auth_session(
+        db_session, email="viewer@example.com", name="Viewer", picture=None
+    )
+
+    client.cookies.set(settings_obj.auth.session_cookie_name, admin_token)
+
+    # 1. 본인(admin@example.com)을 admin_emails에서 제거 시도 -> 400 자가 잠금 방지
+    lockout_res = client.put(
+        "/api/v1/system/settings/auth-whitelist",
+        json={
+            "admin_emails": ["owner@example.com"],
+            "viewer_emails": ["viewer@example.com"],
+        },
+    )
+    assert lockout_res.status_code == 400
+    assert "본인" in lockout_res.json()["detail"]
+
+    # 2. owner@example.com과 viewer@example.com을 제거하고 new-viewer@example.com 추가 -> 200
+    ok_res = client.put(
+        "/api/v1/system/settings/auth-whitelist",
+        json={
+            "admin_emails": ["admin@example.com"],
+            "viewer_emails": ["new-viewer@example.com"],
+        },
+    )
+    assert ok_res.status_code == 200
+    auth_info = ok_res.json()["settings"]["auth"]
+    assert auth_info["admin_emails"] == ["admin@example.com"]
+    assert auth_info["viewer_emails"] == ["new-viewer@example.com"]
+
+    # 기존 settings.toml 주석, 타 섹션 및 [auth] 비밀키 원문 보존 확인
+    saved_text = isolated_settings_env.read_text(encoding="utf-8")
+    assert "# 키움증권 REST API 서비스 URL" in saved_text
+    assert "# 데이터베이스 자동 백업 설정" in saved_text
+    assert 'bot_token = "123456:SAMPLE_TELEGRAM_TOKEN"' in saved_text
+    assert 'client_secret = "SAMPLE_NAVER_CLIENT_SECRET"' in saved_text
+    assert 'google_client_secret = "GOCSPX-super-secret-value-9876"' in saved_text
+    assert 'mcp_api_key = "mcp-raw-secret-token-1234"' in saved_text
+
+    # 제거된 이메일의 활성 세션은 즉시 revoked_at이 설정되고, 본인 세션은 유지됨
+    db_session.expire_all()
+    assert db_session.get(AuthSession, removed_admin_row.id).revoked_at is not None
+    assert db_session.get(AuthSession, removed_viewer_row.id).revoked_at is not None
+
+    # 유지된 admin 세션으로 재요청 가능
+    me_res = client.get("/api/auth/me")
+    assert me_res.status_code == 200
+    assert me_res.json()["authenticated"] is True
+
+    # 폐기된 토큰으로는 인증 실패
+    client.cookies.set(settings_obj.auth.session_cookie_name, removed_viewer_token)
+    denied_res = client.get("/api/auth/me")
+    assert denied_res.json()["authenticated"] is False
+
+
+def test_rotate_mcp_api_key_persists_returns_once_and_invalidates_previous_key(
+    client: TestClient, isolated_settings_env: Path
+):
+    """MCP API Key 발급/재발급 시 1회 원문 반환, settings.toml 저장, 기존 키 즉시 무효화를 검증합니다."""
+    isolated_settings_env.write_text(
+        SAMPLE_TOML_CONTENT + AUTH_TOML_ADDON, encoding="utf-8"
+    )
+    get_settings(str(isolated_settings_env), reload=True)
+
+    # 1. 기존 키로 MCP 엔드포인트 호출 성공 확인
+    old_key = "mcp-raw-secret-token-1234"
+    ok_old = client.get("/api/v1/system/db/tables", headers={"X-API-Key": old_key})
+    assert ok_old.status_code == 200
+
+    # 2. Admin이 MCP API Key 재발급 호출
+    rotate_res = client.post("/api/v1/system/settings/mcp-api-key")
+    assert rotate_res.status_code == 200
+    rotate_data = rotate_res.json()
+    new_key = rotate_data["mcp_api_key"]
+    assert isinstance(new_key, str) and len(new_key) >= 32
+    assert new_key != old_key
+    assert rotate_data["mcp_api_key_configured"] is True
+    assert rotate_data["mcp_api_key_masked"] == f"****{new_key[-4:]}"
+
+    # 3. 기존 키는 즉시 무효화되고 새 키는 유효해야 함
+    denied_old = client.get("/api/v1/system/db/tables", headers={"X-API-Key": old_key})
+    assert denied_old.status_code == 401
+
+    ok_new = client.get("/api/v1/system/db/tables", headers={"X-API-Key": new_key})
+    assert ok_new.status_code == 200
+
+    # 4. settings.toml 기존 주석·섹션 보존 및 GET /settings에는 마스킹만 노출
+    saved_text = isolated_settings_env.read_text(encoding="utf-8")
+    assert "# 키움증권 REST API 서비스 URL" in saved_text
+    assert f'mcp_api_key = "{new_key}"' in saved_text
+
+    get_res = client.get("/api/v1/system/settings")
+    assert get_res.status_code == 200
+    assert new_key not in get_res.text
+    assert get_res.json()["settings"]["auth"]["mcp_api_key_masked"] == f"****{new_key[-4:]}"
+
+
+
+

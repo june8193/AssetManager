@@ -20,6 +20,7 @@ import {
   Layout,
 } from 'lucide-react';
 import { systemService } from '../services/systemService';
+import AuthSettingsSection from '../components/settings/AuthSettingsSection';
 
 /**
  * 환경 설정 및 서버 관리 컴포넌트
@@ -34,6 +35,9 @@ const SystemSettingsPage = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
+
+  // [auth] 섹션 상태 (AuthSettingsSection으로 전달)
+  const [authData, setAuthData] = useState(null);
 
   // 알림 메시지 상태
   const [successMessage, setSuccessMessage] = useState(null);
@@ -137,6 +141,10 @@ const SystemSettingsPage = () => {
           client_secret: s.naver?.client_secret || '',
         },
       });
+
+      if (s.auth) {
+        setAuthData(s.auth);
+      }
     }
   };
 
@@ -875,6 +883,13 @@ const SystemSettingsPage = () => {
               </div>
             </div>
           </div>
+
+          <AuthSettingsSection
+            initialAuth={authData}
+            onSettingsUpdated={applySettingsData}
+            onSuccess={setSuccessMessage}
+            onError={setErrorMessage}
+          />
         </div>
       ) : (
         /* Raw TOML 탭 */

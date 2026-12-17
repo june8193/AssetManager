@@ -217,6 +217,43 @@ def revoke_session_by_token(
     return True
 
 
+def revoke_sessions_for_emails(
+    db: Session,
+    emails: set[str] | list[str],
+    now: datetime.datetime | None = None,
+) -> int:
+    """지정된 이메일 목록에 연결된 모든 활성 세션을 DB에서 즉시 폐기합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        emails: 세션을 폐기할 이메일 목록
+        now: 폐기 기준 시각 (테스트 주입용)
+
+    Returns:
+        폐기 처리된 활성 세션 레코드 수
+    """
+    normalized = {normalize_email(e) for e in emails if isinstance(e, str) and normalize_email(e)}
+    if not normalized:
+        return 0
+
+    current_time = now or _utc_now_naive()
+    active_sessions = (
+        db.query(AuthSession)
+        .filter(
+            AuthSession.email.in_(normalized),
+            AuthSession.revoked_at.is_(None),
+        )
+        .all()
+    )
+    if not active_sessions:
+        return 0
+
+    for row in active_sessions:
+        row.revoked_at = current_time
+    db.commit()
+    return len(active_sessions)
+
+
 def resolve_app_env() -> AppEnv:
     """현재 애플리케이션 실행 환경을 판별합니다.
 

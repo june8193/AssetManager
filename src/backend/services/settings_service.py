@@ -2,22 +2,145 @@
 """settings.toml 파일 조회, 검증, 주석 보존 수정 및 백업 복원을 담당하는 서비스 모듈입니다."""
 
 import os
+import secrets
 import shutil
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from fastapi import HTTPException, status
+from sqlalchemy.orm import Session
 import tomlkit
 from tomlkit.items import AoT
 
-from ..config import get_settings
+from ..config import AuthConfig, _normalize_email_list, get_settings, normalize_email
 from ..schemas.settings import (
+    AuthSettingSection,
+    AuthWhitelistUpdateRequest,
+    McpApiKeyRotateResponse,
     SystemSettingsData,
     SystemSettingsResponse,
     SystemSettingsUpdateRequest,
 )
+from .auth_service import AuthContext, revoke_sessions_for_emails
 from ...kiwoom.auth import KiwoomAuthManager
+
+
+AUTH_SECRET_KEYS: tuple[str, ...] = (
+    "google_client_secret",
+    "oauth_state_secret",
+    "mcp_api_key",
+)
+
+
+def mask_secret(value: str | None) -> str:
+    """비밀키 문자열의 앞부분을 마스킹하고 끝 4자리만 노출합니다.
+
+    Args:
+        value: 마스킹할 비밀키 원문
+
+    Returns:
+        빈 값이면 빈 문자열, 4자 이하이면 '****', 그 외 '****<끝4자리>'
+    """
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    if len(raw) <= 4:
+        return "****"
+    return f"****{raw[-4:]}"
+
+
+def _build_auth_setting_section(raw_auth: dict) -> AuthSettingSection:
+    """TOML [auth] 딕셔너리로부터 비밀키가 마스킹된 AuthSettingSection을 생성합니다."""
+    auth_cfg = AuthConfig(
+        google_client_id=str(raw_auth.get("google_client_id") or ""),
+        google_client_secret=str(raw_auth.get("google_client_secret") or ""),
+        google_redirect_uri=str(raw_auth.get("google_redirect_uri") or ""),
+        session_cookie_name=str(raw_auth.get("session_cookie_name") or "assetmanager_session"),
+        session_ttl_days=raw_auth.get("session_ttl_days", 180),
+        session_cookie_secure=raw_auth.get("session_cookie_secure", True),
+        oauth_state_secret=str(raw_auth.get("oauth_state_secret") or ""),
+        admin_emails=_normalize_email_list(raw_auth.get("admin_emails")),
+        viewer_emails=_normalize_email_list(raw_auth.get("viewer_emails")),
+        mcp_api_key=str(raw_auth.get("mcp_api_key") or ""),
+        dev_auth_bypass=bool(raw_auth.get("dev_auth_bypass", False)),
+    )
+    oauth_configured = bool(
+        auth_cfg.google_client_id.strip()
+        and auth_cfg.google_client_secret.strip()
+        and auth_cfg.google_redirect_uri.strip()
+        and auth_cfg.oauth_state_secret.strip()
+    )
+    mcp_configured = bool(auth_cfg.mcp_api_key.strip())
+    return AuthSettingSection(
+        google_client_id=auth_cfg.google_client_id.strip(),
+        google_client_secret_masked=mask_secret(auth_cfg.google_client_secret),
+        google_redirect_uri=auth_cfg.google_redirect_uri.strip(),
+        oauth_configured=oauth_configured,
+        session_cookie_name=auth_cfg.session_cookie_name,
+        session_ttl_days=auth_cfg.session_ttl_days,
+        session_cookie_secure=auth_cfg.session_cookie_secure,
+        admin_emails=auth_cfg.admin_emails,
+        viewer_emails=auth_cfg.viewer_emails,
+        mcp_api_key_masked=mask_secret(auth_cfg.mcp_api_key),
+        mcp_api_key_configured=mcp_configured,
+        dev_auth_bypass=auth_cfg.dev_auth_bypass,
+    )
+
+
+def _mask_raw_toml_auth_secrets(raw_toml: str) -> str:
+    """raw_toml 문자열 내 [auth] 섹션의 비밀키 원문을 마스킹 처리하여 반환합니다."""
+    try:
+        doc = tomlkit.parse(raw_toml)
+    except Exception:
+        return raw_toml
+
+    auth_table = doc.get("auth")
+    if not isinstance(auth_table, dict):
+        return raw_toml
+
+    modified = False
+    for key in AUTH_SECRET_KEYS:
+        val = auth_table.get(key)
+        if isinstance(val, str) and val.strip():
+            auth_table[key] = mask_secret(val)
+            modified = True
+
+    return tomlkit.dumps(doc) if modified else raw_toml
+
+
+def _preserve_masked_raw_auth_secrets(
+    new_raw_toml: str, existing_filepath: Path
+) -> str:
+    """raw 모드 저장 시 마스킹된 플레이스홀더로 남은 [auth] 비밀키를 기존 원문으로 복원합니다."""
+    if not existing_filepath.exists():
+        return new_raw_toml
+
+    try:
+        old_doc = tomlkit.parse(existing_filepath.read_text(encoding="utf-8"))
+        new_doc = tomlkit.parse(new_raw_toml)
+    except Exception:
+        return new_raw_toml
+
+    old_auth = old_doc.get("auth")
+    new_auth = new_doc.get("auth")
+    if not isinstance(old_auth, dict) or not isinstance(new_auth, dict):
+        return new_raw_toml
+
+    modified = False
+    for key in AUTH_SECRET_KEYS:
+        old_val = old_auth.get(key)
+        new_val = new_auth.get(key)
+        if (
+            isinstance(old_val, str)
+            and old_val.strip()
+            and isinstance(new_val, str)
+            and new_val == mask_secret(old_val)
+        ):
+            new_auth[key] = old_val
+            modified = True
+
+    return tomlkit.dumps(new_doc) if modified else new_raw_toml
 
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent.resolve()
@@ -51,6 +174,17 @@ def get_backup_filepath(settings_path: Optional[Path] = None) -> Path:
     return base_path.with_name(f"{base_path.name}.bak")
 
 
+def _validate_toml_doc(doc: tomlkit.TOMLDocument) -> SystemSettingsData:
+    """TOMLDocument를 SystemSettingsData로 파싱·검증하고 [auth] 섹션을 마스킹 상태로 변환합니다."""
+    parsed_dict = doc.unwrap()
+    raw_auth = parsed_dict.pop("auth", None)
+    settings_data = SystemSettingsData.model_validate(parsed_dict)
+    settings_data.auth = _build_auth_setting_section(
+        raw_auth if isinstance(raw_auth, dict) else {}
+    )
+    return settings_data
+
+
 def read_system_settings() -> SystemSettingsResponse:
     """현재 settings.toml 파일의 원문 및 구조화된 설정 데이터를 조회합니다.
 
@@ -77,13 +211,14 @@ def read_system_settings() -> SystemSettingsResponse:
 
     try:
         doc = tomlkit.parse(raw_toml)
-        parsed_dict = doc.unwrap()
-        settings_data = SystemSettingsData.model_validate(parsed_dict)
+        settings_data = _validate_toml_doc(doc)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"설정 파일 파싱 또는 유효성 검증 실패: {str(e)}",
         )
+
+    masked_raw_toml = _mask_raw_toml_auth_secrets(raw_toml)
 
     backup_path = get_backup_filepath(filepath)
     has_backup = backup_path.exists()
@@ -95,7 +230,7 @@ def read_system_settings() -> SystemSettingsResponse:
 
     return SystemSettingsResponse(
         settings=settings_data,
-        raw_toml=raw_toml,
+        raw_toml=masked_raw_toml,
         has_backup=has_backup,
         backup_modified_at=backup_modified_at,
     )
@@ -168,13 +303,113 @@ def _apply_form_to_toml_doc(
         aot.append(t)
 
 
+def _load_existing_toml_doc(filepath: Path) -> tomlkit.TOMLDocument:
+    """기존 설정 파일 또는 example 파일을 파싱해 TOMLDocument로 반환합니다."""
+    if filepath.exists():
+        return tomlkit.parse(filepath.read_text(encoding="utf-8"))
+    example_path = PROJECT_ROOT / "settings.toml.example"
+    if example_path.exists():
+        return tomlkit.parse(example_path.read_text(encoding="utf-8"))
+    return tomlkit.document()
+
+
+class AuthWhitelistEmails(NamedTuple):
+    """[auth] 섹션의 관리자 및 뷰어 이메일 화이트리스트 쌍입니다."""
+
+    admins: list[str]
+    viewers: list[str]
+
+    @property
+    def all_emails(self) -> set[str]:
+        """관리자 및 뷰어 이메일의 합집합을 반환합니다."""
+        return set(self.admins) | set(self.viewers)
+
+
+def _extract_auth_emails(doc: tomlkit.TOMLDocument) -> AuthWhitelistEmails:
+    """TOMLDocument의 [auth] 섹션에서 정규화된 admin_emails, viewer_emails를 추출합니다."""
+    auth_table = doc.get("auth")
+    if not isinstance(auth_table, dict):
+        return AuthWhitelistEmails([], [])
+    return AuthWhitelistEmails(
+        admins=_normalize_email_list(auth_table.get("admin_emails")),
+        viewers=_normalize_email_list(auth_table.get("viewer_emails")),
+    )
+
+
+def _validate_admin_self_lockout(
+    auth_ctx: AuthContext | None,
+    old_admins: list[str],
+    new_admins: list[str],
+) -> None:
+    """현재 로그인한 Admin 본인이 admin_emails에서 제거되는 자가 잠금을 차단합니다."""
+    if auth_ctx is None or not auth_ctx.email:
+        return
+    current_email = normalize_email(auth_ctx.email)
+    if not current_email:
+        return
+    should_protect = auth_ctx.auth_method == "session" or current_email in old_admins
+    if should_protect and current_email not in new_admins:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"현재 로그인한 관리자 본인의 이메일({current_email})은 admin_emails에서 제거할 수 없습니다.",
+        )
+
+
+def _validate_email_format(emails: list[str], field_label: str) -> None:
+    """화이트리스트 항목에 기본 이메일 형식(@ 포함)이 갖춰졌는지 검증합니다."""
+    for email in emails:
+        if "@" not in email or email.startswith("@") or email.endswith("@"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{field_label}에 유효하지 않은 이메일 형식이 포함되어 있습니다: {email}",
+            )
+
+
+def _ensure_auth_table(doc: tomlkit.TOMLDocument) -> dict:
+    """TOMLDocument에 [auth] 테이블이 없으면 생성하고 해당 테이블을 반환합니다."""
+    if "auth" not in doc or not isinstance(doc["auth"], dict):
+        doc["auth"] = tomlkit.table()
+    return doc["auth"]
+
+
+def _revoke_removed_whitelist_sessions(
+    db: Session | None,
+    old_whitelist: AuthWhitelistEmails,
+    new_whitelist: AuthWhitelistEmails,
+) -> None:
+    """화이트리스트에서 제거된 이메일들의 활성 세션을 즉시 폐기합니다."""
+    if db is None:
+        return
+    removed_emails = old_whitelist.all_emails - new_whitelist.all_emails
+    if removed_emails:
+        revoke_sessions_for_emails(db, removed_emails)
+
+
+def _backup_and_write_toml(filepath: Path, new_raw_toml: str) -> None:
+    """직전 settings.toml을 .bak으로 백업한 뒤 새 내용을 저장하고 캐시를 갱신합니다."""
+    backup_path = get_backup_filepath(filepath)
+    if filepath.exists():
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(filepath, backup_path)
+
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    filepath.write_text(new_raw_toml, encoding="utf-8")
+
+    get_settings(reload=True)
+    KiwoomAuthManager.reset()
+
+
 def update_system_settings(
     request: SystemSettingsUpdateRequest,
+    db: Session | None = None,
+    auth_ctx: AuthContext | None = None,
 ) -> SystemSettingsResponse:
     """설정을 수정하고 주석을 보존한 채 파일로 저장하며 직전 설정을 자동 백업합니다.
 
     Args:
         request (SystemSettingsUpdateRequest): form 또는 raw 모드의 수정 요청 페이로드
+        db (Optional[Session]): 제거된 이메일 세션 폐기용 DB 세션
+        auth_ctx (Optional[AuthContext]): 현재 요청자의 인증 컨텍스트
 
     Returns:
         SystemSettingsResponse: 수정 완료 후 갱신된 설정 응답 객체
@@ -183,6 +418,14 @@ def update_system_settings(
         HTTPException: 문법 오류, 필수 키 누락, 유효성 검증 실패 시 400 에러
     """
     filepath = get_settings_filepath()
+    old_whitelist = AuthWhitelistEmails([], [])
+    if filepath.exists():
+        try:
+            old_whitelist = _extract_auth_emails(
+                tomlkit.parse(filepath.read_text(encoding="utf-8"))
+            )
+        except Exception:
+            pass
 
     if request.mode == "raw":
         if request.raw_toml is None:
@@ -200,13 +443,16 @@ def update_system_settings(
             )
         # 2. 스키마 검증
         try:
-            SystemSettingsData.model_validate(doc.unwrap())
+            _validate_toml_doc(doc)
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"설정 유효성 검증 실패: {str(e)}",
             )
-        new_raw_toml = request.raw_toml
+        new_whitelist = _extract_auth_emails(doc)
+        if "auth" in doc:
+            _validate_admin_self_lockout(auth_ctx, old_whitelist.admins, new_whitelist.admins)
+        new_raw_toml = _preserve_masked_raw_auth_secrets(request.raw_toml, filepath)
 
     elif request.mode == "form":
         if request.settings is None:
@@ -226,15 +472,7 @@ def update_system_settings(
                 )
 
         # 기존 파일이 존재하면 로드하여 주석 및 서식 보존, 없으면 새로 생성
-        if filepath.exists():
-            existing_text = filepath.read_text(encoding="utf-8")
-            doc = tomlkit.parse(existing_text)
-        else:
-            example_path = PROJECT_ROOT / "settings.toml.example"
-            if example_path.exists():
-                doc = tomlkit.parse(example_path.read_text(encoding="utf-8"))
-            else:
-                doc = tomlkit.document()
+        doc = _load_existing_toml_doc(filepath)
 
         # 각 섹션 in-place 업데이트
         _apply_form_to_toml_doc(doc, settings_data)
@@ -244,33 +482,88 @@ def update_system_settings(
         # 직렬화 후 교차 검증
         try:
             verify_doc = tomlkit.parse(new_raw_toml)
-            SystemSettingsData.model_validate(verify_doc.unwrap())
+            _validate_toml_doc(verify_doc)
         except Exception as e:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"설정 직렬화 후 검증 실패: {str(e)}",
             )
+        new_whitelist = _extract_auth_emails(doc)
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"지원하지 않는 편집 모드입니다: {request.mode}",
         )
 
-    # 덮어쓰기 직전 백업 생성
-    backup_path = get_backup_filepath(filepath)
-    if filepath.exists():
-        backup_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(filepath, backup_path)
-
-    # 새 설정 파일 저장
-    filepath.parent.mkdir(parents=True, exist_ok=True)
-    filepath.write_text(new_raw_toml, encoding="utf-8")
-
-    # 인메모리 캐시 갱신
-    get_settings(reload=True)
-    KiwoomAuthManager.reset()
+    _backup_and_write_toml(filepath, new_raw_toml)
+    _revoke_removed_whitelist_sessions(db, old_whitelist, new_whitelist)
 
     return read_system_settings()
+
+
+def update_auth_whitelist(
+    payload: AuthWhitelistUpdateRequest,
+    db: Session,
+    auth_ctx: AuthContext | None = None,
+) -> SystemSettingsResponse:
+    """admin_emails 및 viewer_emails 화이트리스트를 수정하고 제거된 이메일 세션을 즉시 폐기합니다.
+
+    Args:
+        payload (AuthWhitelistUpdateRequest): 새 admin_emails, viewer_emails 목록
+        db (Session): 제거된 이메일 세션 폐기용 DB 세션
+        auth_ctx (Optional[AuthContext]): 현재 요청자 인증 컨텍스트 (자가 잠금 방지용)
+
+    Returns:
+        SystemSettingsResponse: 갱신된 시스템 설정 응답 객체
+
+    Raises:
+        HTTPException: 이메일 형식 오류 또는 본인 Admin 이메일 제거 시도 시 400 에러
+    """
+    new_whitelist = AuthWhitelistEmails(
+        admins=_normalize_email_list(payload.admin_emails),
+        viewers=_normalize_email_list(payload.viewer_emails),
+    )
+    _validate_email_format(new_whitelist.admins, "admin_emails")
+    _validate_email_format(new_whitelist.viewers, "viewer_emails")
+
+    filepath = get_settings_filepath()
+    doc = _load_existing_toml_doc(filepath)
+    old_whitelist = _extract_auth_emails(doc)
+
+    _validate_admin_self_lockout(auth_ctx, old_whitelist.admins, new_whitelist.admins)
+
+    auth_table = _ensure_auth_table(doc)
+    auth_table["admin_emails"] = new_whitelist.admins
+    auth_table["viewer_emails"] = new_whitelist.viewers
+
+    new_raw_toml = tomlkit.dumps(doc)
+    _backup_and_write_toml(filepath, new_raw_toml)
+    _revoke_removed_whitelist_sessions(db, old_whitelist, new_whitelist)
+
+    return read_system_settings()
+
+
+def rotate_mcp_api_key() -> McpApiKeyRotateResponse:
+    """새로운 MCP API Key를 생성해 settings.toml에 저장하고 1회 원문을 반환합니다.
+
+    Returns:
+        McpApiKeyRotateResponse: 생성된 원문 키(1회 표시용) 및 마스킹 문자열
+    """
+    new_key = secrets.token_urlsafe(32)
+    filepath = get_settings_filepath()
+    doc = _load_existing_toml_doc(filepath)
+
+    auth_table = _ensure_auth_table(doc)
+    auth_table["mcp_api_key"] = new_key
+
+    new_raw_toml = tomlkit.dumps(doc)
+    _backup_and_write_toml(filepath, new_raw_toml)
+
+    return McpApiKeyRotateResponse(
+        mcp_api_key=new_key,
+        mcp_api_key_masked=mask_secret(new_key),
+        mcp_api_key_configured=True,
+    )
 
 
 def restore_system_settings() -> SystemSettingsResponse:
@@ -294,7 +587,7 @@ def restore_system_settings() -> SystemSettingsResponse:
     bak_content = backup_path.read_text(encoding="utf-8")
     try:
         doc = tomlkit.parse(bak_content)
-        SystemSettingsData.model_validate(doc.unwrap())
+        _validate_toml_doc(doc)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

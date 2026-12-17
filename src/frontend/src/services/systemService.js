@@ -86,6 +86,23 @@ export const systemService = {
   },
 
   /**
+   * 이메일 화이트리스트(admin_emails, viewer_emails)를 수정합니다.
+   * @param {{ admin_emails: string[], viewer_emails: string[] }} payload - 화이트리스트 목록
+   * @returns {Promise<{ settings: any, raw_toml: string, has_backup: boolean, backup_modified_at?: string }>}
+   */
+  updateAuthWhitelist(payload) {
+    return apiClient.put('/api/v1/system/settings/auth-whitelist', payload);
+  },
+
+  /**
+   * MCP API Key를 신규 발급하거나 재발급합니다.
+   * @returns {Promise<{ mcp_api_key: string, mcp_api_key_masked: string, mcp_api_key_configured: boolean }>}
+   */
+  rotateMcpApiKey() {
+    return apiClient.post('/api/v1/system/settings/mcp-api-key');
+  },
+
+  /**
    * 백엔드 서버 재시작을 요청합니다.
    * @returns {Promise<{ status: string, message: string }>}
    */

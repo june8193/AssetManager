@@ -8,7 +8,7 @@ import datetime
 from pathlib import Path
 from typing import List, Optional, Any, Dict
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
@@ -18,11 +18,15 @@ from ..services.restart_service import trigger_server_restart
 from ..database import get_db
 from ..tasks import task_manager_instance
 from ..schemas.settings import (
+    AuthWhitelistUpdateRequest,
+    McpApiKeyRotateResponse,
     SystemSettingsResponse,
     SystemSettingsUpdateRequest,
 )
 from ..services.settings_service import (
     read_system_settings,
+    rotate_mcp_api_key,
+    update_auth_whitelist,
     update_system_settings,
     restore_system_settings,
 )
@@ -471,9 +475,41 @@ def get_system_settings() -> SystemSettingsResponse:
     summary="시스템 설정 수정 및 저장",
     description="form 또는 raw 모드로 settings.toml을 수정하고 이전 설정을 백업합니다.",
 )
-def put_system_settings(request: SystemSettingsUpdateRequest) -> SystemSettingsResponse:
+def put_system_settings(
+    payload: SystemSettingsUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> SystemSettingsResponse:
     """설정을 수정하고 주석을 보존한 채 파일로 저장하며 직전 설정을 자동 백업합니다."""
-    return update_system_settings(request)
+    auth_ctx = getattr(request.state, "auth", None)
+    return update_system_settings(payload, db=db, auth_ctx=auth_ctx)
+
+
+@router.put(
+    "/settings/auth-whitelist",
+    response_model=SystemSettingsResponse,
+    summary="이메일 화이트리스트 수정",
+    description="admin_emails 및 viewer_emails를 수정하고 제거된 이메일의 활성 세션을 즉시 폐기합니다.",
+)
+def put_auth_whitelist(
+    payload: AuthWhitelistUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> SystemSettingsResponse:
+    """인증 화이트리스트를 안전하게 수정하고 자가 잠금 방지 및 세션 폐기를 수행합니다."""
+    auth_ctx = getattr(request.state, "auth", None)
+    return update_auth_whitelist(payload, db=db, auth_ctx=auth_ctx)
+
+
+@router.post(
+    "/settings/mcp-api-key",
+    response_model=McpApiKeyRotateResponse,
+    summary="MCP API Key 발급 및 재발급",
+    description="새로운 MCP API Key를 생성하여 settings.toml에 저장하고 1회 원문을 반환합니다.",
+)
+def post_rotate_mcp_api_key() -> McpApiKeyRotateResponse:
+    """새 MCP API Key를 발급(재발급)하여 기존 키를 즉시 무효화하고 1회 원문을 반환합니다."""
+    return rotate_mcp_api_key()
 
 
 @router.post(

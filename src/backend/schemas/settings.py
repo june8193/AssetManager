@@ -70,6 +70,66 @@ class NaverSettingSection(BaseModel):
     client_secret: str = Field(default="", description="네이버 클라이언트 시크릿")
 
 
+class AuthSettingSection(BaseModel):
+    """인증 및 접근 제어([auth]) 상태 스키마입니다(비밀키 원문 미포함)."""
+
+    google_client_id: str = Field(default="", description="Google OAuth 클라이언트 ID")
+    google_client_secret_masked: str = Field(
+        default="", description="마스킹된 Google 클라이언트 시크릿"
+    )
+    google_redirect_uri: str = Field(
+        default="", description="Google OAuth 리다이렉트 URI"
+    )
+    oauth_configured: bool = Field(
+        default=False, description="Google OAuth 필수 설정 완료 여부"
+    )
+    session_cookie_name: str = Field(
+        default="assetmanager_session", description="세션 쿠키 이름"
+    )
+    session_ttl_days: int = Field(default=180, ge=1, description="세션 유효 기간(일)")
+    session_cookie_secure: bool = Field(default=True, description="Secure 쿠키 여부")
+    admin_emails: List[str] = Field(
+        default_factory=list, description="관리자 이메일 화이트리스트"
+    )
+    viewer_emails: List[str] = Field(
+        default_factory=list, description="뷰어 이메일 화이트리스트"
+    )
+    mcp_api_key_masked: str = Field(
+        default="", description="마스킹된 MCP API Key"
+    )
+    mcp_api_key_configured: bool = Field(
+        default=False, description="MCP API Key 설정 여부"
+    )
+    dev_auth_bypass: bool = Field(
+        default=False, description="개발/E2E 인증 우회 활성화 여부"
+    )
+
+
+class AuthWhitelistUpdateRequest(BaseModel):
+    """이메일 화이트리스트 수정 요청 스키마입니다."""
+
+    admin_emails: List[str] = Field(
+        default_factory=list, description="관리자 이메일 목록"
+    )
+    viewer_emails: List[str] = Field(
+        default_factory=list, description="뷰어 이메일 목록"
+    )
+
+
+class McpApiKeyRotateResponse(BaseModel):
+    """MCP API Key 발급/재발급 응답 스키마입니다."""
+
+    mcp_api_key: str = Field(
+        ..., description="새로 발급된 MCP API Key 원문 (1회 표시용)"
+    )
+    mcp_api_key_masked: str = Field(
+        ..., description="마스킹된 MCP API Key"
+    )
+    mcp_api_key_configured: bool = Field(
+        default=True, description="MCP API Key 설정 여부"
+    )
+
+
 class SystemSettingsData(BaseModel):
     """전체 시스템 설정 구조화 데이터 스키마입니다."""
 
@@ -83,6 +143,9 @@ class SystemSettingsData(BaseModel):
     )
     naver: NaverSettingSection = Field(
         default_factory=NaverSettingSection, description="네이버 API 설정"
+    )
+    auth: Optional[AuthSettingSection] = Field(
+        default=None, description="인증 및 접근 제어 상태 (읽기 전용 마스킹 포함)"
     )
 
 
