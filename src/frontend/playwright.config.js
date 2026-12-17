@@ -12,6 +12,7 @@ const frontendUrl = `http://127.0.0.1:${frontendPort}`;
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: /single-port\.spec\.js/,
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,

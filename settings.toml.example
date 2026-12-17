@@ -30,3 +30,21 @@ storage_dir = "G:/내 드라이브/투자/Asset_jun_bot_storage"
 client_id = "YOUR_NAVER_CLIENT_ID"
 client_secret = "YOUR_NAVER_CLIENT_SECRET"
 
+# Google OAuth 2.0 인증, 화이트리스트 RBAC 및 MCP API Key 설정
+# Tailscale Funnel 공존 안내 (같은 호스트에서 family-time과 병행 운영 시):
+#   - AssetManager: 로컬 포트 8000, Tailscale Funnel :443, 세션 쿠키명 "assetmanager_session"
+#   - family-time : 로컬 포트 8100, Tailscale Funnel :8443, 세션 쿠키명 "familytime_session"
+#   - Google OAuth Client ID/Secret 및 oauth_state_secret은 앱별로 완전히 분리해야 합니다.
+[auth]
+google_client_id = "YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com"
+google_client_secret = "YOUR_GOOGLE_OAUTH_CLIENT_SECRET"
+google_redirect_uri = "https://your-host.tailnet.ts.net/api/auth/google/callback"
+session_cookie_name = "assetmanager_session"   # family-time(familytime_session)과 충돌 방지
+session_ttl_days = 180
+session_cookie_secure = true                   # HTTPS(Tailscale Funnel) 환경에서는 true 유지
+oauth_state_secret = "CHANGE_ME_TO_RANDOM_HEX_SECRET"
+admin_emails = ["admin@example.com"]
+viewer_emails = ["family@example.com"]
+mcp_api_key = ""                               # 시스템 설정 UI 또는 CLI로 발급
+dev_auth_bypass = false                        # 운영 환경에서는 항상 false 유지 (APP_ENV=production 시 무시됨)
+

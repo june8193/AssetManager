@@ -4,10 +4,12 @@
 from contextlib import asynccontextmanager
 import asyncio
 import os
+from pathlib import Path
 import sys
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from .database import engine
 from .config import TelegramConfig, get_settings
@@ -187,6 +189,45 @@ async def lifespan(app: FastAPI):
         await task_manager_instance.stop()
 
 
+SECURITY_RESPONSE_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+)
+
+
+class SecurityHeadersMiddleware:
+    """모든 HTTP 응답에 필수 보안 헤더를 추가하는 ASGI 미들웨어입니다."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_security_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                existing_keys = {k.lower() for k, _ in headers}
+                for key, value in SECURITY_RESPONSE_HEADERS:
+                    if key not in existing_keys:
+                        headers.append((key, value))
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_security_headers)
+
+
+def _resolve_frontend_dist_dir() -> Path:
+    """프론트엔드 빌드 정적 자산 디렉토리(dist) 경로를 반환합니다."""
+    override_dir = os.environ.get("ASSET_MANAGER_FRONTEND_DIST", "").strip()
+    if override_dir:
+        return Path(override_dir).resolve()
+    return (Path(__file__).resolve().parents[1] / "frontend" / "dist").resolve()
+
+
 app = FastAPI(
     title="AssetManager Backend API",
     lifespan=lifespan,
@@ -206,6 +247,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# CORSMiddleware의 preflight(OPTIONS) 직접 응답을 포함한 모든 응답에 보안 헤더 적용
+app.add_middleware(SecurityHeadersMiddleware)
 
 # 모듈화된 라우터 연결
 app.include_router(auth.router)
@@ -229,6 +272,37 @@ app.include_router(system.router)
 app.include_router(dividend.router)
 app.include_router(expenses.router)
 app.include_router(risk.router)
+
+
+@app.api_route(
+    "/{full_path:path}",
+    methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    include_in_schema=False,
+)
+async def serve_frontend_spa(full_path: str, request: Request):
+    """단일 포트 운영 환경에서 프론트엔드 정적 자산과 SPA fallback을 서빙합니다.
+
+    /api/* 경로는 기존 API 라우터가 우선 매칭되며, 매칭되지 않은 /api/* 요청은
+    HTTP 메서드와 무관하게 HTML이 아닌 404 JSON 오류를 반환합니다.
+    """
+    normalized_path = full_path.lstrip("/")
+    if normalized_path == "api" or normalized_path.startswith("api/"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+    if request.method not in ("GET", "HEAD"):
+        raise HTTPException(status_code=status.HTTP_405_METHOD_NOT_ALLOWED, detail="Method Not Allowed")
+
+    dist_dir = _resolve_frontend_dist_dir()
+    index_file = dist_dir / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+    if normalized_path:
+        candidate = (dist_dir / normalized_path).resolve()
+        if candidate.is_relative_to(dist_dir) and candidate.is_file():
+            return FileResponse(candidate)
+
+    return FileResponse(index_file)
 
 
 if __name__ == "__main__":
