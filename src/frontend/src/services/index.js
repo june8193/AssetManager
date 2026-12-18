@@ -9,4 +9,5 @@ export { marketService } from './marketService';
 export { dbService } from './dbService';
 export { snapshotService } from './snapshotService';
 export { expenseService } from './expenseService';
+export { clientLogger, createClientLogger } from './clientLogger';
 
