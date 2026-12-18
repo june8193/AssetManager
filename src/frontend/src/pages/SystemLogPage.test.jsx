@@ -82,4 +82,50 @@ describe('SystemLogPage', () => {
       expect(req?.searchParams.get('lines')).toBe('500');
     });
   });
+
+  it('client-pwa.log 파일 선택 시 클라이언트 로그 라인이 노출되고 레벨/키워드 필터가 동작한다', async () => {
+    fakeHttp.restore();
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/logs/files': [
+        { name: 'pm2-err.log', size_bytes: 512, modified_at: '2026-08-03T09:00:00' },
+        { name: 'client-pwa.log', size_bytes: 2048, modified_at: '2026-08-03T10:00:00' },
+      ],
+      'GET /api/v1/system/logs/content': (req) => {
+        if (req.searchParams.get('filename') === 'client-pwa.log') {
+          return {
+            filename: 'client-pwa.log',
+            total_lines: 1,
+            lines: [
+              '2026-08-03 10:00:00 | ERROR | [mobile/pwa] [viewer@example.com(viewer)] [2.0.1] [api] /dashboard | Fetch failed',
+            ],
+          };
+        }
+        return { filename: 'pm2-err.log', total_lines: 0, lines: [] };
+      },
+    });
+
+    render(<SystemLogPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /client-pwa\.log/i })).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByLabelText('로그 파일 선택'), { target: { value: 'client-pwa.log' } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/viewer@example\.com\(viewer\)/i)).toBeDefined();
+      expect(screen.getByText(/Fetch failed/i)).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByLabelText('로그 레벨 필터'), { target: { value: 'ERROR' } });
+    fireEvent.change(screen.getByPlaceholderText('검색어 입력...'), { target: { value: 'mobile/pwa' } });
+    fireEvent.click(screen.getByLabelText('키워드 검색 실행'));
+
+    await waitFor(() => {
+      const req = fakeHttp.requests.filter((r) => r.pathname === '/api/v1/system/logs/content').at(-1);
+      expect(req?.searchParams.get('filename')).toBe('client-pwa.log');
+      expect(req?.searchParams.get('level')).toBe('ERROR');
+      expect(req?.searchParams.get('keyword')).toBe('mobile/pwa');
+    });
+  });
 });

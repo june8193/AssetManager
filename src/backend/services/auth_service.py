@@ -38,6 +38,7 @@ VIEWER_ALLOWED_POST_PATHS: frozenset[str] = frozenset({
     "/api/simulation/run",
     "/api/simulation/run-recurring",
     "/api/simulation/run-dynamic",
+    "/api/client-logs",
 })
 
 SYSTEM_API_PREFIXES: tuple[str, ...] = (

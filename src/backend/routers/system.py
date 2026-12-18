@@ -42,6 +42,7 @@ ALLOWED_LOG_DIRS = [LOGS_DIR.resolve(), (PROJECT_ROOT / "logs").resolve()]
 LOG_TYPE_MAP = {
     "error": "pm2-err.log",
     "output": "pm2-out.log",
+    "client": "client-pwa.log",
 }
 
 
@@ -380,7 +381,7 @@ def get_log_files():
 @router.get("/logs/content", response_model=LogContentResponse)
 def get_log_content(
     filename: Optional[str] = Query(None, description="조회할 로그 파일명 (하위 호환용)"),
-    log_type: Optional[str] = Query(None, description="로그 종류 ('error' 또는 'output')"),
+    log_type: Optional[str] = Query(None, description="로그 종류 ('error', 'output', 또는 'client')"),
     lines: int = Query(100, ge=1, le=2000, description="반환할 최대 라인 수"),
     level: Optional[str] = Query(None, description="로그 레벨 필터 (INFO, WARN, ERROR)"),
     keyword: Optional[str] = Query(None, description="검색 키워드"),
@@ -389,7 +390,7 @@ def get_log_content(
 
     Args:
         filename (Optional[str]): 조회할 로그 파일명 (지정 시 log_type보다 우선 적용)
-        log_type (Optional[str]): 로그 종류 ('error' -> pm2-err.log, 'output' -> pm2-out.log)
+        log_type (Optional[str]): 로그 종류 ('error' -> pm2-err.log, 'output' -> pm2-out.log, 'client' -> client-pwa.log)
         lines (int): 추출할 라인 수 (기본 100줄)
         level (Optional[str]): 필터링할 로그 레벨
         keyword (Optional[str]): 검색 키워드
@@ -405,7 +406,7 @@ def get_log_content(
         if normalized_type not in LOG_TYPE_MAP:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"유효하지 않은 log_type입니다: '{log_type}'. 'error' 또는 'output'이어야 합니다.",
+                detail=f"유효하지 않은 log_type입니다: '{log_type}'. 'error', 'output', 또는 'client'이어야 합니다.",
             )
         resolved_log_type = normalized_type
     else:
