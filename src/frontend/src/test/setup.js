@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import { afterEach, vi } from 'vitest';
 import { MockResponsiveContainer } from './rechartsStub';
+import { clientLogger } from '../services/clientLogger';
 
 // happy-dom + motion-dom 애니메이션 취소 AbortError Unhandled Rejection 방지
 if (typeof process !== 'undefined') {
@@ -80,5 +81,6 @@ if (typeof window !== 'undefined') {
 
   afterEach(() => {
     window.localStorage.clear();
+    clientLogger.destroy();
   });
 }

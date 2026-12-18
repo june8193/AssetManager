@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { apiClient, ApiError, getApiErrorMessage, subscribeUnauthorized } from './apiClient';
+import { clientLogger } from './clientLogger';
 
 describe('ApiError', () => {
   it('상태 코드, detail 메시지, data를 포함하는 ApiError 인스턴스를 생성한다', () => {
@@ -279,6 +280,99 @@ describe('apiClient', () => {
       } finally {
         unsubscribe();
       }
+    });
+  });
+
+  describe('클라이언트 로거 자동 연동 및 필터링', () => {
+    let errorSpy;
+    let warnSpy;
+
+    beforeEach(() => {
+      errorSpy = vi.spyOn(clientLogger, 'error').mockImplementation(() => {});
+      warnSpy = vi.spyOn(clientLogger, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    });
+
+    it('5xx 서버 오류 발생 시 clientLogger.error를 호출한다', async () => {
+      globalThis.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: 'Bad Gateway',
+        headers: new Headers({ 'content-type': 'text/plain' }),
+        text: vi.fn().mockResolvedValueOnce('Upstream failed'),
+      });
+
+      await expect(apiClient.get('/v1/summary')).rejects.toThrow(ApiError);
+      expect(errorSpy).toHaveBeenCalledWith(
+        'api_error',
+        'GET /v1/summary -> 502',
+        expect.stringContaining('Upstream failed'),
+      );
+    });
+
+    it('예외 4xx 응답(401 제외) 발생 시 clientLogger.warn을 호출한다', async () => {
+      globalThis.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: vi.fn().mockResolvedValueOnce(JSON.stringify({ detail: '리소스를 찾을 수 없습니다' })),
+      });
+
+      await expect(apiClient.post('/accounts/999', { x: 1 })).rejects.toThrow(ApiError);
+      expect(warnSpy).toHaveBeenCalledWith(
+        'api_error',
+        'POST /accounts/999 -> 404',
+        expect.stringContaining('리소스를 찾을 수 없습니다'),
+      );
+    });
+
+    it('네트워크/타임아웃 오류 발생 시 clientLogger.error를 호출한다', async () => {
+      globalThis.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      await expect(apiClient.get('/v1/assets')).rejects.toThrow('Failed to fetch');
+      expect(errorSpy).toHaveBeenCalledWith(
+        'api_network_error',
+        'GET /v1/assets failed',
+        expect.any(TypeError),
+      );
+    });
+
+    it('401 Unauthorized 응답은 로깅에서 제외한다', async () => {
+      globalThis.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        statusText: 'Unauthorized',
+        headers: new Headers({ 'content-type': 'application/json' }),
+        text: vi.fn().mockResolvedValueOnce(JSON.stringify({ detail: 'Unauthorized' })),
+      });
+
+      await expect(apiClient.get('/api/accounts')).rejects.toMatchObject({ status: 401 });
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('/api/client-logs 엔드포인트 자체 실패는 무한 루프 방지를 위해 로깅에서 제외한다', async () => {
+      globalThis.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        statusText: 'Internal Server Error',
+        headers: new Headers({ 'content-type': 'text/plain' }),
+        text: vi.fn().mockResolvedValueOnce('Log write failed'),
+      });
+
+      await expect(apiClient.post('/api/client-logs', { entries: [] })).rejects.toThrow(ApiError);
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      globalThis.fetch.mockRejectedValueOnce(new TypeError('Network down'));
+      await expect(apiClient.post('/client-logs', { entries: [] })).rejects.toThrow('Network down');
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
     });
   });
 });

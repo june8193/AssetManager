@@ -2,8 +2,19 @@
  * 프론트엔드 통합 API 클라이언트 및 커스텀 에러 모듈
  */
 import { API_BASE_URL } from '../config';
+import { clientLogger } from './clientLogger';
 
 const unauthorizedListeners = new Set();
+
+/**
+ * 클라이언트 로그 수집 엔드포인트 자체 요청인지 판별합니다 (무한 루프 방지용).
+ * @param {string} url - 요청 URL
+ * @returns {boolean}
+ */
+function isClientLogEndpoint(url) {
+  const pathOnly = String(url || '').split('?')[0];
+  return /(?:^|\/)client-logs\/?$/i.test(pathOnly);
+}
 
 /**
  * 401 Unauthorized 응답 수신 시 호출될 전역 리스너를 등록합니다.
@@ -136,6 +147,8 @@ async function readResponsePayload(response) {
 async function request(path, options = {}) {
   const { params, body, headers = {}, timeout, signal, ...restOptions } = options;
   const url = buildUrl(path, params);
+  const method = String(restOptions.method || 'GET').toUpperCase();
+  const safePath = String(path || '').split('?')[0];
 
   const reqHeaders = { ...headers };
   let reqBody = body;
@@ -189,6 +202,13 @@ async function request(path, options = {}) {
 
       if (response.status === 401) {
         notifyUnauthorized();
+      } else if (!isClientLogEndpoint(url)) {
+        const logSummary = `${method} ${safePath} -> ${response.status}`;
+        if (response.status >= 500) {
+          clientLogger.error('api_error', logSummary, message);
+        } else if (response.status >= 400) {
+          clientLogger.warn('api_error', logSummary, message);
+        }
       }
 
       throw new ApiError(message, response.status, detail, parsed);
@@ -199,6 +219,11 @@ async function request(path, options = {}) {
     }
 
     return await readResponsePayload(response);
+  } catch (err) {
+    if (!(err instanceof ApiError) && !isClientLogEndpoint(url)) {
+      clientLogger.error('api_network_error', `${method} ${safePath} failed`, err);
+    }
+    throw err;
   } finally {
     if (timeoutId) {
       clearTimeout(timeoutId);

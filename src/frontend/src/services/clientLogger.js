@@ -191,6 +191,7 @@ export function createClientLogger(options = {}) {
   const storageKey = options.storageKey || DEFAULT_STORAGE_KEY;
   const isOnline = options.isOnline || (() => (typeof navigator !== 'undefined' ? navigator.onLine !== false : true));
   const nowFn = options.now || (() => Date.now());
+  const autoFlush = options.autoFlush ?? true;
 
   const buffer = [];
   const dedupMap = new Map();
@@ -244,6 +245,9 @@ export function createClientLogger(options = {}) {
    * @param {boolean} isError - ERROR 레벨 여부
    */
   function scheduleFlush(isError) {
+    if (!autoFlush) {
+      return;
+    }
     if (buffer.length >= MAX_BATCH_SIZE) {
       clearFlushTimer();
       if (!isFlushing && !batchFlushQueued) {
@@ -496,4 +500,5 @@ export function createClientLogger(options = {}) {
   };
 }
 
-export const clientLogger = createClientLogger();
+const isVitestEnv = Boolean(import.meta.env?.VITEST);
+export const clientLogger = createClientLogger({ autoFlush: !isVitestEnv });

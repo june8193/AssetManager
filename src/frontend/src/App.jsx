@@ -34,6 +34,7 @@ import ExpensesPage from './pages/ExpensesPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import TermsOfServicePage from './pages/TermsOfServicePage';
 import TitleManager from './components/TitleManager';
+import ErrorBoundary from './components/ErrorBoundary';
 
 /**
  * 모바일 환경 라우트 구성
@@ -122,16 +123,18 @@ function AppGate() {
 
 function App() {
   return (
-    <Router>
-      <TitleManager />
-      <AuthProvider>
-        <Routes>
-          <Route path="/privacy" element={<PrivacyPolicyPage />} />
-          <Route path="/terms" element={<TermsOfServicePage />} />
-          <Route path="*" element={<AppGate />} />
-        </Routes>
-      </AuthProvider>
-    </Router>
+    <ErrorBoundary>
+      <Router>
+        <TitleManager />
+        <AuthProvider>
+          <Routes>
+            <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms" element={<TermsOfServicePage />} />
+            <Route path="*" element={<AppGate />} />
+          </Routes>
+        </AuthProvider>
+      </Router>
+    </ErrorBoundary>
   );
 }
 
