@@ -1,30 +1,53 @@
 ---
 name: release-assetmanager
-description: AssetManager 프로젝트 릴리즈(버전 추천, CHANGELOG 작성, 풀스택 검증 및 배포 커밋/푸시). Use when releasing a new version, cutting a release, or publishing updates for AssetManager.
+description: AssetManager 프로젝트 릴리즈(브랜치 병합·워크트리 정리, 버전 추천, CHANGELOG 작성, 풀스택 검증 및 배포 커밋/푸시). Use when releasing a new version, cutting a release, or publishing updates for AssetManager.
 ---
 
 # AssetManager 릴리즈 관리 (release-assetmanager)
 
-직전 릴리즈 이후 main 브랜치의 변경 내역(병렬 머지 및 백로그 포함)을 분석하여 버전을 산출하고, 사용자 승인 하에 안전하게 배포 커밋 및 푸시를 완료하는 6단계 절차입니다.
+직전 릴리즈 이후 작업된 모든 로컬 브랜치를 `main`으로 일괄 병합·정리한 뒤, 변경 내역(병렬 머지 및 백로그 포함)을 분석하여 버전을 산출하고, 사용자 승인 하에 안전하게 배포 커밋 및 푸시를 완료하는 6단계 절차입니다.
 
 ---
 
-### 1단계: Pre-flight 점검 (작업 환경 검증)
-릴리즈를 시작하기 전, Git 작업 트리의 안전성을 확인합니다.
+### 1단계: Branch Merge & Cleanup (환경 점검, 브랜치 병합 및 워크트리 정리)
+릴리즈를 시작하기 전, Git 작업 트리의 안전성을 확인하고 `main` 외 모든 로컬 브랜치를 `main`으로 병합한 뒤 머지된 워크트리와 브랜치를 정리합니다.
 
-1. **현재 브랜치 확인**:
+1. **`main` 브랜치 및 워킹 트리 점검**:
    ```powershell
    git branch --show-current
-   ```
-   - `main` 브랜치가 아니면 릴리즈를 중단하고 사용자에게 브랜치 전환을 요청합니다.
-2. **미커밋 변경사항 확인**:
-   ```powershell
    git status --porcelain
    ```
    - 미커밋 또는 미추적 파일이 존재하면 작업을 중단하고 사용자에게 정리를 요청합니다.
+   - 워킹 트리가 깨끗한 상태에서 현재 브랜치가 `main`이 아니면 `git switch main`으로 전환합니다.
+2. **병합 대상 브랜치 및 워크트리 점검**:
+   ```powershell
+   git branch --format="%(refname:short)"
+   git worktree list
+   ```
+   - `main` 외 로컬 브랜치가 없으면 머지/삭제를 건너뛰고 2단계로 진행합니다.
+   - 각 추가 워크트리에 대해 미커밋 변경사항을 확인합니다:
+     ```powershell
+     git -C <worktree_path> status --porcelain
+     ```
+   - 미커밋 또는 미추적 파일이 있는 워크트리가 발견되면 작업을 중단하고 사용자에게 정리를 요청합니다.
+3. **`main` 브랜치로 일괄 머지**:
+   - `main` 외 각 로컬 브랜치를 `main`에 순차 병합합니다:
+     ```powershell
+     git merge <branch>
+     ```
+   - 충돌 발생 시 즉시 `git merge --abort`로 원복하고 충돌 파일 목록을 사용자에게 보고한 뒤 중단합니다.
+4. **머지 완료된 워크트리 및 브랜치 삭제**:
+   - `git branch --merged main`으로 머지 완료된 브랜치를 확인합니다.
+   - 워크트리에 체크아웃된 브랜치는 삭제할 수 없으므로 반드시 **워크트리를 먼저 제거**한 뒤 브랜치를 **안전 삭제(`-d`)**합니다 (`-D` 강제 삭제 금지):
+     ```powershell
+     git worktree remove <worktree_path>
+     git worktree prune
+     git branch -d <branch>
+     ```
 - **완료 검증 조건 (Completion Criterion)**:
-  - [ ] 현재 브랜치가 `main`임이 확인됨
-  - [ ] 워킹 트리가 깨끗함(`working tree clean`)이 확인됨
+  - [ ] 현재 브랜치가 `main`이고 워킹 트리가 깨끗함(`working tree clean`)이 확인됨
+  - [ ] `main` 외 모든 로컬 브랜치가 `main`에 머지 완료됨
+  - [ ] 머지 완료된 추가 워크트리와 로컬 브랜치가 모두 삭제됨 (`git branch`, `git worktree list` 결과 `main`만 남음)
 
 ---
 
@@ -55,7 +78,7 @@ description: AssetManager 프로젝트 릴리즈(버전 추천, CHANGELOG 작성
 수집된 변경사항을 바탕으로 [SemVer](https://semver.org/lang/ko/) 기준의 다음 버전을 산출하고 사용자 승인을 구합니다.
 
 > [!IMPORTANT]
-> **승인 전까지는 엄격히 읽기 전용(Read-Only) 상태를 유지합니다.**
+> **1단계 완료 후, 사용자 승인 전까지는 릴리즈 파일(`CHANGELOG.md`, `pyproject.toml`) 수정·커밋·푸시를 수행하지 않고 엄격히 읽기 전용(Read-Only) 상태를 유지합니다.**
 > 파일 수정이나 후속 단계 진행은 반드시 사용자의 명시적인 승인 답변을 수신한 직후에만 시작합니다.
 
 1. **사용자 보고 항목 작성**:
