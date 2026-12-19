@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-risk-domain-metadata-and-classification
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Acceptance criteria
 
