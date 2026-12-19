@@ -21,6 +21,25 @@ export const RISK_SORT_OPTIONS = [
   { key: 'valuation_krw', label: '보유금액순', desktopLabel: '보유금액순' },
 ];
 
+export const ACCEL_BUFFER_SORT_OPTIONS = [
+  { key: 'share', label: '기여도순' },
+  { key: 'weight', label: '비중순' },
+];
+
+/**
+ * 액셀·완충 자산 칩의 우선 지표 순서에 따라 수치 라벨을 포맷합니다.
+ *
+ * @param {number} weight - 비중(%)
+ * @param {number} share - 흔들림 기여도(%)
+ * @param {'share'|'weight'} [sortBy='share'] - 정렬 기준
+ * @returns {string}
+ */
+export function formatAccelBufferChipMetrics(weight, share, sortBy = 'share') {
+  const w = (weight ?? 0).toFixed(1);
+  const s = (share ?? 0).toFixed(1);
+  return sortBy === 'weight' ? `비중 ${w}% · 기여도 ${s}%` : `기여도 ${s}% · 비중 ${w}%`;
+}
+
 /**
  * 3대 시장 지수(S&P 500, NASDAQ, KOSPI) 변동성 스펙트럼 단일 색상 팔레트 및 카드 스타일 메타데이터.
  */
@@ -91,7 +110,7 @@ export const RISK_METRIC_DESCRIPTIONS = {
   accel_buffer: {
     title: '액셀 자산 · 완충 자산 분류 기준',
     concept: 'S&P 500 변동성을 기준으로 시장보다 크게 흔들리며 위험을 주도하는 액셀 자산과, 현금·저변동성으로 충격을 흡수하는 완충 자산을 구분합니다.',
-    formula: '액셀 자산: 비현금 · 비중 > 0 · 자체 변동성 ≥ S&P 500 변동성 (기여도 내림차순) / 완충 자산: 현금 또는 비중 > 0 · 자체 변동성 < S&P 500 변동성 (현금 최상단 + 비중 내림차순)',
+    formula: '액셀 자산: 비현금 · 비중 > 0 · 자체 변동성 ≥ S&P 500 변동성 / 완충 자산: 현금 또는 비중 > 0 · 자체 변동성 < S&P 500 변동성 (공통 정렬 토글로 기여도순·비중순 전환)',
   },
 };
 
@@ -228,11 +247,14 @@ export function getAccelTop3(assets, { useSimulated = false } = {}) {
     .slice(0, 3);
 }
 
-function resolveClassificationContext(sp500Vol, useSimulated) {
+function resolveClassificationContext(sp500Vol, useSimulated, sortBy = 'share') {
+  const weightKey = useSimulated ? 'sim_weight' : 'weight';
+  const shareKey = useSimulated ? 'sim_volatility_share' : 'volatility_share';
   return {
     benchmarkVol: sp500Vol || 15,
-    weightKey: useSimulated ? 'sim_weight' : 'weight',
-    shareKey: useSimulated ? 'sim_volatility_share' : 'volatility_share',
+    weightKey,
+    shareKey,
+    sortKey: sortBy === 'weight' ? weightKey : shareKey,
   };
 }
 
@@ -273,17 +295,26 @@ function summarizeClassifiedAssets(classifiedAssets, weightKey, shareKey) {
 }
 
 /**
- * S&P 500 변동성 이상인 비현금 보유 종목(액셀 자산) 전체를 필터링해 기여도 내림차순으로 정렬하고 합계를 반환합니다.
+ * S&P 500 변동성 이상인 비현금 보유 종목(액셀 자산) 전체를 필터링해 선택 기준 내림차순으로 정렬하고 합계를 반환합니다.
  *
  * @param {Array} assets - 자산 목록
  * @param {number} [sp500Vol=15] - S&P 500 연율화 변동성(%)
  * @param {object} [options]
  * @param {boolean} [options.useSimulated=false] - 시뮬레이션 필드(`sim_weight`, `sim_volatility_share`) 사용 여부
+ * @param {'share'|'weight'} [options.sortBy='share'] - 정렬 기준 ('share': 기여도순, 'weight': 비중순)
  * @returns {{ assets: Array, totalWeight: number, totalShare: number }}
  */
-export function classifyAccelAssets(assets, sp500Vol = 15, { useSimulated = false } = {}) {
+export function classifyAccelAssets(
+  assets,
+  sp500Vol = 15,
+  { useSimulated = false, sortBy = 'share' } = {}
+) {
   if (!assets?.length) return { assets: [], totalWeight: 0, totalShare: 0 };
-  const { benchmarkVol, weightKey, shareKey } = resolveClassificationContext(sp500Vol, useSimulated);
+  const { benchmarkVol, weightKey, shareKey, sortKey } = resolveClassificationContext(
+    sp500Vol,
+    useSimulated,
+    sortBy
+  );
 
   const filtered = assets
     .filter(
@@ -292,33 +323,37 @@ export function classifyAccelAssets(assets, sp500Vol = 15, { useSimulated = fals
         (a[weightKey] ?? 0) > 0 &&
         (a.annualized_volatility ?? 0) >= benchmarkVol
     )
-    .sort((a, b) => (b[shareKey] ?? 0) - (a[shareKey] ?? 0));
+    .sort((a, b) => (b[sortKey] ?? 0) - (a[sortKey] ?? 0));
 
   return summarizeClassifiedAssets(filtered, weightKey, shareKey);
 }
 
 /**
  * 현금 및 S&P 500 변동성 미만 저변동성 보유 자산(완충 자산)을 필터링해
- * 현금 최상단 고정 + 비중 내림차순으로 정렬하고 합계를 반환합니다.
+ * 선택 기준 내림차순으로 정렬하고 합계를 반환합니다.
  *
  * @param {Array} assets - 자산 목록
  * @param {number} [sp500Vol=15] - S&P 500 연율화 변동성(%)
  * @param {object} [options]
  * @param {boolean} [options.useSimulated=false] - 시뮬레이션 필드(`sim_weight`, `sim_volatility_share`) 사용 여부
+ * @param {'share'|'weight'} [options.sortBy='share'] - 정렬 기준 ('share': 기여도순, 'weight': 비중순)
  * @returns {{ assets: Array, totalWeight: number, totalShare: number }}
  */
-export function classifyBufferAssets(assets, sp500Vol = 15, { useSimulated = false } = {}) {
+export function classifyBufferAssets(
+  assets,
+  sp500Vol = 15,
+  { useSimulated = false, sortBy = 'share' } = {}
+) {
   if (!assets?.length) return { assets: [], totalWeight: 0, totalShare: 0 };
-  const { benchmarkVol, weightKey, shareKey } = resolveClassificationContext(sp500Vol, useSimulated);
+  const { benchmarkVol, weightKey, shareKey, sortKey } = resolveClassificationContext(
+    sp500Vol,
+    useSimulated,
+    sortBy
+  );
 
   const filtered = assets
     .filter((a) => isBufferAsset(a, weightKey, benchmarkVol))
-    .sort((a, b) => {
-      if (Boolean(a.is_cash) !== Boolean(b.is_cash)) {
-        return a.is_cash ? -1 : 1;
-      }
-      return (b[weightKey] ?? 0) - (a[weightKey] ?? 0);
-    });
+    .sort((a, b) => (b[sortKey] ?? 0) - (a[sortKey] ?? 0));
 
   return summarizeClassifiedAssets(filtered, weightKey, shareKey);
 }

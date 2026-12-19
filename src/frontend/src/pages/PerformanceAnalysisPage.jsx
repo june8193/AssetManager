@@ -15,6 +15,8 @@ import { RiskMetricPopoverTrigger } from '../components/Risk/RiskMetricInfo';
 import {
   RISK_PERIODS,
   RISK_SORT_OPTIONS,
+  ACCEL_BUFFER_SORT_OPTIONS,
+  formatAccelBufferChipMetrics,
   getVolatilityStatusBadge,
   computeGaugeMax,
   toGaugePercent,
@@ -63,6 +65,7 @@ function GuideBannerCard({
   variant = 'amber',
   iconNode,
   infoMetricKey = null,
+  sortBy = 'share',
   testId,
 }) {
   const theme = GUIDE_BANNER_THEMES[variant] || GUIDE_BANNER_THEMES.amber;
@@ -87,11 +90,12 @@ function GuideBannerCard({
           items.map((item) => (
             <div
               key={item.ticker}
+              data-chip-ticker={item.ticker}
               className={`px-3 py-1.5 rounded-xl bg-white border text-xs flex flex-wrap items-center gap-x-2 gap-y-0.5 shadow-xs ${theme.chipBorder}`}
             >
               <span className="font-semibold text-slate-800">{item.name}</span>
               <span className={`font-mono font-bold tabular-nums ${theme.value}`}>
-                비중 {(item.sim_weight ?? 0).toFixed(1)}% · 기여도 {(item.sim_volatility_share ?? 0).toFixed(1)}%
+                {formatAccelBufferChipMetrics(item.sim_weight, item.sim_volatility_share, sortBy)}
               </span>
             </div>
           ))
@@ -136,6 +140,7 @@ export default function PerformanceAnalysisPage() {
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState('volatility_share');
   const [sortOrder, setSortOrder] = useState('desc');
+  const [accelBufferSortBy, setAccelBufferSortBy] = useState('share');
   const [simValuations, setSimValuations] = useState({});
   const [extraCashKrw, setExtraCashKrw] = useState(0);
   const [extraTickers, setExtraTickers] = useState([]);
@@ -250,16 +255,24 @@ export default function PerformanceAnalysisPage() {
 
   const sp500Vol = data?.benchmarks?.sp500?.annualized_volatility;
 
-  // 액셀 자산 (비현금 · 비중 > 0 · 자체 변동성 >= S&P 500 변동성, 기여도 내림차순 전체)
+  // 액셀 자산 (비현금 · 비중 > 0 · 자체 변동성 >= S&P 500 변동성, 선택 기준 내림차순 전체)
   const accelSummary = useMemo(
-    () => classifyAccelAssets(simResult?.assets, sp500Vol, { useSimulated: true }),
-    [simResult, sp500Vol]
+    () =>
+      classifyAccelAssets(simResult?.assets, sp500Vol, {
+        useSimulated: true,
+        sortBy: accelBufferSortBy,
+      }),
+    [simResult, sp500Vol, accelBufferSortBy]
   );
 
-  // 완충 자산 (현금 + S&P 500 변동성 미만 저변동성 보유 자산, 현금 최상단 + 비중 내림차순 전체)
+  // 완충 자산 (현금 + S&P 500 변동성 미만 저변동성 보유 자산, 선택 기준 내림차순 전체)
   const bufferSummary = useMemo(
-    () => classifyBufferAssets(simResult?.assets, sp500Vol, { useSimulated: true }),
-    [simResult, sp500Vol]
+    () =>
+      classifyBufferAssets(simResult?.assets, sp500Vol, {
+        useSimulated: true,
+        sortBy: accelBufferSortBy,
+      }),
+    [simResult, sp500Vol, accelBufferSortBy]
   );
 
   // 현금 행은 항상 최상단 고정, 비현금 종목만 선택 기준 정렬
@@ -511,30 +524,64 @@ export default function PerformanceAnalysisPage() {
           </div>
 
           {/* 액셀 자산 & 완충 자산 가이드 배너 */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <GuideBannerCard
-              testId="risk-card-accel"
-              title="액셀 자산"
-              description="S&P 500 변동성 이상으로 흔들리며 포트폴리오 위험을 주도하는 자산입니다."
-              items={accelSummary.assets}
-              totalWeight={accelSummary.totalWeight}
-              totalShare={accelSummary.totalShare}
-              emptyText="표시할 액셀 자산이 없습니다."
-              variant="amber"
-              iconNode={<Flame className="w-4 h-4 text-amber-600" />}
-              infoMetricKey="accel_buffer"
-            />
-            <GuideBannerCard
-              testId="risk-card-buffer"
-              title="완충 자산"
-              description="현금 및 S&P 500 대비 낮은 변동성으로 계좌 흔들림을 흡수하는 방어 자산입니다."
-              items={bufferSummary.assets}
-              totalWeight={bufferSummary.totalWeight}
-              totalShare={bufferSummary.totalShare}
-              emptyText="현재 완충 자산이 없습니다."
-              variant="emerald"
-              iconNode={<Shield className="w-4 h-4 text-emerald-600" />}
-            />
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                액셀 · 완충 자산 정렬 기준
+              </span>
+              <div
+                data-testid="risk-accel-buffer-sort-toggle"
+                role="group"
+                aria-label="액셀·완충 자산 정렬 기준"
+                className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/70"
+              >
+                {ACCEL_BUFFER_SORT_OPTIONS.map((opt) => {
+                  const active = accelBufferSortBy === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setAccelBufferSortBy(opt.key)}
+                      className={`px-3 py-1 rounded-lg text-xs transition-all ${
+                        active
+                          ? 'bg-white text-slate-900 font-bold shadow-xs'
+                          : 'text-slate-600 font-medium hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <GuideBannerCard
+                testId="risk-card-accel"
+                title="액셀 자산"
+                description="S&P 500 변동성 이상으로 흔들리며 포트폴리오 위험을 주도하는 자산입니다."
+                items={accelSummary.assets}
+                totalWeight={accelSummary.totalWeight}
+                totalShare={accelSummary.totalShare}
+                emptyText="표시할 액셀 자산이 없습니다."
+                variant="amber"
+                iconNode={<Flame className="w-4 h-4 text-amber-600" />}
+                infoMetricKey="accel_buffer"
+                sortBy={accelBufferSortBy}
+              />
+              <GuideBannerCard
+                testId="risk-card-buffer"
+                title="완충 자산"
+                description="현금 및 S&P 500 대비 낮은 변동성으로 계좌 흔들림을 흡수하는 방어 자산입니다."
+                items={bufferSummary.assets}
+                totalWeight={bufferSummary.totalWeight}
+                totalShare={bufferSummary.totalShare}
+                emptyText="현재 완충 자산이 없습니다."
+                variant="emerald"
+                iconNode={<Shield className="w-4 h-4 text-emerald-600" />}
+                sortBy={accelBufferSortBy}
+              />
+            </div>
           </div>
 
           {/* 중단 시각화 차트 섹션 (접기/펼치기 지원) */}

@@ -318,6 +318,13 @@ describe('riskDomain', () => {
       expect(formatRiskDescriptionForCopy(null)).toBe('');
       expect(formatRiskDescriptionForCopy(undefined)).toBe('');
     });
+
+    it('accel_buffer 설명은 공통 정렬 토글(기여도순·비중순) 기준을 안내하고 현금 최상단 고정을 명시하지 않는다', () => {
+      const { formula } = RISK_METRIC_DESCRIPTIONS.accel_buffer;
+      expect(formula).toContain('기여도순');
+      expect(formula).toContain('비중순');
+      expect(formula).not.toContain('현금 최상단');
+    });
   });
 
   describe('classifyAccelAssets', () => {
@@ -405,6 +412,22 @@ describe('riskDomain', () => {
       expect(classifyAccelAssets([])).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
       expect(classifyAccelAssets(null)).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
     });
+
+    it('sortBy="weight" 지정 시 비중 내림차순으로 정렬하고 useSimulated 시 sim_weight를 사용한다', () => {
+      const weightTestAssets = [
+        { ticker: 'A', is_cash: false, weight: 10, sim_weight: 40, annualized_volatility: 30, volatility_share: 50, sim_volatility_share: 20 },
+        { ticker: 'B', is_cash: false, weight: 35, sim_weight: 15, annualized_volatility: 20, volatility_share: 15, sim_volatility_share: 55 },
+        { ticker: 'C', is_cash: false, weight: 20, sim_weight: 25, annualized_volatility: 25, volatility_share: 35, sim_volatility_share: 25 },
+      ];
+      expect(
+        classifyAccelAssets(weightTestAssets, 15.0, { sortBy: 'weight' }).assets.map((a) => a.ticker)
+      ).toEqual(['B', 'C', 'A']);
+      expect(
+        classifyAccelAssets(weightTestAssets, 15.0, { useSimulated: true, sortBy: 'weight' }).assets.map(
+          (a) => a.ticker
+        )
+      ).toEqual(['A', 'C', 'B']);
+    });
   });
 
   describe('classifyBufferAssets & 액셀·완충 상호 배타성', () => {
@@ -465,18 +488,38 @@ describe('riskDomain', () => {
       },
     ];
 
-    it('현금을 최상단에 고정하고 저변동성 보유 종목을 비중 내림차순으로 정렬하며 합계를 반환한다', () => {
+    it('기본(sortBy="share") 정렬 시 현금 최상단 고정 없이 기여도 내림차순으로 정렬하며 합계를 반환한다', () => {
       const result = classifyBufferAssets(bufferSampleAssets, 15.0);
-      expect(result.assets.map((a) => a.ticker)).toEqual(['CASH', 'TLT', 'SGOV']);
+      expect(result.assets.map((a) => a.ticker)).toEqual(['TLT', 'SGOV', 'CASH']);
       expect(result.totalWeight).toBeCloseTo(35, 5);
       expect(result.totalShare).toBeCloseTo(10, 5);
     });
 
+    it('sortBy="weight" 지정 시 현금도 비중 순서에 따라 내림차순 정렬된다', () => {
+      const mixedCashAssets = [
+        { ticker: 'SGOV', is_cash: false, weight: 10, sim_weight: 25, annualized_volatility: 1.2, volatility_share: 1.0, sim_volatility_share: 2.5 },
+        { ticker: 'CASH', is_cash: true, weight: 15, sim_weight: 3, annualized_volatility: 0, volatility_share: 0, sim_volatility_share: 0 },
+        { ticker: 'TLT', is_cash: false, weight: 20, sim_weight: 15, annualized_volatility: 12.0, volatility_share: 9.0, sim_volatility_share: 7.0 },
+      ];
+      expect(
+        classifyBufferAssets(mixedCashAssets, 15.0, { sortBy: 'weight' }).assets.map((a) => a.ticker)
+      ).toEqual(['TLT', 'CASH', 'SGOV']);
+      expect(
+        classifyBufferAssets(mixedCashAssets, 15.0, { sortBy: 'share' }).assets.map((a) => a.ticker)
+      ).toEqual(['TLT', 'SGOV', 'CASH']);
+    });
+
     it('useSimulated 옵션 활성화 시 sim_weight와 sim_volatility_share 기준으로 정렬·합산한다', () => {
-      const result = classifyBufferAssets(bufferSampleAssets, 15.0, { useSimulated: true });
-      expect(result.assets.map((a) => a.ticker)).toEqual(['CASH', 'SGOV', 'TLT', 'ZERO_LOW']);
-      expect(result.totalWeight).toBeCloseTo(55, 5);
-      expect(result.totalShare).toBeCloseTo(13, 5);
+      const shareResult = classifyBufferAssets(bufferSampleAssets, 15.0, { useSimulated: true });
+      expect(shareResult.assets.map((a) => a.ticker)).toEqual(['TLT', 'ZERO_LOW', 'SGOV', 'CASH']);
+      expect(shareResult.totalWeight).toBeCloseTo(55, 5);
+      expect(shareResult.totalShare).toBeCloseTo(13, 5);
+
+      const weightResult = classifyBufferAssets(bufferSampleAssets, 15.0, {
+        useSimulated: true,
+        sortBy: 'weight',
+      });
+      expect(weightResult.assets.map((a) => a.ticker)).toEqual(['SGOV', 'TLT', 'ZERO_LOW', 'CASH']);
     });
 
     it('액셀과 완충 분류는 보유 자산(비중>0 또는 현금)에 대해 상호 배타적이며 전체를 빠짐없이 분할한다', () => {

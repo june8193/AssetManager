@@ -7,6 +7,8 @@ import { RiskMetricSheetTrigger, RiskMetricBottomSheet } from '../Risk/RiskMetri
 import {
   RISK_PERIODS,
   RISK_SORT_OPTIONS,
+  ACCEL_BUFFER_SORT_OPTIONS,
+  formatAccelBufferChipMetrics,
   getVolatilityStatusBadge,
   computeGaugeMax,
   toGaugePercent,
@@ -31,6 +33,7 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState('volatility_share');
+  const [accelBufferSortBy, setAccelBufferSortBy] = useState('share');
   const [activeMetricKey, setActiveMetricKey] = useState(null);
 
   const fetchVolatility = useCallback(async (period, { throwOnError = false } = {}) => {
@@ -71,13 +74,13 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const sp500Vol = data?.benchmarks?.sp500?.annualized_volatility;
 
   const accelSummary = useMemo(
-    () => classifyAccelAssets(data?.assets, sp500Vol),
-    [data, sp500Vol]
+    () => classifyAccelAssets(data?.assets, sp500Vol, { sortBy: accelBufferSortBy }),
+    [data, sp500Vol, accelBufferSortBy]
   );
 
   const bufferSummary = useMemo(
-    () => classifyBufferAssets(data?.assets, sp500Vol),
-    [data, sp500Vol]
+    () => classifyBufferAssets(data?.assets, sp500Vol, { sortBy: accelBufferSortBy }),
+    [data, sp500Vol, accelBufferSortBy]
   );
 
   const sortedAssets = useMemo(
@@ -265,6 +268,34 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
 
           {/* 3. 액셀 자산 & 완충 자산 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <span className="text-[11px] font-semibold text-[#6B7684]">정렬 기준</span>
+              <div
+                data-testid="mobile-accel-buffer-sort-toggle"
+                role="group"
+                aria-label="액셀·완충 자산 정렬 기준"
+                className="inline-flex items-center bg-[#F2F4F6] p-0.5 rounded-xl"
+              >
+                {ACCEL_BUFFER_SORT_OPTIONS.map((opt) => {
+                  const active = accelBufferSortBy === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setAccelBufferSortBy(opt.key)}
+                      className={`px-2.5 py-1 rounded-[10px] text-[11px] transition-all ${
+                        active
+                          ? 'bg-white text-[#191F28] font-bold shadow-xs'
+                          : 'text-[#6B7684] font-medium hover:text-[#191F28]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             {[
               {
                 key: 'accel',
@@ -321,12 +352,16 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
                     group.summary.assets.map((item) => (
                       <div
                         key={item.ticker}
+                        data-chip-ticker={item.ticker}
                         className={`max-w-full px-2.5 py-1.5 rounded-xl border text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${group.chipClass}`}
                       >
                         <span className="font-semibold text-[#191F28]">{item.name}</span>
                         <span className={`font-bold tabular-nums ${group.valueColor}`}>
-                          비중 {(item.weight ?? 0).toFixed(1)}% · 기여도{' '}
-                          {(item.volatility_share ?? 0).toFixed(1)}%
+                          {formatAccelBufferChipMetrics(
+                            item.weight,
+                            item.volatility_share,
+                            accelBufferSortBy
+                          )}
                         </span>
                       </div>
                     ))

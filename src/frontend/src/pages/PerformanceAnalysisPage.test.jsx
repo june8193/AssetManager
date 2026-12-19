@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MaskingProvider } from '../contexts/MaskingContext';
 import PerformanceAnalysisPage from './PerformanceAnalysisPage';
@@ -510,16 +510,16 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     expect(accelCard).toHaveTextContent('삼성전자');
     expect(accelCard).toHaveTextContent('Meta Platforms');
     expect(accelCard).toHaveTextContent('Alphabet');
-    expect(accelCard).toHaveTextContent('비중 30.0% · 기여도 59.5%');
-    expect(accelCard).toHaveTextContent('비중 10.0% · 기여도 12.0%');
+    expect(accelCard).toHaveTextContent('기여도 59.5% · 비중 30.0%');
+    expect(accelCard).toHaveTextContent('기여도 12.0% · 비중 10.0%');
 
     // 완충 자산 2개 표시 (CASH 20% + TLT 20% = 40.0%, 기여도 0 + 10.13 = 10.1%)
     expect(bufferCard).toHaveTextContent('2개');
     expect(bufferCard).toHaveTextContent('총 비중 40.0% · 기여도 10.1%');
     expect(bufferCard).toHaveTextContent('현금 (원화·달러 예수금)');
-    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 0.0%');
+    expect(bufferCard).toHaveTextContent('기여도 0.0% · 비중 20.0%');
     expect(bufferCard).toHaveTextContent('iShares 20+ Year Treasury');
-    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 10.1%');
+    expect(bufferCard).toHaveTextContent('기여도 10.1% · 비중 20.0%');
   });
 
   it('실시간 매매 시뮬레이터에서 종목 금액 변경 시 액셀/완충 자산 분류·종목 수·총 비중·기여도가 실시간 재계산된다', async () => {
@@ -547,7 +547,122 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     expect(accelCard).toHaveTextContent('총 비중 30.0%');
     expect(bufferCard).toHaveTextContent('총 비중 70.0%');
     expect(bufferCard).toHaveTextContent('현금 (원화·달러 예수금)');
-    expect(bufferCard).toHaveTextContent('비중 50.0% · 기여도 0.0%');
+    expect(bufferCard).toHaveTextContent('기여도 0.0% · 비중 50.0%');
+  });
+
+  it('액셀·완충 공통 정렬 토글(기여도순/비중순) 전환 및 시뮬레이션 연동 시 두 카드 정렬·칩 지표 순서·현금 위치가 동기화된다', async () => {
+    fetchMock.mockImplementationOnce(() => {
+      const base = makeMockVolatilityResponse('1Y');
+      base.assets = [
+        {
+          ticker: 'CASH',
+          name: '현금 (원화·달러 예수금)',
+          category_label: '현금',
+          is_cash: true,
+          valuation_krw: 20000000,
+          weight: 20.0,
+          annualized_volatility: 0,
+          component_volatility: 0,
+          volatility_share: 0,
+        },
+        {
+          ticker: 'NVDA',
+          name: 'NVIDIA',
+          category_label: '알파(성장)',
+          is_cash: false,
+          valuation_krw: 15000000,
+          weight: 15.0,
+          annualized_volatility: 42.5,
+          component_volatility: 8.82,
+          volatility_share: 59.51,
+        },
+        {
+          ticker: '005930',
+          name: '삼성전자',
+          category_label: '알파(성장)',
+          is_cash: false,
+          valuation_krw: 45000000,
+          weight: 45.0,
+          annualized_volatility: 24.1,
+          component_volatility: 4.5,
+          volatility_share: 30.36,
+        },
+        {
+          ticker: 'TLT',
+          name: 'iShares 20+ Year Treasury',
+          category_label: '완충',
+          is_cash: false,
+          valuation_krw: 15000000,
+          weight: 15.0,
+          annualized_volatility: 12.0,
+          component_volatility: 1.2,
+          volatility_share: 8.13,
+        },
+        {
+          ticker: 'SGOV',
+          name: 'iShares 0-3 Month Treasury',
+          category_label: '완충',
+          is_cash: false,
+          valuation_krw: 5000000,
+          weight: 5.0,
+          annualized_volatility: 1.2,
+          component_volatility: 0.3,
+          volatility_share: 2.0,
+        },
+      ];
+      base.covariance_matrix = [
+        [0, 0, 0, 0, 0],
+        [0, 1806.25, 400, 50, 5],
+        [0, 400, 580.81, 30, 3],
+        [0, 50, 30, 144, 2],
+        [0, 5, 3, 2, 1.44],
+      ];
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(base) });
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('risk-accel-buffer-sort-toggle')).toBeInTheDocument();
+    });
+
+    const toggle = screen.getByTestId('risk-accel-buffer-sort-toggle');
+    const accelCard = screen.getByTestId('risk-card-accel');
+    const bufferCard = screen.getByTestId('risk-card-buffer');
+    const getChipTickers = (card) =>
+      Array.from(card.querySelectorAll('[data-chip-ticker]')).map((el) => el.dataset.chipTicker);
+
+    // 기본(기여도순): 액셀 [NVDA, 005930], 완충 [TLT, SGOV, CASH]
+    expect(within(toggle).getByRole('button', { name: '기여도순' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(getChipTickers(accelCard)).toEqual(['NVDA', '005930']);
+    expect(getChipTickers(bufferCard)).toEqual(['TLT', 'SGOV', 'CASH']);
+    expect(accelCard).toHaveTextContent('기여도 59.5% · 비중 15.0%');
+    expect(bufferCard).toHaveTextContent('기여도 0.0% · 비중 20.0%');
+
+    // 비중순 전환: 액셀 [005930, NVDA], 완충 [CASH, TLT, SGOV]
+    fireEvent.click(within(toggle).getByRole('button', { name: '비중순' }));
+    expect(within(toggle).getByRole('button', { name: '비중순' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(getChipTickers(accelCard)).toEqual(['005930', 'NVDA']);
+    expect(getChipTickers(bufferCard)).toEqual(['CASH', 'TLT', 'SGOV']);
+    expect(accelCard).toHaveTextContent('비중 45.0% · 기여도 30.4%');
+    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 0.0%');
+
+    // 시뮬레이터에서 NVDA 전량 매도 -> 현금 비중 35%로 증가, 비중순에서 CASH 1위 유지
+    const nvdaRow = screen.getByTestId('sim-row-NVDA');
+    fireEvent.click(nvdaRow.querySelector('button[data-action="sell-all"]'));
+    expect(getChipTickers(accelCard)).toEqual(['005930']);
+    expect(getChipTickers(bufferCard)).toEqual(['CASH', 'TLT', 'SGOV']);
+    expect(bufferCard).toHaveTextContent('비중 35.0% · 기여도 0.0%');
+
+    // 다시 기여도순 전환 -> CASH 기여도 0.0%로 완충 끝으로 이동
+    fireEvent.click(within(toggle).getByRole('button', { name: '기여도순' }));
+    expect(getChipTickers(bufferCard)).toEqual(['TLT', 'SGOV', 'CASH']);
   });
 
   it('변동성 위치 스펙트럼에서 상단 0% ~ N%를 제거하고 하단 양끝 눈금, 3대 지수 색상 매칭·배수 카드 및 시뮬레이션 조정 후 마커 배수를 표시한다', async () => {

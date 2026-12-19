@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MaskingProvider } from '../../contexts/MaskingContext';
 import MobileRiskSection from './MobileRiskSection';
 
@@ -301,16 +301,113 @@ describe('MobileRiskSection', () => {
     expect(accelCard).toHaveTextContent('삼성전자');
     expect(accelCard).toHaveTextContent('Meta Platforms');
     expect(accelCard).toHaveTextContent('Alphabet');
-    expect(accelCard).toHaveTextContent('비중 15.0% · 기여도 59.5%');
-    expect(accelCard).toHaveTextContent('비중 10.0% · 기여도 12.0%');
+    expect(accelCard).toHaveTextContent('기여도 59.5% · 비중 15.0%');
+    expect(accelCard).toHaveTextContent('기여도 12.0% · 비중 10.0%');
 
     // 완충 자산 2개 표시 (CASH 20% + TLT 20% = 40.0%, 기여도 0 + 10.13 = 10.1%)
     expect(bufferCard).toHaveTextContent('2개');
     expect(bufferCard).toHaveTextContent('총 비중 40.0% · 기여도 10.1%');
     expect(bufferCard).toHaveTextContent('원화·달러 현금');
-    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 0.0%');
+    expect(bufferCard).toHaveTextContent('기여도 0.0% · 비중 20.0%');
     expect(bufferCard).toHaveTextContent('미국 장기채');
-    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 10.1%');
+    expect(bufferCard).toHaveTextContent('기여도 10.1% · 비중 20.0%');
+  });
+
+  it('액셀·완충 공통 정렬 토글(기여도순/비중순) 전환 시 두 카드 정렬·칩 지표 순서·현금 위치가 동기화되고 하단 리스트 현금 고정은 유지된다', async () => {
+    fetchMock.mockImplementationOnce(() => {
+      const base = makeMockVolatilityResponse('1Y');
+      base.assets = [
+        {
+          ticker: 'CASH',
+          name: '원화·달러 현금',
+          category_label: '현금',
+          is_cash: true,
+          valuation_krw: 20000000,
+          weight: 20.0,
+          annualized_volatility: 0,
+          volatility_share: 0,
+        },
+        {
+          ticker: 'NVDA',
+          name: 'NVIDIA',
+          category_label: '알파(성장)',
+          is_cash: false,
+          valuation_krw: 15000000,
+          weight: 15.0,
+          annualized_volatility: 42.5,
+          volatility_share: 59.51,
+        },
+        {
+          ticker: '005930',
+          name: '삼성전자',
+          category_label: '알파(성장)',
+          is_cash: false,
+          valuation_krw: 45000000,
+          weight: 45.0,
+          annualized_volatility: 24.1,
+          volatility_share: 30.36,
+        },
+        {
+          ticker: 'TLT',
+          name: '미국 장기채',
+          category_label: '완충',
+          is_cash: false,
+          valuation_krw: 15000000,
+          weight: 15.0,
+          annualized_volatility: 12.0,
+          volatility_share: 8.13,
+        },
+        {
+          ticker: 'SGOV',
+          name: '초단기 국채',
+          category_label: '완충',
+          is_cash: false,
+          valuation_krw: 5000000,
+          weight: 5.0,
+          annualized_volatility: 1.2,
+          volatility_share: 2.0,
+        },
+      ];
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(base) });
+    });
+
+    const { container } = renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mobile-accel-buffer-sort-toggle')).toBeInTheDocument();
+    });
+
+    const toggle = screen.getByTestId('mobile-accel-buffer-sort-toggle');
+    const accelCard = screen.getByTestId('mobile-risk-card-accel');
+    const bufferCard = screen.getByTestId('mobile-risk-card-buffer');
+
+    const getChipTickers = (card) =>
+      Array.from(card.querySelectorAll('[data-chip-ticker]')).map((el) => el.dataset.chipTicker);
+
+    // 기본(기여도순): 액셀 [NVDA, 005930], 완충 [TLT, SGOV, CASH] (현금 고정 없음)
+    expect(within(toggle).getByRole('button', { name: '기여도순' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(getChipTickers(accelCard)).toEqual(['NVDA', '005930']);
+    expect(getChipTickers(bufferCard)).toEqual(['TLT', 'SGOV', 'CASH']);
+    expect(accelCard).toHaveTextContent('기여도 59.5% · 비중 15.0%');
+    expect(bufferCard).toHaveTextContent('기여도 0.0% · 비중 20.0%');
+
+    // 비중순 전환: 액셀 [005930, NVDA], 완충 [CASH, TLT, SGOV]
+    fireEvent.click(within(toggle).getByRole('button', { name: '비중순' }));
+    expect(within(toggle).getByRole('button', { name: '비중순' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(getChipTickers(accelCard)).toEqual(['005930', 'NVDA']);
+    expect(getChipTickers(bufferCard)).toEqual(['CASH', 'TLT', 'SGOV']);
+    expect(accelCard).toHaveTextContent('비중 45.0% · 기여도 30.4%');
+    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 0.0%');
+
+    // 하단 종목별 변동성 & 기여도 리스트는 여전히 CASH 최상단 고정
+    const bottomRows = Array.from(container.querySelectorAll('[data-ticker]'));
+    expect(bottomRows[0].dataset.ticker).toBe('CASH');
   });
 
   it('변동성 위치 스펙트럼에서 상단 0% ~ N%를 제거하고 하단 양끝 눈금, 핀 배수 병기, 3대 지수 색상 매칭·배수 카드를 표시한다', async () => {
