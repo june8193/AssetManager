@@ -90,6 +90,9 @@ importers:
       vitest:
         specifier: ^4.1.4
         version: 4.1.5(@types/node@26.2.0)(happy-dom@20.11.6)(jsdom@29.0.2)(vite@8.0.10(@types/node@26.2.0)(jiti@2.6.1)(terser@5.51.2))
+      workbox-window:
+        specifier: 7.4.1
+        version: 7.4.1
 
 packages:
 

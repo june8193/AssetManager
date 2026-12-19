@@ -74,7 +74,7 @@ export default defineConfig(() => {
       react(),
       createBuildVersionPlugin(buildMetadata),
       VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: [
         'favicon.svg',
         'apple-touch-icon.svg',

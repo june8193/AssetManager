@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { MaskingProvider } from './contexts/MaskingContext';
+import { PwaUpdateProvider } from './contexts/PwaUpdateContext';
 import useIsMobile from './hooks/useIsMobile';
 import Sidebar from './components/Sidebar';
 import LoginPage from './components/auth/LoginPage';
@@ -129,14 +130,16 @@ function App() {
   return (
     <ErrorBoundary>
       <Router>
-        <TitleManager />
-        <AuthProvider>
-          <Routes>
-            <Route path="/privacy" element={<PrivacyPolicyPage />} />
-            <Route path="/terms" element={<TermsOfServicePage />} />
-            <Route path="*" element={<AppGate />} />
-          </Routes>
-        </AuthProvider>
+        <PwaUpdateProvider>
+          <TitleManager />
+          <AuthProvider>
+            <Routes>
+              <Route path="/privacy" element={<PrivacyPolicyPage />} />
+              <Route path="/terms" element={<TermsOfServicePage />} />
+              <Route path="*" element={<AppGate />} />
+            </Routes>
+          </AuthProvider>
+        </PwaUpdateProvider>
       </Router>
     </ErrorBoundary>
   );
