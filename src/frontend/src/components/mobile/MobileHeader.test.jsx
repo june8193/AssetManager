@@ -102,4 +102,18 @@ describe('MobileHeader', () => {
     fireEvent.click(backBtn);
     expect(screen.getByText('설정 화면')).toBeInTheDocument();
   });
+
+  it('/m/ratios 경로에서는 포트폴리오 관리 타이틀이 렌더링되어야 한다', () => {
+    render(
+      <MemoryRouter initialEntries={['/m/ratios']}>
+        <MaskingProvider>
+          <MobileHeaderProvider>
+            <MobileHeader />
+          </MobileHeaderProvider>
+        </MaskingProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('heading', { name: '포트폴리오 관리' })).toBeInTheDocument();
+  });
 });

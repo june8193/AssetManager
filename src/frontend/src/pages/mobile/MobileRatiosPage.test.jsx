@@ -127,7 +127,7 @@ describe('MobileRatiosPage', () => {
     );
 
     // 헤더 및 현재 총 자산 확인
-    expect(screen.getByRole('heading', { name: '비중 점검' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '포트폴리오 관리' })).toBeInTheDocument();
     expect(screen.getByText('현재 총 자산')).toBeInTheDocument();
     expect(screen.getByText('100,000,000')).toBeInTheDocument();
 
