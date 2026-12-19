@@ -549,4 +549,43 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     expect(bufferCard).toHaveTextContent('현금 (원화·달러 예수금)');
     expect(bufferCard).toHaveTextContent('비중 50.0% · 기여도 0.0%');
   });
+
+  it('변동성 위치 스펙트럼에서 상단 0% ~ N%를 제거하고 하단 양끝 눈금, 3대 지수 색상 매칭·배수 카드 및 시뮬레이션 조정 후 마커 배수를 표시한다', async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('3대 시장 지수 대비 변동성 위치 스펙트럼')).toBeInTheDocument();
+    });
+
+    // 우측 상단 0% ~ N% 제거 및 하단 양끝 눈금(0% (현금), 31%) 표시
+    expect(screen.queryByText('0% ~ 31%')).not.toBeInTheDocument();
+    const spectrumCard = screen.getByTestId('pc-volatility-spectrum');
+    expect(spectrumCard).toHaveTextContent('0% (현금)');
+    expect(spectrumCard).toHaveTextContent('31%');
+
+    // 내 포트폴리오 마커에 %와 S&P 500 기준 배수 병기
+    expect(spectrumCard).toHaveTextContent('내 포트폴리오 14.82% (1.09배)');
+
+    // 3대 지수 점과 하단 3열 카드 1:1 색상 매칭 및 % + 배수 표기
+    const expectedBenchmarks = [
+      { key: 'sp500', label: 'S&P 500', color: '#00A870', vol: '13.61%', ratio: '1.00배' },
+      { key: 'nasdaq', label: 'NASDAQ', color: '#D97706', vol: '19.31%', ratio: '1.42배' },
+      { key: 'kospi', label: 'KOSPI', color: '#EC4899', vol: '26.40%', ratio: '1.94배' },
+    ];
+
+    expectedBenchmarks.forEach(({ key, label, color, vol, ratio }) => {
+      const dot = screen.getByTestId(`pc-spectrum-dot-${key}`);
+      const card = screen.getByTestId(`pc-spectrum-card-${key}`);
+      expect(dot.className).toContain(color);
+      expect(card.className).toContain(color);
+      expect(card).toHaveTextContent(label);
+      expect(card).toHaveTextContent(vol);
+      expect(card).toHaveTextContent(ratio);
+    });
+
+    // NVIDIA 전량 매도 시뮬레이션 시 '조정 후' 마커에 갱신된 변동성과 배수 실시간 반영
+    const nvdaRow = screen.getByTestId('sim-row-NVDA');
+    fireEvent.click(nvdaRow.querySelector('button[data-action="sell-all"]'));
+    expect(spectrumCard).toHaveTextContent('조정 후 7.85% (0.58배)');
+  });
 });

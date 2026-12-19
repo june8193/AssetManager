@@ -312,4 +312,38 @@ describe('MobileRiskSection', () => {
     expect(bufferCard).toHaveTextContent('미국 장기채');
     expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 10.1%');
   });
+
+  it('변동성 위치 스펙트럼에서 상단 0% ~ N%를 제거하고 하단 양끝 눈금, 핀 배수 병기, 3대 지수 색상 매칭·배수 카드를 표시한다', async () => {
+    renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByText('시장 지수 대비 변동성 위치')).toBeInTheDocument();
+    });
+
+    // 우측 상단 0% ~ N% 문구 제거 및 하단 양끝 눈금(0%, 31%) 표시
+    expect(screen.queryByText('0% ~ 31%')).not.toBeInTheDocument();
+    const spectrumCard = screen.getByTestId('mobile-volatility-spectrum');
+    expect(spectrumCard).toHaveTextContent('0%');
+    expect(spectrumCard).toHaveTextContent('31%');
+
+    // 내 포폴 핀에 %와 S&P 500 기준 배수 병기
+    expect(spectrumCard).toHaveTextContent('내 포폴 14.82% (1.09배)');
+
+    // 3대 지수 점과 하단 3열 카드 1:1 색상 매칭 및 % + 배수 표기
+    const expectedBenchmarks = [
+      { key: 'sp500', label: 'S&P 500', color: '#00A870', vol: '13.61%', ratio: '1.00배' },
+      { key: 'nasdaq', label: 'NASDAQ', color: '#D97706', vol: '19.31%', ratio: '1.42배' },
+      { key: 'kospi', label: 'KOSPI', color: '#EC4899', vol: '26.40%', ratio: '1.94배' },
+    ];
+
+    expectedBenchmarks.forEach(({ key, label, color, vol, ratio }) => {
+      const dot = screen.getByTestId(`mobile-spectrum-dot-${key}`);
+      const card = screen.getByTestId(`mobile-spectrum-card-${key}`);
+      expect(dot.className).toContain(color);
+      expect(card.className).toContain(color);
+      expect(card).toHaveTextContent(label);
+      expect(card).toHaveTextContent(vol);
+      expect(card).toHaveTextContent(ratio);
+    });
+  });
 });

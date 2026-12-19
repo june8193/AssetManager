@@ -22,6 +22,33 @@ export const RISK_SORT_OPTIONS = [
 ];
 
 /**
+ * 3대 시장 지수(S&P 500, NASDAQ, KOSPI) 변동성 스펙트럼 단일 색상 팔레트 및 카드 스타일 메타데이터.
+ */
+export const RISK_BENCHMARKS = [
+  {
+    key: 'sp500',
+    label: 'S&P 500',
+    color: '#00A870',
+    dotClass: 'bg-[#00A870]',
+    cardClass: 'bg-[#00A870]/5 border-[#00A870]/25',
+  },
+  {
+    key: 'nasdaq',
+    label: 'NASDAQ',
+    color: '#D97706',
+    dotClass: 'bg-[#D97706]',
+    cardClass: 'bg-[#D97706]/5 border-[#D97706]/25',
+  },
+  {
+    key: 'kospi',
+    label: 'KOSPI',
+    color: '#EC4899',
+    dotClass: 'bg-[#EC4899]',
+    cardClass: 'bg-[#EC4899]/5 border-[#EC4899]/25',
+  },
+];
+
+/**
  * 리스크 메뉴 8개 지표의 개념 및 계산 방법 메타데이터 단일 원천.
  * 개인 보유 금액·비중·수익률 등의 수치를 포함하지 않으며 외부 AI 질문용 복사에 재사용됩니다.
  */
@@ -149,6 +176,39 @@ export function computeGaugeMax(data, extraVolatilities = []) {
 export function toGaugePercent(val, gaugeMax, minPct = 0, maxPct = 100) {
   if (!gaugeMax) return 0;
   return Math.max(minPct, Math.min(maxPct, (val / gaugeMax) * 100));
+}
+
+/**
+ * 대상 변동성의 S&P 500 변동성 대비 배수를 계산합니다.
+ * S&P 500 변동성이 0이거나 유효하지 않으면 안전하게 0을 반환합니다.
+ *
+ * @param {number} targetVol - 대상 연율화 변동성(%)
+ * @param {number} sp500Vol - S&P 500 연율화 변동성(%)
+ * @returns {number}
+ */
+export function computeSp500Ratio(targetVol, sp500Vol) {
+  if (!Number.isFinite(targetVol) || !Number.isFinite(sp500Vol) || sp500Vol <= 0) {
+    return 0;
+  }
+  return targetVol / sp500Vol;
+}
+
+/**
+ * API 벤치마크 응답 객체로부터 3대 지수 스펙트럼 표시용 항목 목록을 생성합니다.
+ *
+ * @param {object|null|undefined} benchmarks - 백엔드 benchmarks 응답 객체
+ * @returns {Array<{ key: string, label: string, color: string, dotClass: string, cardClass: string, volatility: number, sp500Ratio: number }>}
+ */
+export function buildBenchmarkSpectrumItems(benchmarks) {
+  const sp500Vol = benchmarks?.sp500?.annualized_volatility ?? 0;
+  return RISK_BENCHMARKS.map((meta) => {
+    const volatility = benchmarks?.[meta.key]?.annualized_volatility ?? 0;
+    return {
+      ...meta,
+      volatility,
+      sp500Ratio: computeSp500Ratio(volatility, sp500Vol),
+    };
+  });
 }
 
 /**

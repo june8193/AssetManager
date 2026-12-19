@@ -16,6 +16,9 @@ import {
   formatRiskDescriptionForCopy,
   classifyAccelAssets,
   classifyBufferAssets,
+  RISK_BENCHMARKS,
+  computeSp500Ratio,
+  buildBenchmarkSpectrumItems,
 } from './riskDomain';
 
 describe('riskDomain', () => {
@@ -493,6 +496,60 @@ describe('riskDomain', () => {
     it('빈 배열이나 null 입력 시 빈 목록과 0 합계를 반환한다', () => {
       expect(classifyBufferAssets([])).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
       expect(classifyBufferAssets(null)).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
+    });
+  });
+
+  describe('RISK_BENCHMARKS & computeSp500Ratio & buildBenchmarkSpectrumItems', () => {
+    it('3대 지수(S&P 500, NASDAQ, KOSPI)의 단일 색상 팔레트와 스타일 메타를 제공한다', () => {
+      expect(RISK_BENCHMARKS.map((b) => ({ key: b.key, label: b.label, color: b.color }))).toEqual([
+        { key: 'sp500', label: 'S&P 500', color: '#00A870' },
+        { key: 'nasdaq', label: 'NASDAQ', color: '#D97706' },
+        { key: 'kospi', label: 'KOSPI', color: '#EC4899' },
+      ]);
+      RISK_BENCHMARKS.forEach((b) => {
+        expect(b.dotClass).toContain(b.color);
+        expect(b.cardClass).toContain(b.color);
+      });
+    });
+
+    it('S&P 500 대비 변동성 배수를 계산하고 S&P 500 변동성이 0이거나 누락된 경우 안전하게 0을 반환한다', () => {
+      expect(computeSp500Ratio(13.61, 13.61)).toBeCloseTo(1.0, 5);
+      expect(computeSp500Ratio(19.31, 13.61)).toBeCloseTo(19.31 / 13.61, 5);
+      expect(computeSp500Ratio(15, 0)).toBe(0);
+      expect(computeSp500Ratio(15, null)).toBe(0);
+      expect(computeSp500Ratio(15, undefined)).toBe(0);
+      expect(computeSp500Ratio(undefined, 13.61)).toBe(0);
+    });
+
+    it('벤치마크 응답 객체로부터 색상·변동성·S&P 500 배수가 포함된 3대 지수 스펙트럼 항목을 생성한다', () => {
+      const items = buildBenchmarkSpectrumItems({
+        sp500: { annualized_volatility: 13.61 },
+        nasdaq: { annualized_volatility: 19.31 },
+        kospi: { annualized_volatility: 26.4 },
+      });
+
+      expect(items).toHaveLength(3);
+      expect(items[0]).toMatchObject({
+        key: 'sp500',
+        label: 'S&P 500',
+        color: '#00A870',
+        volatility: 13.61,
+      });
+      expect(items[0].sp500Ratio).toBeCloseTo(1.0, 5);
+      expect(items[1]).toMatchObject({
+        key: 'nasdaq',
+        label: 'NASDAQ',
+        color: '#D97706',
+        volatility: 19.31,
+      });
+      expect(items[1].sp500Ratio).toBeCloseTo(19.31 / 13.61, 5);
+      expect(items[2]).toMatchObject({
+        key: 'kospi',
+        label: 'KOSPI',
+        color: '#EC4899',
+        volatility: 26.4,
+      });
+      expect(items[2].sp500Ratio).toBeCloseTo(26.4 / 13.61, 5);
     });
   });
 });
