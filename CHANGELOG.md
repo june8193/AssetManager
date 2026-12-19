@@ -5,6 +5,20 @@
 
 ---
 
+## [2.16.0] - 2026-12-19
+
+### Added
+- **클라이언트(PC·모바일 PWA) 프론트엔드 로그 수집 및 시스템 로그 뷰어 통합** ([상세 스펙](.backlog/done/collect-client-pwa-logs/spec.md))
+  - `POST /api/client-logs` 수집 API(`admin`·`viewer` 인증 허용, 배치·필드 길이 검증, 개행/제어문자 정규화, Rate Limiting)와 `backups/logs/client-pwa.log` 크기 기반 로테이션 저장 및 시스템 로그 뷰어(`log_type=client`) 통합 구현
+  - 프론트엔드 경량 클라이언트 로거 전송 엔진(메모리 우선 배치 버퍼, 동일 에러 10초 중복 억제, `localStorage` 오프라인 큐 및 `pagehide`·`visibilitychange` 플러시) 구현
+  - 전역 JavaScript 예외(`window.onerror`, `unhandledrejection`), React `ErrorBoundary`, API 요청 실패(5xx·네트워크·타임아웃·예외 4xx), PWA 실행 모드·Service Worker·네트워크(`online`/`offline`) 진단 훅 연결
+
+### Changed
+- **릴리즈 스킬(`release-assetmanager`) 워크플로우 개선**
+  - 릴리즈 시작 시 로컬 브랜치 일괄 병합 및 머지 완료된 워크트리·브랜치 안전 정리(1단계) 절차를 추가
+
+---
+
 ## [2.15.0] - 2026-12-18
 
 ### Added
