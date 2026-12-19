@@ -18,8 +18,8 @@ import {
   getVolatilityStatusBadge,
   computeGaugeMax,
   toGaugePercent,
-  getAccelTop3,
-  getBufferAssets,
+  classifyAccelAssets,
+  classifyBufferAssets,
   sortRiskAssets,
   computeSimulatedRisk,
   fetchRiskVolatility,
@@ -29,6 +29,8 @@ const GUIDE_BANNER_THEMES = {
   amber: {
     container: 'bg-amber-50/60 border-amber-200/80',
     title: 'text-amber-900',
+    countBadge: 'bg-amber-100 text-amber-800',
+    summary: 'text-amber-900/90',
     desc: 'text-amber-800/80',
     chipBorder: 'border-amber-200',
     value: 'text-amber-700',
@@ -37,6 +39,8 @@ const GUIDE_BANNER_THEMES = {
   emerald: {
     container: 'bg-emerald-50/60 border-emerald-200/80',
     title: 'text-emerald-900',
+    countBadge: 'bg-emerald-100 text-emerald-800',
+    summary: 'text-emerald-900/90',
     desc: 'text-emerald-800/80',
     chipBorder: 'border-emerald-200',
     value: 'text-emerald-700',
@@ -45,25 +49,35 @@ const GUIDE_BANNER_THEMES = {
 };
 
 /**
- * 액셀 Top 3 및 완충 자산 가이드 배너용 공통 카드 컴포넌트입니다.
+ * 액셀 자산 및 완충 자산 가이드 배너용 공통 카드 컴포넌트입니다.
  */
 function GuideBannerCard({
   title,
   description,
   items,
+  totalWeight = 0,
+  totalShare = 0,
   emptyText,
-  renderValue,
   variant = 'amber',
   iconNode,
   infoMetricKey = null,
+  testId,
 }) {
   const theme = GUIDE_BANNER_THEMES[variant] || GUIDE_BANNER_THEMES.amber;
   return (
-    <div className={`border rounded-2xl p-5 ${theme.container}`}>
-      <div className={`flex items-center gap-2 text-sm font-bold mb-2 ${theme.title}`}>
-        {iconNode}
-        <span>{title}</span>
-        {infoMetricKey && <RiskMetricPopoverTrigger metricKey={infoMetricKey} />}
+    <div data-testid={testId} className={`border rounded-2xl p-5 ${theme.container}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div className={`flex items-center gap-2 text-sm font-bold ${theme.title}`}>
+          {iconNode}
+          <span>{title}</span>
+          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${theme.countBadge}`}>
+            {items.length}개
+          </span>
+          {infoMetricKey && <RiskMetricPopoverTrigger metricKey={infoMetricKey} />}
+        </div>
+        <span className={`text-xs font-semibold tabular-nums ${theme.summary}`}>
+          총 비중 {totalWeight.toFixed(1)}% · 기여도 {totalShare.toFixed(1)}%
+        </span>
       </div>
       <p className={`text-xs mb-3 ${theme.desc}`}>{description}</p>
       <div className="flex flex-wrap gap-2">
@@ -71,10 +85,12 @@ function GuideBannerCard({
           items.map((item) => (
             <div
               key={item.ticker}
-              className={`px-3 py-1.5 rounded-xl bg-white border text-xs flex items-center gap-2 shadow-xs ${theme.chipBorder}`}
+              className={`px-3 py-1.5 rounded-xl bg-white border text-xs flex flex-wrap items-center gap-x-2 gap-y-0.5 shadow-xs ${theme.chipBorder}`}
             >
               <span className="font-semibold text-slate-800">{item.name}</span>
-              <span className={`font-mono font-bold ${theme.value}`}>{renderValue(item)}</span>
+              <span className={`font-mono font-bold tabular-nums ${theme.value}`}>
+                비중 {(item.sim_weight ?? 0).toFixed(1)}% · 기여도 {(item.sim_volatility_share ?? 0).toFixed(1)}%
+              </span>
             </div>
           ))
         ) : (
@@ -230,21 +246,18 @@ export default function PerformanceAnalysisPage() {
     [data, simResult]
   );
 
-  // 액셀 Top 3 (비현금 보유 종목 중 변동성 기여도 상위 3개)
-  const accelTop3 = useMemo(
-    () => getAccelTop3(simResult?.assets, { useSimulated: true }),
-    [simResult]
+  const sp500Vol = data?.benchmarks?.sp500?.annualized_volatility;
+
+  // 액셀 자산 (비현금 · 비중 > 0 · 자체 변동성 >= S&P 500 변동성, 기여도 내림차순 전체)
+  const accelSummary = useMemo(
+    () => classifyAccelAssets(simResult?.assets, sp500Vol, { useSimulated: true }),
+    [simResult, sp500Vol]
   );
 
-  // 완충 자산 (현금 + S&P 500 변동성보다 낮은 저변동성 보유 자산)
-  const bufferAssets = useMemo(
-    () =>
-      getBufferAssets(
-        simResult?.assets,
-        data?.benchmarks?.sp500?.annualized_volatility,
-        { useSimulated: true }
-      ),
-    [simResult, data]
+  // 완충 자산 (현금 + S&P 500 변동성 미만 저변동성 보유 자산, 현금 최상단 + 비중 내림차순 전체)
+  const bufferSummary = useMemo(
+    () => classifyBufferAssets(simResult?.assets, sp500Vol, { useSimulated: true }),
+    [simResult, sp500Vol]
   );
 
   // 현금 행은 항상 최상단 고정, 비현금 종목만 선택 기준 정렬
@@ -478,24 +491,28 @@ export default function PerformanceAnalysisPage() {
             </div>
           </div>
 
-          {/* 액셀 Top 3 & 완충 자산 가이드 배너 */}
+          {/* 액셀 자산 & 완충 자산 가이드 배너 */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <GuideBannerCard
-              title="액셀 Top 3"
-              description="포트폴리오 전체 흔들림에 가장 큰 비중을 차지하는 핵심 변동성 드라이버입니다."
-              items={accelTop3}
-              emptyText="표시할 위험 기여 종목이 없습니다."
-              renderValue={(item) => `${item.sim_volatility_share.toFixed(1)}%`}
+              testId="risk-card-accel"
+              title="액셀 자산"
+              description="S&P 500 변동성 이상으로 흔들리며 포트폴리오 위험을 주도하는 자산입니다."
+              items={accelSummary.assets}
+              totalWeight={accelSummary.totalWeight}
+              totalShare={accelSummary.totalShare}
+              emptyText="표시할 액셀 자산이 없습니다."
               variant="amber"
               iconNode={<Flame className="w-4 h-4 text-amber-600" />}
               infoMetricKey="accel_buffer"
             />
             <GuideBannerCard
+              testId="risk-card-buffer"
               title="완충 자산"
               description="현금 및 S&P 500 대비 낮은 변동성으로 계좌 흔들림을 흡수하는 방어 자산입니다."
-              items={bufferAssets}
+              items={bufferSummary.assets}
+              totalWeight={bufferSummary.totalWeight}
+              totalShare={bufferSummary.totalShare}
               emptyText="현재 완충 자산이 없습니다."
-              renderValue={(item) => `비중 ${item.sim_weight.toFixed(1)}%`}
               variant="emerald"
               iconNode={<Shield className="w-4 h-4 text-emerald-600" />}
             />

@@ -193,8 +193,9 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     expect(screen.getAllByText('NASDAQ').length).toBeGreaterThan(0);
     expect(screen.getAllByText('KOSPI').length).toBeGreaterThan(0);
 
-    // 액셀 Top 3 및 완충 자산 가이드 배너 확인
-    expect(screen.getByText('액셀 Top 3')).toBeInTheDocument();
+    // 액셀 자산 및 완충 자산 가이드 배너 확인
+    expect(screen.getByText('액셀 자산')).toBeInTheDocument();
+    expect(screen.queryByText('액셀 Top 3')).not.toBeInTheDocument();
     expect(screen.getByText('완충 자산')).toBeInTheDocument();
 
     // 종목별 변동성·기여도 테이블 데이터 확인
@@ -458,5 +459,94 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     // 외부 클릭으로 닫힘
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('dialog', { name: 'MDD 방어력' })).not.toBeInTheDocument();
+  });
+
+  it('액셀 자산과 완충 자산 카드에 Top 3 제한 없이 전체 종목과 대칭 헤더·칩 라벨을 표시한다', async () => {
+    fetchMock.mockImplementationOnce(() => {
+      const base = makeMockVolatilityResponse('1Y');
+      base.assets = [
+        ...base.assets,
+        {
+          ticker: 'META',
+          name: 'Meta Platforms',
+          category_label: '알파(성장)',
+          is_cash: false,
+          is_added: false,
+          valuation_krw: 10000000,
+          weight: 10.0,
+          annualized_volatility: 35.0,
+          component_volatility: 2.0,
+          volatility_share: 15.0,
+        },
+        {
+          ticker: 'GOOGL',
+          name: 'Alphabet',
+          category_label: '알파(성장)',
+          is_cash: false,
+          is_added: false,
+          valuation_krw: 10000000,
+          weight: 10.0,
+          annualized_volatility: 28.0,
+          component_volatility: 1.5,
+          volatility_share: 12.0,
+        },
+      ];
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(base) });
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('액셀 자산')).toBeInTheDocument();
+    });
+
+    const accelCard = screen.getByTestId('risk-card-accel');
+    const bufferCard = screen.getByTestId('risk-card-buffer');
+
+    // 액셀 자산 4개 모두 표시 (Top 3 제한 없음) + 대칭 헤더 요약 (비중 30+30+10+10=80.0%, 기여도 59.51+30.36+15.0+12.0=116.87 -> 116.9%)
+    expect(accelCard).toHaveTextContent('4개');
+    expect(accelCard).toHaveTextContent('총 비중 80.0% · 기여도 116.9%');
+    expect(accelCard).toHaveTextContent('NVIDIA');
+    expect(accelCard).toHaveTextContent('삼성전자');
+    expect(accelCard).toHaveTextContent('Meta Platforms');
+    expect(accelCard).toHaveTextContent('Alphabet');
+    expect(accelCard).toHaveTextContent('비중 30.0% · 기여도 59.5%');
+    expect(accelCard).toHaveTextContent('비중 10.0% · 기여도 12.0%');
+
+    // 완충 자산 2개 표시 (CASH 20% + TLT 20% = 40.0%, 기여도 0 + 10.13 = 10.1%)
+    expect(bufferCard).toHaveTextContent('2개');
+    expect(bufferCard).toHaveTextContent('총 비중 40.0% · 기여도 10.1%');
+    expect(bufferCard).toHaveTextContent('현금 (원화·달러 예수금)');
+    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 0.0%');
+    expect(bufferCard).toHaveTextContent('iShares 20+ Year Treasury');
+    expect(bufferCard).toHaveTextContent('비중 20.0% · 기여도 10.1%');
+  });
+
+  it('실시간 매매 시뮬레이터에서 종목 금액 변경 시 액셀/완충 자산 분류·종목 수·총 비중·기여도가 실시간 재계산된다', async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('risk-card-accel')).toBeInTheDocument();
+    });
+
+    const accelCard = screen.getByTestId('risk-card-accel');
+    const bufferCard = screen.getByTestId('risk-card-buffer');
+
+    // 초기 상태: 액셀 2개 (NVDA 30% + 삼성전자 30% = 60.0%), 완충 2개 (CASH 20% + TLT 20% = 40.0%)
+    expect(accelCard).toHaveTextContent('2개');
+    expect(accelCard).toHaveTextContent('총 비중 60.0%');
+    expect(bufferCard).toHaveTextContent('2개');
+    expect(bufferCard).toHaveTextContent('총 비중 40.0%');
+
+    // NVIDIA 전량매도 -> 액셀 1개(삼성전자 비중 30.0%), 완충 2개(CASH 50% + TLT 20% = 총 비중 70.0%)
+    const nvdaRow = screen.getByTestId('sim-row-NVDA');
+    fireEvent.click(nvdaRow.querySelector('button[data-action="sell-all"]'));
+
+    expect(accelCard).toHaveTextContent('1개');
+    expect(accelCard).not.toHaveTextContent('NVIDIA');
+    expect(accelCard).toHaveTextContent('총 비중 30.0%');
+    expect(bufferCard).toHaveTextContent('총 비중 70.0%');
+    expect(bufferCard).toHaveTextContent('현금 (원화·달러 예수금)');
+    expect(bufferCard).toHaveTextContent('비중 50.0% · 기여도 0.0%');
   });
 });
