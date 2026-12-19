@@ -11,8 +11,12 @@ MONTHLY_TEMPLATE_PATH = (
     ROOT_DIR / ".agents" / "skills" / "asset-monthly-report" / "references" / "report-template.md"
 )
 AUDITOR_SKILL_PATH = ROOT_DIR / ".agents" / "skills" / "asset-auditor" / "SKILL.md"
+AUDITOR_TEMPLATES_PATH = (
+    ROOT_DIR / ".agents" / "skills" / "asset-auditor" / "OUTPUT-TEMPLATES.md"
+)
 ADVISOR_SKILL_PATH = ROOT_DIR / ".agents" / "skills" / "asset-advisor" / "SKILL.md"
 REPORT_INDEX_PATH = ROOT_DIR / "docs" / "reports" / "README.md"
+PRINCIPLES_PATH = ROOT_DIR / "docs" / "references" / "investment-principles.md"
 
 GDRIVE_FOLDER_IDS = (
     "1KnP1YfifySxvTQ4b4qindeElUU_jzbsD",
@@ -96,4 +100,52 @@ def test_skills_use_report_index_ssot_without_hardcoding_folder_ids():
         for folder_id in GDRIVE_FOLDER_IDS:
             assert folder_id not in skill_content, (
                 f"{skill_path.name}에 Google Drive 폴더 ID({folder_id})가 중복 하드코딩되어 있습니다."
+            )
+
+
+def test_volatility_ratio_bands_ssot_and_skill_alignment():
+    """국면별 1Y 목표 변동성 배수 밴드 SSOT 및 스킬 정합성을 검증합니다."""
+    principles_content = PRINCIPLES_PATH.read_text(encoding="utf-8")
+    band_literals = ("0.80 ~ 1.00배", "0.95 ~ 1.15배", "1.10 ~ 1.30배", "1.25 ~ 1.45배")
+
+    for required in (
+        "1Y",
+        "sp500_ratio",
+        *band_literals,
+        "환원 구간",
+        "코어(지수) ↔ 알파(성장)",
+        "S&P 500 ↔ 나스닥",
+        "미국단기채 60% : 미국장기채 40%",
+        "정기 감사(asset-auditor 실행 시)",
+        "신규 자금 투입",
+        "공포/환원",
+        "절세 계좌",
+    ):
+        assert required in principles_content, (
+            f"투자 원칙(investment-principles.md)에 필수 항목이 누락되었습니다: {required}"
+        )
+
+    auditor_skill = AUDITOR_SKILL_PATH.read_text(encoding="utf-8")
+    auditor_templates = AUDITOR_TEMPLATES_PATH.read_text(encoding="utf-8")
+    advisor_skill = ADVISOR_SKILL_PATH.read_text(encoding="utf-8")
+    monthly_template = MONTHLY_TEMPLATE_PATH.read_text(encoding="utf-8")
+
+    assert 'get_portfolio_volatility(period="1Y")' in auditor_skill
+    assert "1Y" in auditor_skill and "1M" in auditor_skill
+    assert "docs/references/investment-principles.md" in auditor_skill
+    assert "docs/references/investment-principles.md" in auditor_templates
+    assert "1Y 메인" in auditor_templates
+    assert "get_portfolio_volatility" in advisor_skill
+    assert "1Y 목표 변동성 배수" in monthly_template
+    assert "investment-principles.md" in monthly_template
+
+    for doc_name, doc_content in (
+        ("asset-auditor/SKILL.md", auditor_skill),
+        ("asset-auditor/OUTPUT-TEMPLATES.md", auditor_templates),
+        ("asset-advisor/SKILL.md", advisor_skill),
+        ("asset-monthly-report/references/report-template.md", monthly_template),
+    ):
+        for band in band_literals:
+            assert band not in doc_content, (
+                f"{doc_name}에 국면별 배수({band})가 중복 하드코딩되어 있습니다."
             )

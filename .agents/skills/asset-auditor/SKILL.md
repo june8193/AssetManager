@@ -49,19 +49,19 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
 5. **자산 배분 비중, 시장 지표 및 포트폴리오 리스크(변동성) 수집**:
    - `get_asset_ratios` 호출 ➔ 자산군별 배분 비중 파악
    - `get_market_history` 호출 ➔ S&P 500 고점 대비 MDD 및 최근 20거래일 VIX 지표 확인
-   - `get_portfolio_volatility(period="1M")` (메인) 및 `get_portfolio_volatility(period="1Y")` (평소 체력 비교용) **2회 호출** ➔ `daily_volatility_krw`, `daily_volatility_pct`, `sp500_ratio`·`nasdaq_ratio`·`kospi_ratio`, `max_mdd`, `top_risk_contributors`(`weight`, `annualized_volatility`, `volatility_share`, `risk_weight_ratio`) 및 `assets` 중 `volatility_share < 0` 방어 완충 자산 수집
+   - `get_portfolio_volatility(period="1Y")` (**메인 — 국면별 목표 변동성 배수 판정용**) 및 `get_portfolio_volatility(period="1M")` (**보조 — 최근 단기 장세 완충력 참고용**) **2회 호출** ➔ `daily_volatility_krw`, `daily_volatility_pct`, `sp500_ratio`·`nasdaq_ratio`·`kospi_ratio`, `max_mdd`, `top_risk_contributors`(`weight`, `annualized_volatility`, `volatility_share`, `risk_weight_ratio`) 및 `assets` 중 `volatility_share < 0` 방어 완충 자산 수집
 6. **AI 성과 및 리스크 원인 분석 5대 레이어 (Attribution & Risk Analysis)**:
    - **Cash Drag 효과**: 현금/달러 비중에 따른 시장 대비 성과 영향
    - **보유 종목 기여도**: Top/Bottom 기여 종목의 포트폴리오 영향 (자본 손익 vs 배당 손익 구분)
    - **시장/국가 노출도**: 한국(KOSPI) vs 미국(S&P 500) 비중에 따른 지수 영향
-   - **포트폴리오 리스크 및 위험 집중도**: 현재 자산 배분·장세·Alpha 맥락과 [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 신호등 기준을 바탕으로 1M 메인 vs 1Y 평소 변동성·Max MDD, Top Risk 편중 원인, 방어 완충 자산 역할을 정성적으로 분석
+   - **포트폴리오 리스크 및 목표 변동성 배수 점검**: 현재 활성 국면과 `docs/references/investment-principles.md`의 `1Y 목표 변동성 배수` 밴드 및 [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 신호등 기준을 바탕으로 1Y 메인 변동성 배수·Max MDD, 1M 단기 완충력, Top Risk 참고 원인 및 방어 완충 자산 역할을 정성적으로 분석
    - **원칙 준수 및 매매 행태**: 미복기 거래 내역(`get_transactions`) 대조
 7. **예비 진단 브리핑 및 첫 번째 질의**:
    - [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 규격에 맞춰 `[다기간 벤치마크 성과 비교]` 표, `[보유 종목 다기간 성과 및 기여도 요약]` 표, `[포트폴리오 변동성 및 리스크 요약]`(한눈에 보기 + 표 2종) 출력
    - 5대 레이어 원인 분석 브리핑 후, 2단계 진입을 위한 첫 번째 Grill-Me 질문 단 1건을 출력하고 사용자 답변 대기
 - **완료 검증 조건 (Checkable Completion Criteria)**:
   - [ ] `docs/audits/journal.md`, `docs/theses/` 및 미참조 월간·시황·종목 주간 리포트를 로드하고 가설 미등록 종목 유무를 식별했는가?
-  - [ ] `get_benchmark_attribution`, `get_asset_ratios`, `get_market_history`, `get_portfolio_volatility(period="1M")`, `get_portfolio_volatility(period="1Y")`를 정상 호출했는가?
+  - [ ] `get_benchmark_attribution`, `get_asset_ratios`, `get_market_history`, `get_portfolio_volatility(period="1Y")`, `get_portfolio_volatility(period="1M")`를 정상 호출했는가?
   - [ ] [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 형식의 성과·종목·변동성 요약 표와 첫 번째 Grill-Me 질문 1건이 온전히 출력되어 입력을 대기 중인가?
 
 ---
@@ -75,11 +75,11 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
    - 최근 급락 종목의 `docs/theses/{TICKER}.md` 가설 훼손 여부 및 비중 조절 계획 질의
 4. **시장 센티먼트 및 동적 리밸런싱 준수 점검**:
    - MDD 및 VIX 수치를 `docs/references/investment-principles.md`의 동적 리밸런싱 기준과 대조하여 전략 질의
-5. **리스크 및 위험 집중도 조건부 질의**:
-   - [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 신호등 기준 **🔴 해당 시 필수 1질의 1답**, **🟡 해당 시 맥락상 필요할 때 1질의 1답**으로 의도된 리스크 감내 여부 및 비중 조절 의향을 점검 (모두 🟢이면 맥락상 적정으로 판단하고 생략 가능)
+5. **목표 변동성 배수(`1Y`) 조건부 질의**:
+   - `docs/references/investment-principles.md`의 현재 활성 국면별 `1Y 목표 변동성 배수` 밴드 및 [OUTPUT-TEMPLATES.md](OUTPUT-TEMPLATES.md) 신호등 기준 **🔴 해당 시 필수 1질의 1답**, **🟡 해당 시 선택 1질의 1답**으로 밴드 이탈 원인(코어:알파 또는 코어 내 S&P 500:나스닥 비중) 및 조절 의향을 점검 (🟢 적정 시 생략 가능, 개별 종목 흔들림 기여도는 원인 파악 참고 지표로만 활용)
 - **완료 검증 조건 (Checkable Completion Criteria)**:
   - [ ] Alpha 원인(포트폴리오 수익률 견인/부진 요인), 부진 종목 가설 훼손 여부, 시장 센티먼트에 대해 1질의 1답 인터뷰를 완결했는가?
-  - [ ] 위험 집중도 점검 결과(맥락상 적정 판단 또는 1질의 1답 수행)를 명시했는가?
+  - [ ] `1Y` 목표 변동성 배수 점검 결과(🟢 적정 판단 또는 조건부 1질의 1답 수행)를 명시했는가?
   - [ ] 동적 리밸런싱 기준 부합 여부 및 차기 자산 배분 스탠스를 확정했는가?
 
 ---
@@ -105,7 +105,7 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
 - **브리핑 구성**:
   1. **다기간 성과 및 Alpha 총평**: 포트폴리오가 시장을 상회/하회한 핵심 구조적 원인 (예: 코어 부족, 특정 종목 과다 노출, 현금 드래그 등)
   2. **자산 배분 정합성 진단**: `docs/references/investment-principles.md`의 목표 자산 배분(전체 및 주식 내부 코어·알파 비율) 준수율과 왜곡 상태 진단
-  3. **포트폴리오 리스크(변동성) 진단**: Alpha 대비 변동성(1M 메인 vs 1Y 평소 체력, 벤치마크 대비 배수), Max MDD 방어력, Top Risk 쏠림 및 방어 완충 자산 역할에 대한 메타인지 피드백
+  3. **포트폴리오 리스크(변동성) 진단**: Alpha 대비 `1Y` 내재 변동성 배수(현재 활성 국면 목표 밴드 부합 여부), Max MDD 방어력, `1M` 단기 완충력, Top Risk 참고 원인 및 방어 완충 자산 역할에 대한 메타인지 피드백
   4. **매매 복기 종합 평가**: 복기된 거래들의 원칙 준수율(Good Trade vs Bad Trade 비율) 및 심리적 약점(FOMO, 물타기 조급증 등) 비판적 지적
   5. **원칙 개선 핵심 제언**: 차기 운용에서 반드시 시정해야 할 핵심 원칙 권고
 - **완료 검증 조건 (Checkable Completion Criteria)**:
@@ -117,16 +117,16 @@ description: 정기 자산 감사(점검), 포트폴리오 성과·변동성 진
 ### [5단계] 미래 투자 방향성 및 차기 대응 전략 협의 (Forward-Looking Grill-Me)
 - **목적**: 4단계 AI 진단 피드백을 기반으로, 다음 점검까지의 구체적이고 실행 가능한 투자 계획을 1:1 인터뷰로 확정한다.
 - **핵심 협의 항목**:
-  1. **자산 배분 조정 계획 (Target Allocation)**:
+  1. **자산 배분 및 변동성 조정 계획 (Target Allocation & Volatility)**:
      - 왜곡된 비중(예: 과도한 알파 비중, 코어 지수 부족)을 정상화하기 위한 구체적 목표 비율 및 조정 시기
-     - 위험 집중 완화가 필요한 경우 위험 기여도 상위(`top_risk_contributors`) 종목 우선 조절 등 리스크 관점의 실행 우선순위를 반영
+     - `1Y` 변동성 배수가 `docs/references/investment-principles.md`의 활성 국면 목표 밴드를 벗어난 경우, 해당 문서에 정의된 변동성 조절 수단과 실행 우선순위를 적용해 실행 계획을 합의
   2. **종목별 대응 및 매매 트리거 조건 (Stock-Specific Triggers)**:
      - 보유 종목별 향후 스탠스 (장기 보유, 반등 시 분할 매도 교체, 가설 훼손 모니터링 등)
      - 구체적 트리거 조건(예: 특정 가격/밸류에이션 도달 시 분할 매도, 가설 훼손 지표, 위험 집중 해소 기준) 확정
   3. **차기 점검까지의 행동 수칙 (Do's & Don'ts)**:
      - `docs/references/investment-principles.md`의 쿨링다운 원칙 준수, 금기 매매(충동 물타기 등), 대기 조건 명시
 - **완료 검증 조건 (Checkable Completion Criteria)**:
-  - [ ] 목표 자산 배분, 종목별 트리거 조건, 차기 점검까지의 행동 수칙이 모호함 없이 구체적 수치로 합의되었는가?
+  - [ ] 목표 자산 배분, `1Y` 목표 변동성 배수 밴드 이탈 시 조정 계획(적정 시 생략), 종목별 트리거 조건, 차기 점검까지의 행동 수칙이 모호함 없이 구체적 수치로 합의되었는가?
 
 ---
 

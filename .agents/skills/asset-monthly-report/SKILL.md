@@ -57,7 +57,7 @@ description: 월간 자산·포트폴리오 종합 보고서 작성 및 텔레�
 ## 5단계: 월간 종합 마크다운 보고서 생성
 1. 보고서 작성 전 반드시 아래 두 문서를 읽어 포맷과 리밸런싱 기준을 확인합니다:
    - [report-template.md](references/report-template.md) (섹션 구조, 서식 규칙, VIX 4단계 등급 기준)
-   - [investment-principles.md](../../../docs/references/investment-principles.md) (S&P 500 MDD + VIX 동적 리밸런싱 단계 기준)
+   - [investment-principles.md](../../../docs/references/investment-principles.md) (S&P 500 MDD + VIX 동적 리밸런싱 단계 및 국면별 `1Y 목표 변동성 배수` 기준)
 2. `docs/reports/monthly/Asset_monthly_report_YYYYMM.md` 경로에 보고서를 단독 저장합니다(Google Drive 이중 저장 안 함).
 - **완료 검증 조건**:
   - [ ] `references/report-template.md`와 `docs/references/investment-principles.md` 기준을 반영한 보고서 파일 `docs/reports/monthly/Asset_monthly_report_YYYYMM.md` 저장 완료
