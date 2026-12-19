@@ -21,6 +21,68 @@ export const RISK_SORT_OPTIONS = [
   { key: 'valuation_krw', label: '보유금액순', desktopLabel: '보유금액순' },
 ];
 
+/**
+ * 리스크 메뉴 8개 지표의 개념 및 계산 방법 메타데이터 단일 원천.
+ * 개인 보유 금액·비중·수익률 등의 수치를 포함하지 않으며 외부 AI 질문용 복사에 재사용됩니다.
+ */
+export const RISK_METRIC_DESCRIPTIONS = {
+  portfolio_vol: {
+    title: '포트폴리오 내재 변동성',
+    concept: '보유 자산의 비중과 종목 간 상관관계(분산 효과)를 반영해 향후 1년간 포트폴리오 가치가 위아래로 흔들릴 수 있는 예상 연율화 변동 폭입니다.',
+    formula: '√(wᵀ · Σ · w) — 자산 비중 벡터(w)와 일별 수익률 연율화 공분산 행렬(Σ, 252거래일 기준)의 행렬곱 제곱근으로 산출합니다.',
+  },
+  daily_vol: {
+    title: '평소 하루 평균 출렁임',
+    concept: '연율화 내재 변동성을 거래일 기준으로 환산해, 일반적인 하루 동안 포트폴리오가 오르내릴 수 있는 표준편차 범위입니다.',
+    formula: '연율화 포트폴리오 변동성(%) ÷ √252 (예상 일간 변동 금액 = 총 평가액 × 일간 변동성%)',
+  },
+  market_ratio: {
+    title: '시장 대비 변동성 배수',
+    concept: '대표 시장 지수(S&P 500 등)와 비교해 내 포트폴리오가 얼마나 더 공격적이거나 안정적인지를 나타내는 상대 위험 배수입니다.',
+    formula: '포트폴리오 연율화 변동성 ÷ 기준 지수(S&P 500) 연율화 변동성 (0.85 미만 안정적, 0.85~1.15 시장 유사, 1.15 초과 공격적)',
+  },
+  index_vol: {
+    title: '시장 지수 변동성 (S&P 500 · NASDAQ · KOSPI)',
+    concept: '동일한 분석 기간 동안 미국 및 국내 대표 주가지수가 보인 연율화 변동성으로, 포트폴리오 위험 수준을 가늠하는 기준선입니다.',
+    formula: '각 지수 일별 수익률의 표본 표준편차 × √252 × 100(%)',
+  },
+  asset_vol: {
+    title: '종목 자체 변동성',
+    concept: '다른 자산과의 상관관계를 배제하고 해당 종목 단독으로 지난 기간 동안 얼마나 크게 출렁였는지 나타내는 연율화 변동성입니다.',
+    formula: '개별 종목 일별 수익률의 표본 표준편차 × √252 × 100(%)',
+  },
+  vol_share: {
+    title: '흔들림 기여도 (위험 기여 점유율)',
+    concept: '단순 평가 비중이 아니라, 각 종목이 전체 포트폴리오 변동성에서 실제로 몇 %의 위험을 유발하고 있는지 나타내는 기여 비중입니다.',
+    formula: '(종목별 한계 위험 기여도 wᵢ · (Σw)ᵢ ÷ σₚ) ÷ 포트폴리오 전체 변동성(σₚ) × 100(%)',
+  },
+  mdd_defense: {
+    title: 'MDD 방어력',
+    concept: '분석 기간 내 직전 최고점(Peak) 대비 하락한 누적 낙폭(Drawdown) 추이를 시장 지수와 비교해 하락장 방어력을 확인하는 지표입니다.',
+    formula: '(특정 시점 누적 지수 ÷ 해당 시점까지의 직전 최고점 - 1) × 100(%)',
+  },
+  accel_buffer: {
+    title: '액셀 자산 · 완충 자산 분류 기준',
+    concept: 'S&P 500 변동성을 기준으로 시장보다 크게 흔들리며 위험을 주도하는 액셀 자산과, 현금·저변동성으로 충격을 흡수하는 완충 자산을 구분합니다.',
+    formula: '액셀 자산: 비현금 · 비중 > 0 · 자체 변동성 ≥ S&P 500 변동성 (기여도 내림차순) / 완충 자산: 현금 또는 비중 > 0 · 자체 변동성 < S&P 500 변동성 (현금 최상단 + 비중 내림차순)',
+  },
+};
+
+/**
+ * 지표 키에 해당하는 설명 메타데이터를 AI 질문용 클립보드 복사 텍스트로 포맷합니다.
+ *
+ * @param {string} metricKey - RISK_METRIC_DESCRIPTIONS 키
+ * @returns {string} 포맷된 복사 텍스트 (미정의 키는 빈 문자열 반환)
+ */
+export function formatRiskDescriptionForCopy(metricKey) {
+  if (!metricKey || typeof metricKey !== 'string') return '';
+  const entry = Object.prototype.hasOwnProperty.call(RISK_METRIC_DESCRIPTIONS, metricKey)
+    ? RISK_METRIC_DESCRIPTIONS[metricKey]
+    : null;
+  if (!entry) return '';
+  return `[${entry.title}]\n개념: ${entry.concept}\n계산 방법: ${entry.formula}`;
+}
+
 const VOLATILITY_BADGE_THEMES = {
   stable: {
     label: '안정적 (시장 하회)',
@@ -106,6 +168,21 @@ export function getAccelTop3(assets, { useSimulated = false } = {}) {
     .slice(0, 3);
 }
 
+function resolveClassificationContext(sp500Vol, useSimulated) {
+  return {
+    benchmarkVol: sp500Vol || 15,
+    weightKey: useSimulated ? 'sim_weight' : 'weight',
+    shareKey: useSimulated ? 'sim_volatility_share' : 'volatility_share',
+  };
+}
+
+function isBufferAsset(asset, weightKey, benchmarkVol) {
+  return (
+    asset.is_cash ||
+    ((asset[weightKey] ?? 0) > 0 && (asset.annualized_volatility ?? 0) < benchmarkVol)
+  );
+}
+
 /**
  * 현금 및 S&P 500 변동성보다 낮은 저변동성 보유 자산(완충 자산)을 필터링합니다.
  *
@@ -117,11 +194,73 @@ export function getAccelTop3(assets, { useSimulated = false } = {}) {
  */
 export function getBufferAssets(assets, sp500Vol = 15, { useSimulated = false } = {}) {
   if (!assets?.length) return [];
-  const benchmarkVol = sp500Vol || 15;
-  const weightKey = useSimulated ? 'sim_weight' : 'weight';
-  return assets.filter(
-    (a) => a.is_cash || ((a[weightKey] ?? 0) > 0 && (a.annualized_volatility ?? 0) < benchmarkVol)
-  );
+  const { benchmarkVol, weightKey } = resolveClassificationContext(sp500Vol, useSimulated);
+  return assets.filter((a) => isBufferAsset(a, weightKey, benchmarkVol));
+}
+
+function summarizeClassifiedAssets(classifiedAssets, weightKey, shareKey) {
+  let totalWeight = 0;
+  let totalShare = 0;
+  for (const asset of classifiedAssets) {
+    totalWeight += asset[weightKey] ?? 0;
+    totalShare += asset[shareKey] ?? 0;
+  }
+  return {
+    assets: classifiedAssets,
+    totalWeight,
+    totalShare,
+  };
+}
+
+/**
+ * S&P 500 변동성 이상인 비현금 보유 종목(액셀 자산) 전체를 필터링해 기여도 내림차순으로 정렬하고 합계를 반환합니다.
+ *
+ * @param {Array} assets - 자산 목록
+ * @param {number} [sp500Vol=15] - S&P 500 연율화 변동성(%)
+ * @param {object} [options]
+ * @param {boolean} [options.useSimulated=false] - 시뮬레이션 필드(`sim_weight`, `sim_volatility_share`) 사용 여부
+ * @returns {{ assets: Array, totalWeight: number, totalShare: number }}
+ */
+export function classifyAccelAssets(assets, sp500Vol = 15, { useSimulated = false } = {}) {
+  if (!assets?.length) return { assets: [], totalWeight: 0, totalShare: 0 };
+  const { benchmarkVol, weightKey, shareKey } = resolveClassificationContext(sp500Vol, useSimulated);
+
+  const filtered = assets
+    .filter(
+      (a) =>
+        !a.is_cash &&
+        (a[weightKey] ?? 0) > 0 &&
+        (a.annualized_volatility ?? 0) >= benchmarkVol
+    )
+    .sort((a, b) => (b[shareKey] ?? 0) - (a[shareKey] ?? 0));
+
+  return summarizeClassifiedAssets(filtered, weightKey, shareKey);
+}
+
+/**
+ * 현금 및 S&P 500 변동성 미만 저변동성 보유 자산(완충 자산)을 필터링해
+ * 현금 최상단 고정 + 비중 내림차순으로 정렬하고 합계를 반환합니다.
+ *
+ * @param {Array} assets - 자산 목록
+ * @param {number} [sp500Vol=15] - S&P 500 연율화 변동성(%)
+ * @param {object} [options]
+ * @param {boolean} [options.useSimulated=false] - 시뮬레이션 필드(`sim_weight`, `sim_volatility_share`) 사용 여부
+ * @returns {{ assets: Array, totalWeight: number, totalShare: number }}
+ */
+export function classifyBufferAssets(assets, sp500Vol = 15, { useSimulated = false } = {}) {
+  if (!assets?.length) return { assets: [], totalWeight: 0, totalShare: 0 };
+  const { benchmarkVol, weightKey, shareKey } = resolveClassificationContext(sp500Vol, useSimulated);
+
+  const filtered = assets
+    .filter((a) => isBufferAsset(a, weightKey, benchmarkVol))
+    .sort((a, b) => {
+      if (Boolean(a.is_cash) !== Boolean(b.is_cash)) {
+        return a.is_cash ? -1 : 1;
+      }
+      return (b[weightKey] ?? 0) - (a[weightKey] ?? 0);
+    });
+
+  return summarizeClassifiedAssets(filtered, weightKey, shareKey);
 }
 
 /**

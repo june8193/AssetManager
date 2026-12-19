@@ -3,14 +3,15 @@ import { RefreshCw, Flame, Shield } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
 import { MobileErrorCard } from './MobileStatusFeedback';
 import MobileRiskChartsCard from './MobileRiskChartsCard';
+import { RiskMetricSheetTrigger, RiskMetricBottomSheet } from '../Risk/RiskMetricInfo';
 import {
   RISK_PERIODS,
   RISK_SORT_OPTIONS,
   getVolatilityStatusBadge,
   computeGaugeMax,
   toGaugePercent,
-  getAccelTop3,
-  getBufferAssets,
+  classifyAccelAssets,
+  classifyBufferAssets,
   sortRiskAssets,
   fetchRiskVolatility,
 } from '../../utils/riskDomain';
@@ -28,6 +29,7 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState('volatility_share');
+  const [activeMetricKey, setActiveMetricKey] = useState(null);
 
   const fetchVolatility = useCallback(async (period, { throwOnError = false } = {}) => {
     setLoading(true);
@@ -64,11 +66,16 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
 
   const gaugeMax = useMemo(() => computeGaugeMax(data), [data]);
 
-  const accelTop3 = useMemo(() => getAccelTop3(data?.assets), [data]);
+  const sp500Vol = data?.benchmarks?.sp500?.annualized_volatility;
 
-  const bufferAssets = useMemo(
-    () => getBufferAssets(data?.assets, data?.benchmarks?.sp500?.annualized_volatility),
-    [data]
+  const accelSummary = useMemo(
+    () => classifyAccelAssets(data?.assets, sp500Vol),
+    [data, sp500Vol]
+  );
+
+  const bufferSummary = useMemo(
+    () => classifyBufferAssets(data?.assets, sp500Vol),
+    [data, sp500Vol]
   );
 
   const sortedAssets = useMemo(
@@ -144,7 +151,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
           {/* 1. 핵심 KPI 통합 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3.5 tabular-nums">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[#8B95A1]">포트폴리오 내재 변동성</span>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-[#8B95A1]">
+                <span>포트폴리오 내재 변동성</span>
+                <RiskMetricSheetTrigger metricKey="portfolio_vol" onOpen={setActiveMetricKey} />
+              </span>
               <span
                 className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadge.badgeClass}`}
               >
@@ -163,7 +173,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
 
             <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-[#F2F4F6]">
               <div className="bg-[#F9FAFB] rounded-xl p-3">
-                <span className="text-[11px] text-[#8B95A1] block">하루 평균 출렁임</span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#8B95A1]">
+                  <span>하루 평균 출렁임</span>
+                  <RiskMetricSheetTrigger metricKey="daily_vol" onOpen={setActiveMetricKey} />
+                </span>
                 <div className="text-sm font-bold text-[#191F28] mt-0.5">
                   ±{dailyPct.toFixed(2)}%
                 </div>
@@ -172,7 +185,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
                 </div>
               </div>
               <div className="bg-[#F9FAFB] rounded-xl p-3">
-                <span className="text-[11px] text-[#8B95A1] block">시장 대비 변동성 배수</span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#8B95A1]">
+                  <span>시장 대비 변동성 배수</span>
+                  <RiskMetricSheetTrigger metricKey="market_ratio" onOpen={setActiveMetricKey} />
+                </span>
                 <div className="text-sm font-bold text-[#191F28] mt-0.5">
                   S&amp;P 500의 {sp500Ratio.toFixed(2)}배
                 </div>
@@ -186,7 +202,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
           {/* 2. 3대 시장 지수 대비 변동성 위치 스펙트럼 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3 tabular-nums">
             <div className="flex items-center justify-between">
-              <h3 className="text-[14px] font-bold text-[#191F28]">시장 지수 대비 변동성 위치</h3>
+              <div className="flex items-center gap-1">
+                <h3 className="text-[14px] font-bold text-[#191F28]">시장 지수 대비 변동성 위치</h3>
+                <RiskMetricSheetTrigger metricKey="index_vol" onOpen={setActiveMetricKey} />
+              </div>
               <span className="text-[11px] text-[#8B95A1]">0% ~ {gaugeMax}%</span>
             </div>
 
@@ -225,55 +244,79 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
             </div>
           </section>
 
-          {/* 3. 액셀 Top 3 & 완충 자산 카드 */}
+          {/* 3. 액셀 자산 & 완충 자산 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3.5">
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#D97706] mb-2">
-                <Flame className="w-3.5 h-3.5 shrink-0" />
-                <span>액셀 Top 3</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {accelTop3.length > 0 ? (
-                  accelTop3.map((item) => (
-                    <div
-                      key={item.ticker}
-                      className="px-2.5 py-1.5 rounded-xl bg-[#FFF8E6] border border-[#FDE68A] text-xs flex items-center gap-1.5"
+            {[
+              {
+                key: 'accel',
+                testId: 'mobile-risk-card-accel',
+                title: '액셀 자산',
+                summary: accelSummary,
+                emptyText: '표시할 액셀 자산이 없습니다.',
+                icon: <Flame className="w-3.5 h-3.5 shrink-0" />,
+                showInfo: true,
+                titleColor: 'text-[#D97706]',
+                countBadgeClass: 'bg-[#FFF8E6] text-[#D97706] border-[#FDE68A]',
+                chipClass: 'bg-[#FFF8E6] border-[#FDE68A]',
+                valueColor: 'text-[#D97706]',
+              },
+              {
+                key: 'buffer',
+                testId: 'mobile-risk-card-buffer',
+                title: '완충 자산',
+                summary: bufferSummary,
+                emptyText: '현재 완충 자산이 없습니다.',
+                icon: <Shield className="w-3.5 h-3.5 shrink-0" />,
+                showInfo: false,
+                titleColor: 'text-[#00A870]',
+                countBadgeClass: 'bg-[#E8F8F2] text-[#00A870] border-[#A7F3D0]',
+                chipClass: 'bg-[#E8F8F2] border-[#A7F3D0]',
+                valueColor: 'text-[#00A870]',
+              },
+            ].map((group, idx) => (
+              <div
+                key={group.key}
+                data-testid={group.testId}
+                className={idx > 0 ? 'pt-3 border-t border-[#F2F4F6]' : ''}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-2">
+                  <div className={`flex items-center gap-1.5 text-xs font-bold ${group.titleColor}`}>
+                    {group.icon}
+                    <span>{group.title}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold tabular-nums ${group.countBadgeClass}`}
                     >
-                      <span className="font-semibold text-[#191F28]">{item.name}</span>
-                      <span className="font-bold text-[#D97706] tabular-nums">
-                        {item.volatility_share.toFixed(1)}%
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-xs text-[#8B95A1]">표시할 위험 기여 종목이 없습니다.</span>
-                )}
+                      {group.summary.assets.length}개
+                    </span>
+                    {group.showInfo && (
+                      <RiskMetricSheetTrigger metricKey="accel_buffer" onOpen={setActiveMetricKey} />
+                    )}
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#4E5968] tabular-nums">
+                    총 비중 {group.summary.totalWeight.toFixed(1)}% · 기여도{' '}
+                    {group.summary.totalShare.toFixed(1)}%
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {group.summary.assets.length > 0 ? (
+                    group.summary.assets.map((item) => (
+                      <div
+                        key={item.ticker}
+                        className={`max-w-full px-2.5 py-1.5 rounded-xl border text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${group.chipClass}`}
+                      >
+                        <span className="font-semibold text-[#191F28]">{item.name}</span>
+                        <span className={`font-bold tabular-nums ${group.valueColor}`}>
+                          비중 {(item.weight ?? 0).toFixed(1)}% · 기여도{' '}
+                          {(item.volatility_share ?? 0).toFixed(1)}%
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <span className="text-xs text-[#8B95A1]">{group.emptyText}</span>
+                  )}
+                </div>
               </div>
-            </div>
-
-            <div className="pt-3 border-t border-[#F2F4F6]">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#00A870] mb-2">
-                <Shield className="w-3.5 h-3.5 shrink-0" />
-                <span>완충 자산</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {bufferAssets.length > 0 ? (
-                  bufferAssets.map((item) => (
-                    <div
-                      key={item.ticker}
-                      className="px-2.5 py-1.5 rounded-xl bg-[#E8F8F2] border border-[#A7F3D0] text-xs flex items-center gap-1.5"
-                    >
-                      <span className="font-semibold text-[#191F28]">{item.name}</span>
-                      <span className="font-bold text-[#00A870] tabular-nums">
-                        비중 {(item.weight ?? 0).toFixed(1)}%
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-xs text-[#8B95A1]">현재 완충 자산이 없습니다.</span>
-                )}
-              </div>
-            </div>
+            ))}
           </section>
 
           {/* 4. 시각화 차트 카드 (옵션 A: 2종 탭 + 상위 8개 기본/전체 보기 토글) */}
@@ -281,13 +324,18 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
             assets={data.assets}
             benchmarks={benchmarks}
             drawdownComparison={data.drawdown_comparison}
+            onOpenMetricInfo={setActiveMetricKey}
           />
 
           {/* 5. 종목별 변동성 & 기여도 리스트 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl overflow-hidden tabular-nums">
             <div className="px-5 pt-4 pb-3 border-b border-[#F2F4F6] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-[14px] font-bold text-[#191F28]">종목별 변동성 &amp; 기여도</h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  <h3 className="text-[14px] font-bold text-[#191F28]">종목별 변동성 &amp; 기여도</h3>
+                  <RiskMetricSheetTrigger metricKey="asset_vol" onOpen={setActiveMetricKey} />
+                  <RiskMetricSheetTrigger metricKey="vol_share" onOpen={setActiveMetricKey} />
+                </div>
                 <span className="text-[11px] text-[#8B95A1]">현금 최상단 고정</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -375,6 +423,11 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
           </section>
         </>
       )}
+
+      <RiskMetricBottomSheet
+        metricKey={activeMetricKey}
+        onClose={() => setActiveMetricKey(null)}
+      />
     </div>
   );
 });

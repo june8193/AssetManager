@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { BarChart3, TrendingDown, ChevronUp, ChevronDown } from 'lucide-react';
 import { buildVolatilityBarData, buildDrawdownChartData } from '../../utils/riskDomain';
+import { RiskMetricPopoverTrigger } from './RiskMetricInfo';
 
 /**
  * 리스크 시각화 2종 차트 탭(자체 변동성 vs 기여도, 벤치마크 대비 MDD 방어력) 섹션입니다.
@@ -184,9 +185,12 @@ export default function RiskChartsSection({
           ) : (
             <div data-testid="mdd-line-chart">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <p className="text-xs text-slate-500">
-                  고점 대비 누적 낙폭(Drawdown %) 추이를 3대 시장 지수와 비교해 포트폴리오 방어력을 확인합니다.
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-xs text-slate-500">
+                    고점 대비 누적 낙폭(Drawdown %) 추이를 3대 시장 지수와 비교해 포트폴리오 방어력을 확인합니다.
+                  </p>
+                  <RiskMetricPopoverTrigger metricKey="mdd_defense" />
+                </div>
               </div>
 
               <div className="h-72 w-full">
