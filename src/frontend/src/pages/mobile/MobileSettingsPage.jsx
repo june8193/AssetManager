@@ -4,8 +4,23 @@ import { ChevronRight, Eye, EyeOff, LogOut, RefreshCw, ShieldCheck } from 'lucid
 import LegalLinks from '../../components/legal/LegalLinks';
 import { useAuth } from '../../contexts/AuthContext';
 import { useMasking } from '../../contexts/MaskingContext';
+import { usePwaUpdate } from '../../contexts/PwaUpdateContext';
 import { apiClient } from '../../services/apiClient';
 import { systemService } from '../../services/systemService';
+
+const UPDATE_STATUS_META = {
+  checking: { className: 'text-[#3182F6]', label: () => '확인 중...' },
+  'up-to-date': { className: 'text-[#00A870]', label: () => '최신 버전입니다' },
+  'update-available': {
+    className: 'text-[#3182F6]',
+    label: (availableVersion) =>
+      availableVersion?.version
+        ? `새 버전이 있습니다 (v${availableVersion.version})`
+        : '새 버전이 있습니다',
+  },
+  applying: { className: 'text-[#3182F6]', label: () => '업데이트 적용 중...' },
+  error: { className: 'text-[#F04452]', label: () => '업데이트 확인 실패' },
+};
 
 /**
  * 모바일 환경 설정 페이지 (`/m/settings`, 클린 라이트 톤)
@@ -16,6 +31,14 @@ import { systemService } from '../../services/systemService';
 export default function MobileSettingsPage() {
   const { isMasked, toggleMasking } = useMasking();
   const { user, isViewer, devRoleSwitcherEnabled, switchDevRole, logout } = useAuth();
+  const {
+    currentBuildInfo,
+    status: updateStatus,
+    availableVersion,
+    checkForUpdate,
+    applyUpdate,
+  } = usePwaUpdate();
+  const updateStatusMeta = UPDATE_STATUS_META[updateStatus] || null;
 
   const [healthStatus, setHealthStatus] = useState('checking'); // 'online' | 'offline' | 'checking'
   const [latency, setLatency] = useState(null);
@@ -179,7 +202,7 @@ export default function MobileSettingsPage() {
           <div className="flex items-center justify-between py-2.5">
             <span className="text-[#8B95A1]">앱 버전</span>
             <span className="font-semibold text-[#4E5968] tabular-nums">
-              v{import.meta.env.VITE_APP_VERSION || '1.0.0'}
+              v{currentBuildInfo?.version || import.meta.env.VITE_APP_VERSION || '1.0.0'}
             </span>
           </div>
           <div className="flex items-center justify-between py-2.5">
@@ -197,6 +220,45 @@ export default function MobileSettingsPage() {
             </span>
           </Link>
         </div>
+
+        {updateStatusMeta && (
+          <div className="flex items-center justify-between text-xs px-1" role="status" aria-live="polite">
+            <span className="text-[#8B95A1]">업데이트 상태</span>
+            <span className={`font-semibold ${updateStatusMeta.className}`}>
+              {updateStatusMeta.label(availableVersion)}
+            </span>
+          </div>
+        )}
+
+        {updateStatus === 'update-available' || updateStatus === 'applying' ? (
+          <button
+            type="button"
+            onClick={() => {
+              void applyUpdate({ manual: true });
+            }}
+            disabled={updateStatus === 'applying'}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#3182F6] hover:bg-[#1B64DA] active:scale-[0.99] text-white text-xs font-semibold transition-all disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${updateStatus === 'applying' ? 'animate-spin' : ''}`} />
+            <span>{updateStatus === 'applying' ? '업데이트 적용 중...' : '지금 업데이트'}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              void checkForUpdate({ manual: true, reason: 'manual' });
+            }}
+            disabled={updateStatus === 'checking'}
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#F2F4F6] hover:bg-[#E5E8EB] active:scale-[0.99] text-[#191F28] text-xs font-semibold transition-all disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${
+                updateStatus === 'checking' ? 'animate-spin text-[#3182F6]' : 'text-[#4E5968]'
+              }`}
+            />
+            <span>{updateStatus === 'checking' ? '확인 중...' : '업데이트 확인'}</span>
+          </button>
+        )}
 
         <div className="p-3 rounded-xl bg-[#F9FAFB] text-[11px] text-[#6B7684] leading-relaxed">
           모바일 브라우저 및 PWA 환경에서는 자산 데이터의 안전한 보호를 위해 읽기 전용으로 동작합니다. 계좌 생성, 거래내역 수정 및 DB 관리는 PC 데스크톱 웹 환경을 이용해 주세요.

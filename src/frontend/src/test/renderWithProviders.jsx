@@ -3,6 +3,7 @@ import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MaskingProvider } from '../contexts/MaskingContext';
 import { MobileHeaderProvider } from '../contexts/MobileHeaderContext';
+import { PwaUpdateProvider } from '../contexts/PwaUpdateContext';
 
 /**
  * Router, MaskingProvider, MobileHeaderProvider를 한 번에 감싸 렌더링하는 공통 테스트 헬퍼.
@@ -13,6 +14,7 @@ import { MobileHeaderProvider } from '../contexts/MobileHeaderContext';
  * @param {string[]} [options.initialEntries] - MemoryRouter initialEntries
  * @param {boolean} [options.isMaskedInitial] - 마스킹 초기 상태 강제 설정 여부
  * @param {boolean} [options.withMobileHeader=true] - MobileHeaderProvider 포함 여부
+ * @param {object} [options.pwaController] - 테스트용 PWA 업데이트 컨트롤러
  * @returns {ReturnType<typeof render>}
  */
 export function renderWithProviders(
@@ -22,6 +24,7 @@ export function renderWithProviders(
     initialEntries,
     isMaskedInitial,
     withMobileHeader = true,
+    pwaController = null,
     ...renderOptions
   } = {}
 ) {
@@ -37,7 +40,9 @@ export function renderWithProviders(
 
   return render(
     <MemoryRouter initialEntries={initialEntries || [route]}>
-      <MaskingProvider>{content}</MaskingProvider>
+      <PwaUpdateProvider controller={pwaController}>
+        <MaskingProvider>{content}</MaskingProvider>
+      </PwaUpdateProvider>
     </MemoryRouter>,
     renderOptions
   );

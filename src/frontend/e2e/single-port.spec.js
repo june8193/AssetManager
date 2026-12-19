@@ -67,4 +67,36 @@ test.describe('단일 포트(FastAPI + dist) 서빙 E2E 검증', () => {
     expect(await missingApiResponse.json()).toEqual({ detail: 'Not Found' });
     assertSecurityHeaders(missingApiResponse.headers());
   });
+
+  test('단일 포트 프로덕션 빌드에서 version.json 비캐시 헤더와 모바일 설정 수동 업데이트 확인 UI가 동작한다', async ({
+    page,
+    request,
+  }) => {
+    // 1. version.json 메타데이터 및 비캐시 헤더 확인
+    const versionResponse = await request.get('/version.json');
+    expect(versionResponse.status()).toBe(200);
+    expect(versionResponse.headers()['cache-control']).toContain('no-cache');
+    expect(versionResponse.headers()['cache-control']).toContain('no-store');
+    expect(versionResponse.headers()['cache-control']).toContain('must-revalidate');
+
+    const versionPayload = await versionResponse.json();
+    expect(typeof versionPayload.version).toBe('string');
+    expect(typeof versionPayload.buildId).toBe('string');
+    expect(versionPayload.buildId.length).toBeGreaterThan(0);
+    expect(typeof versionPayload.builtAt).toBe('string');
+
+    // 2. 모바일 뷰포트로 설정 후 모바일 설정 페이지 진입 및 수동 업데이트 확인 클릭
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/m/settings');
+    await expect(page.getByText('앱 정보')).toBeVisible();
+    await expect(page.getByText(`v${versionPayload.version}`)).toBeVisible();
+
+    const versionRequestPromise = page.waitForResponse(
+      (res) => res.url().includes('/version.json') && res.status() === 200,
+    );
+    await page.getByRole('button', { name: '업데이트 확인' }).click();
+    await versionRequestPromise;
+
+    await expect(page.getByText('최신 버전입니다')).toBeVisible();
+  });
 });

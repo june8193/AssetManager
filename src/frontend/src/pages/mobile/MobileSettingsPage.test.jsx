@@ -1,11 +1,13 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import MobileSettingsPage from './MobileSettingsPage';
 import { AuthProvider } from '../../contexts/AuthContext';
 import { MaskingProvider } from '../../contexts/MaskingContext';
 import { MobileHeaderProvider } from '../../contexts/MobileHeaderContext';
+import { PwaUpdateProvider } from '../../contexts/PwaUpdateContext';
+import { createPwaUpdateController } from '../../services/pwaUpdateController';
 import { installFakeFetch } from '../../test/fakeHttp';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import { makeTaskStatus } from '../../test/fixtures';
@@ -112,10 +114,12 @@ describe('MobileSettingsPage', () => {
           <AuthProvider>
             <MaskingProvider>
               <MobileHeaderProvider>
-                <Routes>
-                  <Route path="/m/settings" element={<MobileSettingsPage />} />
-                  <Route path="/m/changelog" element={<div>모바일 업데이트 내역 페이지</div>} />
-                </Routes>
+                <PwaUpdateProvider>
+                  <Routes>
+                    <Route path="/m/settings" element={<MobileSettingsPage />} />
+                    <Route path="/m/changelog" element={<div>모바일 업데이트 내역 페이지</div>} />
+                  </Routes>
+                </PwaUpdateProvider>
               </MobileHeaderProvider>
             </MaskingProvider>
           </AuthProvider>
@@ -130,4 +134,170 @@ describe('MobileSettingsPage', () => {
       expect(screen.getByText('모바일 업데이트 내역 페이지')).toBeInTheDocument();
     }
   );
+
+  it('앱 정보 섹션에 현재 앱 버전과 함께 업데이트 확인 버튼이 제공되어야 한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+      'GET /version.json': { version: '1.2.3', buildId: 'build-1', builtAt: '2026-12-19T00:00:00Z' },
+    });
+
+    const controller = createPwaUpdateController({
+      isDev: false,
+      currentBuildInfo: { version: '1.2.3', buildId: 'build-1', builtAt: '2026-12-19T00:00:00Z' },
+      registerSW: async () => async () => {},
+    });
+
+    renderWithProviders(<MobileSettingsPage />, { pwaController: controller });
+
+    await waitFor(() => {
+      expect(fakeHttp.requests.some((r) => r.pathname === '/api/v1/system/tasks/status')).toBe(true);
+    });
+
+    expect(screen.getByText('v1.2.3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /업데이트 확인/i })).toBeInTheDocument();
+  });
+
+  it('업데이트 확인 클릭 시 쓰로틀을 우회하여 즉시 확인하고, 확인 중 및 최신 버전입니다 피드백을 표시한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+    });
+
+    let currentTime = 1000;
+    const swUpdateMock = vi.fn().mockResolvedValue(undefined);
+    let resolveVersionFetch;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ version: '1.2.3', buildId: 'build-1', builtAt: '2026-12-19T00:00:00Z' }),
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveVersionFetch = resolve;
+          }),
+      );
+
+    const controller = createPwaUpdateController({
+      isDev: false,
+      currentBuildInfo: { version: '1.2.3', buildId: 'build-1', builtAt: '2026-12-19T00:00:00Z' },
+      fetchFn: fetchMock,
+      now: () => currentTime,
+      throttleMs: 45_000,
+      registerSW: async ({ onRegisteredSW }) => {
+        onRegisteredSW?.('/sw.js', { update: swUpdateMock });
+        return async () => {};
+      },
+    });
+
+    renderWithProviders(<MobileSettingsPage />, { pwaController: controller });
+
+    // 자동 트리거 1회 발생 후 쓰로틀 윈도우(5초 경과 < 45초) 내 상태 시뮬레이션
+    await act(async () => {
+      await controller.checkForUpdate({ manual: false, reason: 'focus' });
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(swUpdateMock).toHaveBeenCalledTimes(1);
+
+    currentTime += 5_000;
+
+    // 수동 버튼 클릭 시 쓰로틀을 우회하여 2번째 확인이 즉시 시작되어야 함
+    const checkBtn = screen.getByRole('button', { name: /업데이트 확인/i });
+    fireEvent.click(checkBtn);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(swUpdateMock).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByRole('button', { name: /확인 중/i })).toBeDisabled();
+
+    // 응답 완료 후 '최신 버전입니다' 피드백 표시
+    await act(async () => {
+      resolveVersionFetch({
+        ok: true,
+        json: async () => ({ version: '1.2.3', buildId: 'build-1', builtAt: '2026-12-19T00:00:00Z' }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('최신 버전입니다')).toBeInTheDocument();
+    });
+  });
+
+  it('새 버전이 감지되면 상태 피드백과 지금 업데이트 버튼을 표시하고, 실행 시 SW 활성화·캐시 정리·새로고침·진단 로그를 수행한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+      'GET /version.json': { version: '1.3.0', buildId: 'build-2', builtAt: '2026-12-19T01:00:00Z' },
+    });
+
+    const updateServiceWorkerMock = vi.fn().mockResolvedValue(undefined);
+    const cacheDeleteMock = vi.fn().mockResolvedValue(true);
+    const cachesMock = {
+      keys: vi.fn().mockResolvedValue(['workbox-precache-v2', 'google-fonts-stylesheets']),
+      delete: cacheDeleteMock,
+    };
+    const reloadMock = vi.fn();
+    const loggerMock = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+
+    const controller = createPwaUpdateController({
+      isDev: false,
+      currentBuildInfo: { version: '1.2.3', buildId: 'build-1', builtAt: '2026-12-19T00:00:00Z' },
+      registerSW: async () => updateServiceWorkerMock,
+      cachesObj: cachesMock,
+      windowObj: {
+        location: { pathname: '/m/settings', reload: reloadMock },
+        navigator: { onLine: true },
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+      logger: loggerMock,
+    });
+
+    renderWithProviders(<MobileSettingsPage />, { pwaController: controller });
+
+    fireEvent.click(screen.getByRole('button', { name: /업데이트 확인/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/새 버전이 있습니다/i)).toBeInTheDocument();
+    });
+
+    const applyBtn = screen.getByRole('button', { name: /지금 업데이트/i });
+    fireEvent.click(applyBtn);
+
+    await waitFor(() => {
+      expect(updateServiceWorkerMock).toHaveBeenCalledWith(true);
+      expect(cacheDeleteMock).toHaveBeenCalledWith('workbox-precache-v2');
+      expect(cacheDeleteMock).not.toHaveBeenCalledWith('google-fonts-stylesheets');
+      expect(reloadMock).toHaveBeenCalledTimes(1);
+    });
+
+    expect(loggerMock.info).toHaveBeenCalledWith(
+      'pwa_update',
+      'manual_update_applied',
+      'buildId=build-2',
+    );
+  });
+
+  it('수동 업데이트 확인 중 네트워크 또는 서버 오류가 발생하면 업데이트 확인 실패 피드백을 표시한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+      'GET /version.json': { status: 500, body: { detail: 'error' } },
+    });
+
+    const controller = createPwaUpdateController({
+      isDev: false,
+      currentBuildInfo: { version: '1.2.3', buildId: 'build-1', builtAt: '2026-12-19T00:00:00Z' },
+      registerSW: async () => async () => {},
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    renderWithProviders(<MobileSettingsPage />, { pwaController: controller });
+
+    fireEvent.click(screen.getByRole('button', { name: /업데이트 확인/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('업데이트 확인 실패')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /업데이트 확인/i })).toBeEnabled();
+  });
 });
