@@ -5,6 +5,25 @@
 
 ---
 
+## [2.18.0] - 2026-12-19
+
+### Added
+- **웹앱 및 모바일 PWA 하이브리드 자동 업데이트·수동 확인 기능 추가** ([상세 스펙](.backlog/done/pwa-auto-update/spec.md))
+  - 프로덕션 빌드 시 고유 `buildId`가 포함된 정적 메타데이터(`version.json`)를 생성해 번들에 주입하고, 단일 포트 서버가 진입점·PWA 제어 파일(`index.html`, `sw.js`, `registerSW.js`, `manifest.webmanifest`, `version.json`, SPA fallback)에는 `no-cache, no-store, must-revalidate` 헤더를, 해시된 `/assets/*` 번들에는 `immutable` 장기 캐시 헤더를 적용
+  - `visibilitychange`, `window.focus`, `online`, 라우트 이동 이벤트 시 쓰로틀을 거쳐 Service Worker 갱신과 `version.json` 비교를 병행하는 업데이트 컨트롤러(`pwaUpdateController`) 및 `sessionStorage` 기반 무한 리로드 방지 가드 구현
+  - 입력 포커스·모달 열림·핵심 편집 경로 체류 등 작업 중에는 자동 리로드를 보류하고 비침해 알림 배너(`PwaUpdateBanner`)를 노출하며, 모바일 설정 > 앱 정보 영역에 수동 `업데이트 확인` 및 강제 갱신 UI 추가
+- **모바일·PC 액셀·완충 자산 공통 정렬 토글 추가** ([상세 스펙](.backlog/done/mobile-menu-and-risk-chart-labels/spec.md))
+  - 모바일(`MobileRiskSection`)과 PC(`PerformanceAnalysisPage`)의 액셀·완충 자산 상단에 공통 정렬 토글(`기여도순` 기본 | `비중순`)을 추가하고, 선택 기준에 맞춰 칩 라벨 우선 순위를 전환
+
+### Changed
+- **모바일 5번째 탭 및 상단 헤더 명칭 개편** ([상세 스펙](.backlog/done/mobile-menu-and-risk-chart-labels/spec.md))
+  - 모바일 하단 5번째 탭(`비중`)을 `관리`로, 해당 경로(`/m/ratios`) 상단 헤더 타이틀(`비중 점검`)을 `포트폴리오 관리`로 변경
+- **모바일·PC 리스크 변동성 위치 스펙트럼 시각화 및 정렬 일관성 개선** ([상세 스펙](.backlog/done/mobile-menu-and-risk-chart-labels/spec.md))
+  - 3대 시장 지수(`S&P 500`, `NASDAQ`, `KOSPI`) 점과 하단 3열 지수 카드의 색상을 1:1 매칭하고, 내 포트폴리오 핀(PC 시뮬레이션 `조정 후` 마커 포함)과 지수 카드에 연율화 변동성(`%`) 및 S&P 500 기준 변동성 배수(`X.XX배`)를 병기
+  - 우측 상단 `0% ~ N%` 텍스트를 제거하고 스펙트럼 막대 양끝 하단 눈금(`0%` / `N%`)으로 이동했으며, `완충 자산` 분류(`classifyBufferAssets`)의 현금 최상단 고정 규칙을 제거해 순수 선택 기준 내림차순으로 통일
+
+---
+
 ## [2.17.0] - 2026-12-19
 
 ### Added
