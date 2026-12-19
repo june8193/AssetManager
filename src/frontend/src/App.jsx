@@ -38,6 +38,7 @@ import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import TermsOfServicePage from './pages/TermsOfServicePage';
 import TitleManager from './components/TitleManager';
 import ErrorBoundary from './components/ErrorBoundary';
+import PwaUpdateBanner from './components/PwaUpdateBanner';
 
 /**
  * 모바일 환경 라우트 구성
@@ -132,6 +133,7 @@ function App() {
       <Router>
         <PwaUpdateProvider>
           <TitleManager />
+          <PwaUpdateBanner />
           <AuthProvider>
             <Routes>
               <Route path="/privacy" element={<PrivacyPolicyPage />} />
