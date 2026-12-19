@@ -67,7 +67,7 @@ describe('App 적응형 레이아웃 분기', () => {
     expect(screen.getByRole('link', { name: /^자산$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^지출$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^시장$/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^비중$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^관리$/i })).toBeInTheDocument();
 
     // 데스크톱 사이드바는 렌더링되지 않아야 함
     expect(screen.queryByRole('navigation', { name: /메인 메뉴/i })).not.toBeInTheDocument();

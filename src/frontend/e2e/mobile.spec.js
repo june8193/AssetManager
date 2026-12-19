@@ -26,9 +26,9 @@ test.describe('모바일 주요 화면 여정', () => {
     await expect(page).toHaveURL(/\/m\/market$/);
     await expect(page.getByRole('heading', { name: '시장 지수' })).toBeVisible();
 
-    await bottomNav.getByRole('link', { name: '비중' }).click();
+    await bottomNav.getByRole('link', { name: '관리' }).click();
     await expect(page).toHaveURL(/\/m\/ratios$/);
-    await expect(page.getByRole('heading', { name: '비중 점검' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '포트폴리오 관리' })).toBeVisible();
 
     await bottomNav.getByRole('link', { name: '홈' }).click();
     await expect(page).toHaveURL(/\/$/);

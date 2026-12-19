@@ -23,6 +23,6 @@ describe('MobileLayout', () => {
     expect(screen.getByRole('link', { name: /^자산$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^지출$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^시장$/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /^비중$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^관리$/i })).toBeInTheDocument();
   });
 });

@@ -8,7 +8,7 @@ export const MOBILE_TABS = [
   { name: '자산', path: '/m/assets', title: '보유 자산', prefix: '/m/assets' },
   { name: '지출', path: '/m/expenses', title: '지출 관리', prefix: '/m/expenses' },
   { name: '시장', path: '/m/market', title: '시장 지수', prefix: '/m/market' },
-  { name: '비중', path: '/m/ratios', title: '비중 점검', prefix: '/m/ratios' },
+  { name: '관리', path: '/m/ratios', title: '포트폴리오 관리', prefix: '/m/ratios' },
 ];
 
 /**

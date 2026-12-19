@@ -7,9 +7,13 @@ import { RiskMetricSheetTrigger, RiskMetricBottomSheet } from '../Risk/RiskMetri
 import {
   RISK_PERIODS,
   RISK_SORT_OPTIONS,
+  ACCEL_BUFFER_SORT_OPTIONS,
+  formatAccelBufferChipMetrics,
   getVolatilityStatusBadge,
   computeGaugeMax,
   toGaugePercent,
+  computeSp500Ratio,
+  buildBenchmarkSpectrumItems,
   classifyAccelAssets,
   classifyBufferAssets,
   sortRiskAssets,
@@ -29,6 +33,7 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState('volatility_share');
+  const [accelBufferSortBy, setAccelBufferSortBy] = useState('share');
   const [activeMetricKey, setActiveMetricKey] = useState(null);
 
   const fetchVolatility = useCallback(async (period, { throwOnError = false } = {}) => {
@@ -69,13 +74,13 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const sp500Vol = data?.benchmarks?.sp500?.annualized_volatility;
 
   const accelSummary = useMemo(
-    () => classifyAccelAssets(data?.assets, sp500Vol),
-    [data, sp500Vol]
+    () => classifyAccelAssets(data?.assets, sp500Vol, { sortBy: accelBufferSortBy }),
+    [data, sp500Vol, accelBufferSortBy]
   );
 
   const bufferSummary = useMemo(
-    () => classifyBufferAssets(data?.assets, sp500Vol),
-    [data, sp500Vol]
+    () => classifyBufferAssets(data?.assets, sp500Vol, { sortBy: accelBufferSortBy }),
+    [data, sp500Vol, accelBufferSortBy]
   );
 
   const sortedAssets = useMemo(
@@ -110,12 +115,11 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const kospiRatio = portfolio?.kospi_ratio ?? 0;
   const statusBadge = getVolatilityStatusBadge(sp500Ratio, 'mobile');
   const myPinPercent = toGaugePercent(annVol, gaugeMax, 6, 94);
+  const myPinRatio = computeSp500Ratio(annVol, sp500Vol ?? 0);
+  const myPinEdgeShift =
+    myPinPercent < 18 ? 'translate-x-6' : myPinPercent > 82 ? '-translate-x-6' : '';
 
-  const benchmarkChips = [
-    { key: 'sp500', label: 'S&P 500', val: benchmarks?.sp500?.annualized_volatility ?? 0, dotCls: 'bg-[#00A870]' },
-    { key: 'kospi', label: 'KOSPI', val: benchmarks?.kospi?.annualized_volatility ?? 0, dotCls: 'bg-[#6B7684]' },
-    { key: 'nasdaq', label: 'NASDAQ', val: benchmarks?.nasdaq?.annualized_volatility ?? 0, dotCls: 'bg-[#D97706]' },
-  ];
+  const benchmarkChips = buildBenchmarkSpectrumItems(benchmarks);
 
   return (
     <div className="space-y-3">
@@ -200,24 +204,26 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
           </section>
 
           {/* 2. 3대 시장 지수 대비 변동성 위치 스펙트럼 카드 */}
-          <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3 tabular-nums">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1">
-                <h3 className="text-[14px] font-bold text-[#191F28]">시장 지수 대비 변동성 위치</h3>
-                <RiskMetricSheetTrigger metricKey="index_vol" onOpen={setActiveMetricKey} />
-              </div>
-              <span className="text-[11px] text-[#8B95A1]">0% ~ {gaugeMax}%</span>
+          <section
+            data-testid="mobile-volatility-spectrum"
+            className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3 tabular-nums"
+          >
+            <div className="flex items-center gap-1">
+              <h3 className="text-[14px] font-bold text-[#191F28]">시장 지수 대비 변동성 위치</h3>
+              <RiskMetricSheetTrigger metricKey="index_vol" onOpen={setActiveMetricKey} />
             </div>
 
-            <div className="pt-7 pb-3">
+            <div className="pt-7 pb-1">
               <div className="relative h-2.5 w-full rounded-full bg-gradient-to-r from-[#D1FAE5] via-[#DBEAFE] to-[#FDE68A]">
                 {/* 내 포트폴리오 핀 */}
                 <div
                   className="absolute -top-7 -translate-x-1/2 flex flex-col items-center z-20 transition-all duration-300"
                   style={{ left: `${myPinPercent}%` }}
                 >
-                  <span className="px-2 py-0.5 rounded-md bg-[#3182F6] text-white text-[10px] font-bold whitespace-nowrap shadow-xs">
-                    내 포폴 {annVol.toFixed(2)}%
+                  <span
+                    className={`px-2 py-0.5 rounded-md bg-[#3182F6] text-white text-[10px] font-bold whitespace-nowrap shadow-xs ${myPinEdgeShift}`}
+                  >
+                    내 포폴 {annVol.toFixed(2)}% ({myPinRatio.toFixed(2)}배)
                   </span>
                   <div className="w-0.5 h-2.5 bg-[#3182F6]" />
                   <div className="w-3 h-3 rounded-full bg-[#3182F6] border-2 border-white shadow-xs -mt-0.5" />
@@ -227,18 +233,34 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
                 {benchmarkChips.map((bm) => (
                   <div
                     key={bm.key}
-                    className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2 h-2 rounded-full ${bm.dotCls} ring-2 ring-white`}
-                    style={{ left: `${toGaugePercent(bm.val, gaugeMax, 2, 98)}%` }}
+                    data-testid={`mobile-spectrum-dot-${bm.key}`}
+                    className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full ${bm.dotClass} ring-2 ring-white`}
+                    style={{ left: `${toGaugePercent(bm.volatility, gaugeMax, 2, 98)}%` }}
                   />
                 ))}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-[#8B95A1] mt-2">
+                <span>0%</span>
+                <span>{gaugeMax}%</span>
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5 pt-1">
               {benchmarkChips.map((bm) => (
-                <div key={bm.key} className="bg-[#F9FAFB] rounded-xl px-2 py-2 text-center">
-                  <div className="text-[10px] text-[#8B95A1] font-medium">{bm.label}</div>
-                  <div className="text-xs font-bold text-[#191F28] mt-0.5">{bm.val.toFixed(2)}%</div>
+                <div
+                  key={bm.key}
+                  data-testid={`mobile-spectrum-card-${bm.key}`}
+                  className={`rounded-xl border px-2 py-2 text-center ${bm.cardClass}`}
+                >
+                  <div className="inline-flex items-center justify-center gap-1 text-[10px] text-[#6B7684] font-medium">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${bm.dotClass}`} />
+                    <span>{bm.label}</span>
+                  </div>
+                  <div className="text-xs font-bold text-[#191F28] mt-0.5">{bm.volatility.toFixed(2)}%</div>
+                  <div className="text-[10px] font-semibold text-[#6B7684] mt-0.5">
+                    {bm.sp500Ratio.toFixed(2)}배
+                  </div>
                 </div>
               ))}
             </div>
@@ -246,6 +268,34 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
 
           {/* 3. 액셀 자산 & 완충 자산 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <span className="text-[11px] font-semibold text-[#6B7684]">정렬 기준</span>
+              <div
+                data-testid="mobile-accel-buffer-sort-toggle"
+                role="group"
+                aria-label="액셀·완충 자산 정렬 기준"
+                className="inline-flex items-center bg-[#F2F4F6] p-0.5 rounded-xl"
+              >
+                {ACCEL_BUFFER_SORT_OPTIONS.map((opt) => {
+                  const active = accelBufferSortBy === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setAccelBufferSortBy(opt.key)}
+                      className={`px-2.5 py-1 rounded-[10px] text-[11px] transition-all ${
+                        active
+                          ? 'bg-white text-[#191F28] font-bold shadow-xs'
+                          : 'text-[#6B7684] font-medium hover:text-[#191F28]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             {[
               {
                 key: 'accel',
@@ -302,12 +352,16 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
                     group.summary.assets.map((item) => (
                       <div
                         key={item.ticker}
+                        data-chip-ticker={item.ticker}
                         className={`max-w-full px-2.5 py-1.5 rounded-xl border text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5 ${group.chipClass}`}
                       >
                         <span className="font-semibold text-[#191F28]">{item.name}</span>
                         <span className={`font-bold tabular-nums ${group.valueColor}`}>
-                          비중 {(item.weight ?? 0).toFixed(1)}% · 기여도{' '}
-                          {(item.volatility_share ?? 0).toFixed(1)}%
+                          {formatAccelBufferChipMetrics(
+                            item.weight,
+                            item.volatility_share,
+                            accelBufferSortBy
+                          )}
                         </span>
                       </div>
                     ))

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import MobileTabBar from './MobileTabBar';
 
 describe('MobileTabBar', () => {
-  it('5대 핵심 탭(홈, 자산, 지출, 시장, 비중)이 올바른 순서로 모두 렌더링되어야 한다', () => {
+  it('5대 핵심 탭(홈, 자산, 지출, 시장, 관리)이 올바른 순서로 모두 렌더링되어야 한다', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <MobileTabBar />
@@ -17,7 +17,7 @@ describe('MobileTabBar', () => {
     expect(links[1]).toHaveTextContent('자산');
     expect(links[2]).toHaveTextContent('지출');
     expect(links[3]).toHaveTextContent('시장');
-    expect(links[4]).toHaveTextContent('비중');
+    expect(links[4]).toHaveTextContent('관리');
   });
 
   it('현재 경로에 해당하는 탭이 활성화(active) 스타일을 가져야 한다', () => {
@@ -27,8 +27,10 @@ describe('MobileTabBar', () => {
       </MemoryRouter>
     );
 
-    const ratioLink = screen.getByRole('link', { name: /^비중$/i });
-    expect(ratioLink).toHaveAttribute('data-active', 'true');
+    const managementLink = screen.getByRole('link', { name: /^관리$/i });
+    expect(managementLink).toHaveAttribute('data-active', 'true');
+    expect(managementLink).toHaveAttribute('aria-current', 'page');
+    expect(managementLink).toHaveAttribute('href', '/m/ratios');
 
     const homeLink = screen.getByRole('link', { name: /^홈$/i });
     expect(homeLink).toHaveAttribute('data-active', 'false');

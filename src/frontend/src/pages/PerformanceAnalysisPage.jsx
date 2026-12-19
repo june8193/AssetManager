@@ -15,9 +15,13 @@ import { RiskMetricPopoverTrigger } from '../components/Risk/RiskMetricInfo';
 import {
   RISK_PERIODS,
   RISK_SORT_OPTIONS,
+  ACCEL_BUFFER_SORT_OPTIONS,
+  formatAccelBufferChipMetrics,
   getVolatilityStatusBadge,
   computeGaugeMax,
   toGaugePercent,
+  computeSp500Ratio,
+  buildBenchmarkSpectrumItems,
   classifyAccelAssets,
   classifyBufferAssets,
   sortRiskAssets,
@@ -61,6 +65,7 @@ function GuideBannerCard({
   variant = 'amber',
   iconNode,
   infoMetricKey = null,
+  sortBy = 'share',
   testId,
 }) {
   const theme = GUIDE_BANNER_THEMES[variant] || GUIDE_BANNER_THEMES.amber;
@@ -85,11 +90,12 @@ function GuideBannerCard({
           items.map((item) => (
             <div
               key={item.ticker}
+              data-chip-ticker={item.ticker}
               className={`px-3 py-1.5 rounded-xl bg-white border text-xs flex flex-wrap items-center gap-x-2 gap-y-0.5 shadow-xs ${theme.chipBorder}`}
             >
               <span className="font-semibold text-slate-800">{item.name}</span>
               <span className={`font-mono font-bold tabular-nums ${theme.value}`}>
-                비중 {(item.sim_weight ?? 0).toFixed(1)}% · 기여도 {(item.sim_volatility_share ?? 0).toFixed(1)}%
+                {formatAccelBufferChipMetrics(item.sim_weight, item.sim_volatility_share, sortBy)}
               </span>
             </div>
           ))
@@ -104,7 +110,7 @@ function GuideBannerCard({
 /**
  * 스펙트럼 게이지 상의 포트폴리오 위치 마커 컴포넌트입니다.
  */
-function SpectrumGaugeMarker({ label, value, percent, colorClass, zIndexClass = 'z-20' }) {
+function SpectrumGaugeMarker({ label, value, ratio, percent, colorClass, zIndexClass = 'z-20' }) {
   const edgeShift =
     percent < 12 ? 'translate-x-8' : percent > 88 ? '-translate-x-8' : '';
   return (
@@ -115,7 +121,7 @@ function SpectrumGaugeMarker({ label, value, percent, colorClass, zIndexClass = 
       <span
         className={`px-2 py-0.5 rounded-md ${colorClass} text-white text-[11px] font-bold whitespace-nowrap shadow-sm ${edgeShift}`}
       >
-        {label} ({value.toFixed(2)}%)
+        {label} {value.toFixed(2)}% ({ratio.toFixed(2)}배)
       </span>
       <div className={`w-0.5 h-4 ${colorClass} mt-0.5`} />
       <div className={`w-3.5 h-3.5 rounded-full ${colorClass} border-2 border-white shadow`} />
@@ -134,6 +140,7 @@ export default function PerformanceAnalysisPage() {
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState('volatility_share');
   const [sortOrder, setSortOrder] = useState('desc');
+  const [accelBufferSortBy, setAccelBufferSortBy] = useState('share');
   const [simValuations, setSimValuations] = useState({});
   const [extraCashKrw, setExtraCashKrw] = useState(0);
   const [extraTickers, setExtraTickers] = useState([]);
@@ -248,16 +255,24 @@ export default function PerformanceAnalysisPage() {
 
   const sp500Vol = data?.benchmarks?.sp500?.annualized_volatility;
 
-  // 액셀 자산 (비현금 · 비중 > 0 · 자체 변동성 >= S&P 500 변동성, 기여도 내림차순 전체)
+  // 액셀 자산 (비현금 · 비중 > 0 · 자체 변동성 >= S&P 500 변동성, 선택 기준 내림차순 전체)
   const accelSummary = useMemo(
-    () => classifyAccelAssets(simResult?.assets, sp500Vol, { useSimulated: true }),
-    [simResult, sp500Vol]
+    () =>
+      classifyAccelAssets(simResult?.assets, sp500Vol, {
+        useSimulated: true,
+        sortBy: accelBufferSortBy,
+      }),
+    [simResult, sp500Vol, accelBufferSortBy]
   );
 
-  // 완충 자산 (현금 + S&P 500 변동성 미만 저변동성 보유 자산, 현금 최상단 + 비중 내림차순 전체)
+  // 완충 자산 (현금 + S&P 500 변동성 미만 저변동성 보유 자산, 선택 기준 내림차순 전체)
   const bufferSummary = useMemo(
-    () => classifyBufferAssets(simResult?.assets, sp500Vol, { useSimulated: true }),
-    [simResult, sp500Vol]
+    () =>
+      classifyBufferAssets(simResult?.assets, sp500Vol, {
+        useSimulated: true,
+        sortBy: accelBufferSortBy,
+      }),
+    [simResult, sp500Vol, accelBufferSortBy]
   );
 
   // 현금 행은 항상 최상단 고정, 비현금 종목만 선택 기준 정렬
@@ -268,6 +283,11 @@ export default function PerformanceAnalysisPage() {
 
   const portfolio = data?.portfolio;
   const benchmarks = data?.benchmarks;
+  const benchmarkItems = useMemo(() => buildBenchmarkSpectrumItems(benchmarks), [benchmarks]);
+  const baseSp500Ratio = computeSp500Ratio(portfolio?.annualized_volatility ?? 0, sp500Vol ?? 0);
+  const simSp500Ratio = simResult
+    ? computeSp500Ratio(simResult.annualizedVolatility, sp500Vol ?? 0)
+    : 0;
   const activeAnnVol = simResult ? simResult.annualizedVolatility : portfolio?.annualized_volatility ?? 0;
   const activeDailyPct = simResult ? simResult.dailyVolatilityPct : portfolio?.daily_volatility_pct ?? 0;
   const activeDailyKrw = simResult ? simResult.dailyVolatilityKrw : portfolio?.daily_volatility_krw ?? 0;
@@ -418,30 +438,31 @@ export default function PerformanceAnalysisPage() {
           </div>
 
           {/* 벤치마크 위치 스펙트럼 게이지 */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <h2 className="text-sm font-bold text-slate-800">
-                    3대 시장 지수 대비 변동성 위치 스펙트럼
-                  </h2>
-                  <RiskMetricPopoverTrigger metricKey="index_vol" />
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  현금(0%)부터 S&amp;P 500, NASDAQ, KOSPI 지수 변동성까지의 수평 스펙트럼에서 내
-                  포트폴리오 위치를 확인합니다.
-                </p>
+          <div
+            data-testid="pc-volatility-spectrum"
+            className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6"
+          >
+            <div className="mb-5">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-sm font-bold text-slate-800">
+                  3대 시장 지수 대비 변동성 위치 스펙트럼
+                </h2>
+                <RiskMetricPopoverTrigger metricKey="index_vol" />
               </div>
-              <span className="text-xs font-mono text-slate-500">0% ~ {gaugeMax}%</span>
+              <p className="text-xs text-slate-500 mt-0.5">
+                현금(0%)부터 S&amp;P 500, NASDAQ, KOSPI 지수 변동성까지의 수평 스펙트럼에서 내
+                포트폴리오 위치를 확인합니다.
+              </p>
             </div>
 
-            <div className="relative pt-10 pb-10 px-2">
+            <div className="relative pt-10 pb-2 px-2">
               {/* 트랙 바 */}
               <div className="h-3 w-full rounded-full bg-gradient-to-r from-emerald-100 via-blue-100 to-amber-200 relative">
                 {/* 내 포트폴리오 (기준) 마커 */}
                 <SpectrumGaugeMarker
                   label="내 포트폴리오"
                   value={portfolio.annualized_volatility}
+                  ratio={baseSp500Ratio}
                   percent={toGaugePercent(portfolio.annualized_volatility, gaugeMax)}
                   colorClass="bg-blue-600"
                   zIndexClass="z-20"
@@ -452,70 +473,115 @@ export default function PerformanceAnalysisPage() {
                   <SpectrumGaugeMarker
                     label="조정 후"
                     value={simResult.annualizedVolatility}
+                    ratio={simSp500Ratio}
                     percent={toGaugePercent(simResult.annualizedVolatility, gaugeMax)}
                     colorClass="bg-emerald-600"
                     zIndexClass="z-30"
                   />
                 )}
 
-                {/* 0% 현금 기준선 */}
-                <div
-                  className="absolute top-4 -translate-x-1/2 flex flex-col items-center text-[11px] text-slate-500"
-                  style={{ left: '0%' }}
-                >
-                  <div className="w-px h-2 bg-slate-300 mb-1" />
-                  <span>0% (현금)</span>
-                </div>
-
-                {/* 3대 벤치마크 눈금 */}
-                {[
-                  { key: 'sp500', label: 'S&P 500', data: benchmarks.sp500 },
-                  { key: 'nasdaq', label: 'NASDAQ', data: benchmarks.nasdaq },
-                  { key: 'kospi', label: 'KOSPI', data: benchmarks.kospi },
-                ].map((bm) => (
+                {/* 3대 벤치마크 컬러 점 마커 */}
+                {benchmarkItems.map((bm) => (
                   <div
                     key={bm.key}
-                    className="absolute top-3 -translate-x-1/2 flex flex-col items-center text-[11px]"
-                    style={{ left: `${toGaugePercent(bm.data.annualized_volatility, gaugeMax)}%` }}
-                  >
-                    <div className="w-0.5 h-2.5 bg-slate-400 mb-1" />
-                    <span className="font-semibold text-slate-700 whitespace-nowrap">
-                      {bm.label}
-                    </span>
-                    <span className="font-mono text-slate-500">
-                      {bm.data.annualized_volatility.toFixed(2)}%
-                    </span>
-                  </div>
+                    data-testid={`pc-spectrum-dot-${bm.key}`}
+                    className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full ${bm.dotClass} ring-2 ring-white shadow-sm z-10`}
+                    style={{ left: `${toGaugePercent(bm.volatility, gaugeMax, 1, 99)}%` }}
+                  />
                 ))}
               </div>
+
+              {/* 양끝 하단 눈금 */}
+              <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 mt-2.5">
+                <span>0% (현금)</span>
+                <span>{gaugeMax}%</span>
+              </div>
+            </div>
+
+            {/* 3열 지수 카드 */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+              {benchmarkItems.map((bm) => (
+                <div
+                  key={bm.key}
+                  data-testid={`pc-spectrum-card-${bm.key}`}
+                  className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between ${bm.cardClass}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${bm.dotClass}`} />
+                    <span className="text-xs font-bold text-slate-700">{bm.label}</span>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <span className="text-sm font-bold font-mono text-slate-900">
+                      {bm.volatility.toFixed(2)}%
+                    </span>
+                    <span className="ml-1.5 text-xs font-semibold text-slate-600">
+                      ({bm.sp500Ratio.toFixed(2)}배)
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
           {/* 액셀 자산 & 완충 자산 가이드 배너 */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <GuideBannerCard
-              testId="risk-card-accel"
-              title="액셀 자산"
-              description="S&P 500 변동성 이상으로 흔들리며 포트폴리오 위험을 주도하는 자산입니다."
-              items={accelSummary.assets}
-              totalWeight={accelSummary.totalWeight}
-              totalShare={accelSummary.totalShare}
-              emptyText="표시할 액셀 자산이 없습니다."
-              variant="amber"
-              iconNode={<Flame className="w-4 h-4 text-amber-600" />}
-              infoMetricKey="accel_buffer"
-            />
-            <GuideBannerCard
-              testId="risk-card-buffer"
-              title="완충 자산"
-              description="현금 및 S&P 500 대비 낮은 변동성으로 계좌 흔들림을 흡수하는 방어 자산입니다."
-              items={bufferSummary.assets}
-              totalWeight={bufferSummary.totalWeight}
-              totalShare={bufferSummary.totalShare}
-              emptyText="현재 완충 자산이 없습니다."
-              variant="emerald"
-              iconNode={<Shield className="w-4 h-4 text-emerald-600" />}
-            />
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                액셀 · 완충 자산 정렬 기준
+              </span>
+              <div
+                data-testid="risk-accel-buffer-sort-toggle"
+                role="group"
+                aria-label="액셀·완충 자산 정렬 기준"
+                className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/70"
+              >
+                {ACCEL_BUFFER_SORT_OPTIONS.map((opt) => {
+                  const active = accelBufferSortBy === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setAccelBufferSortBy(opt.key)}
+                      className={`px-3 py-1 rounded-lg text-xs transition-all ${
+                        active
+                          ? 'bg-white text-slate-900 font-bold shadow-xs'
+                          : 'text-slate-600 font-medium hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <GuideBannerCard
+                testId="risk-card-accel"
+                title="액셀 자산"
+                description="S&P 500 변동성 이상으로 흔들리며 포트폴리오 위험을 주도하는 자산입니다."
+                items={accelSummary.assets}
+                totalWeight={accelSummary.totalWeight}
+                totalShare={accelSummary.totalShare}
+                emptyText="표시할 액셀 자산이 없습니다."
+                variant="amber"
+                iconNode={<Flame className="w-4 h-4 text-amber-600" />}
+                infoMetricKey="accel_buffer"
+                sortBy={accelBufferSortBy}
+              />
+              <GuideBannerCard
+                testId="risk-card-buffer"
+                title="완충 자산"
+                description="현금 및 S&P 500 대비 낮은 변동성으로 계좌 흔들림을 흡수하는 방어 자산입니다."
+                items={bufferSummary.assets}
+                totalWeight={bufferSummary.totalWeight}
+                totalShare={bufferSummary.totalShare}
+                emptyText="현재 완충 자산이 없습니다."
+                variant="emerald"
+                iconNode={<Shield className="w-4 h-4 text-emerald-600" />}
+                sortBy={accelBufferSortBy}
+              />
+            </div>
           </div>
 
           {/* 중단 시각화 차트 섹션 (접기/펼치기 지원) */}
