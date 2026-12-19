@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, LayoutDashboard, Database, Menu, ChevronLeft, Link as LinkIcon, Eye, EyeOff, Calculator, ChevronDown, ChevronUp, TrendingUp, PieChart, DollarSign, Server, Receipt, ShieldCheck, LogOut } from 'lucide-react';
+import { Activity, LayoutDashboard, Database, Menu, ChevronLeft, Link as LinkIcon, Eye, EyeOff, Calculator, ChevronDown, ChevronUp, TrendingUp, PieChart, DollarSign, Server, Receipt, ShieldCheck, LogOut, History } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMasking } from '../contexts/MaskingContext';
 import LegalLinks from './legal/LegalLinks';
@@ -54,6 +54,7 @@ const MENU_ITEMS = [
       { path: '/connection', label: 'API 연결 관리' }
     ]
   },
+  { path: '/changelog', label: '업데이트 내역', icon: History },
 ];
 
 /**

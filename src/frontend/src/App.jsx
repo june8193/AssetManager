@@ -31,6 +31,7 @@ import DbExplorerPage from './pages/DbExplorerPage';
 import SystemLogPage from './pages/SystemLogPage';
 import SystemSettingsPage from './pages/SystemSettingsPage';
 import ExpensesPage from './pages/ExpensesPage';
+import ChangelogPage from './pages/ChangelogPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import TermsOfServicePage from './pages/TermsOfServicePage';
 import TitleManager from './components/TitleManager';
@@ -84,6 +85,7 @@ function DesktopAppRoutes() {
           <Route path="/simulation/asset-allocation" element={<AssetAllocationSimulationPage />} />
           <Route path="/simulation/compound-interest" element={<CompoundInterestPage />} />
           <Route path="/expenses" element={<ExpensesPage />} />
+          <Route path="/changelog" element={<ChangelogPage />} />
           <Route path="/connection" element={isViewer ? <Navigate to="/" replace /> : <ConnectionPage />} />
           <Route path="/db" element={isViewer ? <Navigate to="/" replace /> : <DbManagementPage />} />
           <Route path="/db/snapshots/new" element={isViewer ? <Navigate to="/" replace /> : <SnapshotWizardPage />} />
