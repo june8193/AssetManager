@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-pc-changelog-menu-and-page
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 모바일 환경 설정(`/m/settings`)의 `앱 정보` 카드에 `업데이트 내역` 행이 노출되며, `admin`·`viewer` 모두 탭 시 `/m/changelog`로 이동한다.
 - [ ] `/m/changelog` 경로가 모바일 라우트 가드에서 차단되지 않고 정상 렌더링되며, 브라우저 탭 타이틀이 `AssetManager - 업데이트 내역`으로 갱신된다.

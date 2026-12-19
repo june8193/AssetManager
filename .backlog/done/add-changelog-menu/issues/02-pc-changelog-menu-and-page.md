@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-changelog-api-and-parser
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] PC 사이드바 메인 메뉴 최하단에 `업데이트 내역` 독립 메뉴가 추가되어 `admin` 및 `viewer` 계정 모두에서 노출되고 클릭 시 `/changelog`로 이동한다.
 - [ ] `/changelog` 진입 시 브라우저 탭 타이틀이 `AssetManager - 업데이트 내역`으로 갱신되고, 공통 버전 카드 리스트가 렌더링된다.

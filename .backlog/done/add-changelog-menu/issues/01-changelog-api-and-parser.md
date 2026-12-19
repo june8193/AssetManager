@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `GET /api/changelog` 호출 시 로그인된 `admin` 및 `viewer` 사용자는 `200 OK`와 `{ current_version, releases }` 스키마 응답을 받고, 미인증 요청은 `401 Unauthorized`로 차단된다.
 - [ ] `Added`, `Changed`, `Fixed`, `Improved`, `Removed` 5개 섹션 타입과 상위 항목 제목·하위 상세 불릿 계층 구조가 정확히 파싱되며, 첫 번째 릴리즈에 `is_latest: true`가 설정된다.
