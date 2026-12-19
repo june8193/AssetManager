@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useId } from 'react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -8,15 +8,61 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  Tooltip,
   Legend,
   ReferenceLine,
+  LabelList,
 } from 'recharts';
 import { BarChart3, TrendingDown, ChevronUp, ChevronDown } from 'lucide-react';
 import { buildVolatilityBarData, buildDrawdownChartData } from '../../utils/riskDomain';
 import { RiskMetricSheetTrigger } from '../Risk/RiskMetricInfo';
 
 const MAX_DEFAULT_BAR_ITEMS = 8;
+
+const MDD_SERIES = [
+  {
+    key: 'current',
+    label: '내 포트폴리오',
+    stroke: '#3182F6',
+    strokeWidth: 2.5,
+    strokeDasharray: undefined,
+    dotCls: 'bg-[#3182F6]',
+    labelCls: 'text-[#3182F6] font-semibold',
+    valueCls: 'font-bold text-[#191F28]',
+  },
+  {
+    key: 'sp500',
+    label: 'S&P 500',
+    stroke: '#94A3B8',
+    strokeWidth: 1.5,
+    strokeDasharray: '4 4',
+    dotCls: 'bg-[#94A3B8]',
+    labelCls: 'text-[#64748B]',
+    valueCls: 'font-semibold text-[#4E5968]',
+  },
+  {
+    key: 'nasdaq',
+    label: 'NASDAQ',
+    stroke: '#F59E0B',
+    strokeWidth: 1.5,
+    strokeDasharray: '4 4',
+    dotCls: 'bg-[#F59E0B]',
+    labelCls: 'text-[#D97706]',
+    valueCls: 'font-semibold text-[#4E5968]',
+  },
+  {
+    key: 'kospi',
+    label: 'KOSPI',
+    stroke: '#EC4899',
+    strokeWidth: 1.5,
+    strokeDasharray: '4 4',
+    dotCls: 'bg-[#EC4899]',
+    labelCls: 'text-[#DB2777]',
+    valueCls: 'font-semibold text-[#4E5968]',
+  },
+];
+
+// 내 포트폴리오 라인이 벤치마크 점선 위에 그려지도록 역순 렌더링
+const MDD_CHART_SERIES = [...MDD_SERIES].reverse();
 
 /**
  * 모바일 리스크 시각화 2종 차트 카드(변동성 vs 기여도, 벤치마크 대비 MDD 방어력) 컴포넌트입니다.
@@ -35,6 +81,7 @@ export default function MobileRiskChartsCard({
   const [activeTab, setActiveTab] = useState('bar');
   const [collapsed, setCollapsed] = useState(false);
   const [showAllBars, setShowAllBars] = useState(false);
+  const scrubberId = useId();
 
   const sortedBarData = useMemo(
     () => buildVolatilityBarData(assets, { maxNameLength: 9, sortByShareDesc: true }),
@@ -51,6 +98,36 @@ export default function MobileRiskChartsCard({
     () => buildDrawdownChartData(drawdownComparison),
     [drawdownComparison]
   );
+
+  const [mddSelection, setMddSelection] = useState({ data: mddData, index: null });
+
+  const activeMddIndex = useMemo(() => {
+    if (mddData.length === 0) return -1;
+    if (mddSelection.data === mddData && mddSelection.index !== null) {
+      return Math.min(Math.max(0, mddSelection.index), mddData.length - 1);
+    }
+    return mddData.length - 1;
+  }, [mddData, mddSelection]);
+
+  const selectedMddPoint = activeMddIndex >= 0 ? mddData[activeMddIndex] : null;
+
+  const handleSelectMddIndex = (nextIndex) => {
+    if (mddData.length === 0) return;
+    const clamped = Math.min(Math.max(0, Number(nextIndex)), mddData.length - 1);
+    setMddSelection({ data: mddData, index: clamped });
+  };
+
+  const handleMddChartInteract = (chartState) => {
+    if (!chartState || mddData.length === 0) return;
+    if (typeof chartState.activeTooltipIndex === 'number' && chartState.activeTooltipIndex >= 0) {
+      handleSelectMddIndex(chartState.activeTooltipIndex);
+      return;
+    }
+    if (chartState.activeLabel) {
+      const idx = mddData.findIndex((item) => item.date === chartState.activeLabel);
+      if (idx >= 0) handleSelectMddIndex(idx);
+    }
+  };
 
   const sp500Vol = benchmarks?.sp500?.annualized_volatility ?? 0;
   const nasdaqVol = benchmarks?.nasdaq?.annualized_volatility ?? 0;
@@ -151,7 +228,7 @@ export default function MobileRiskChartsCard({
                     <BarChart
                       layout="vertical"
                       data={visibleBarData}
-                      margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                      margin={{ top: 4, right: 44, left: 4, bottom: 4 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#E5E8EB" horizontal={false} />
                       <XAxis
@@ -164,10 +241,6 @@ export default function MobileRiskChartsCard({
                         dataKey="name"
                         width={76}
                         tick={{ fontSize: 11, fill: '#191F28' }}
-                      />
-                      <Tooltip
-                        formatter={(value, name) => [`${Number(value).toFixed(2)}%`, name]}
-                        labelFormatter={(_, payload) => payload?.[0]?.payload?.fullName || ''}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       {sp500Vol > 0 && (
@@ -190,14 +263,30 @@ export default function MobileRiskChartsCard({
                         fill="#6366F1"
                         barSize={8}
                         radius={[0, 4, 4, 0]}
-                      />
+                        isAnimationActive={false}
+                      >
+                        <LabelList
+                          dataKey="annualized_volatility"
+                          position="right"
+                          formatter={(v) => `${Number(v).toFixed(1)}%`}
+                          style={{ fontSize: 10, fill: '#4E5968', fontWeight: 600 }}
+                        />
+                      </Bar>
                       <Bar
                         dataKey="volatility_share"
                         name="흔들림 기여도 (%)"
                         fill="#3182F6"
                         barSize={8}
                         radius={[0, 4, 4, 0]}
-                      />
+                        isAnimationActive={false}
+                      >
+                        <LabelList
+                          dataKey="volatility_share"
+                          position="right"
+                          formatter={(v) => `${Number(v).toFixed(1)}%`}
+                          style={{ fontSize: 10, fill: '#3182F6', fontWeight: 600 }}
+                        />
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -230,62 +319,101 @@ export default function MobileRiskChartsCard({
                   낙폭 비교 시계열 데이터가 없습니다.
                 </div>
               ) : (
-                <div className="h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={mddData} margin={{ top: 8, right: 8, left: -12, bottom: 4 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E5E8EB" />
-                      <XAxis
-                        dataKey="date"
-                        tick={{ fontSize: 10, fill: '#8B95A1' }}
-                        minTickGap={28}
-                      />
-                      <YAxis
-                        tick={{ fontSize: 10, fill: '#8B95A1' }}
-                        tickFormatter={(v) => `${v}%`}
-                        domain={['auto', 0]}
-                      />
-                      <Tooltip
-                        formatter={(value, name) => [`${Number(value).toFixed(2)}%`, name]}
-                      />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Line
-                        type="monotone"
-                        dataKey="sp500"
-                        name="S&P 500"
-                        stroke="#94A3B8"
-                        strokeWidth={1.5}
-                        dot={false}
-                        strokeDasharray="4 4"
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="nasdaq"
-                        name="NASDAQ"
-                        stroke="#F59E0B"
-                        strokeWidth={1.5}
-                        dot={false}
-                        strokeDasharray="4 4"
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="kospi"
-                        name="KOSPI"
-                        stroke="#EC4899"
-                        strokeWidth={1.5}
-                        dot={false}
-                        strokeDasharray="4 4"
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="current"
-                        name="내 포트폴리오"
-                        stroke="#3182F6"
-                        strokeWidth={2.5}
-                        dot={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
+                <>
+                  {selectedMddPoint && (
+                    <div
+                      data-testid="mobile-mdd-summary-bar"
+                      className="rounded-xl bg-[#F9FAFB] border border-[#E5E8EB]/80 px-3 py-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#6B7684] font-medium">선택 시점</span>
+                        <span className="font-semibold text-[#191F28] tabular-nums">
+                          {selectedMddPoint.date}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] tabular-nums">
+                        {MDD_SERIES.map((item) => (
+                          <div key={item.key} className="flex items-center justify-between">
+                            <span className={`inline-flex items-center gap-1.5 ${item.labelCls}`}>
+                              <span className={`w-2 h-2 rounded-full ${item.dotCls}`} />
+                              {item.label}
+                            </span>
+                            <span className={item.valueCls}>
+                              {Number(selectedMddPoint[item.key] ?? 0).toFixed(2)}%
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="h-56 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart
+                        data={mddData}
+                        margin={{ top: 8, right: 8, left: -12, bottom: 4 }}
+                        onClick={handleMddChartInteract}
+                        onTouchMove={handleMddChartInteract}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E5E8EB" />
+                        <XAxis
+                          dataKey="date"
+                          tick={{ fontSize: 10, fill: '#8B95A1' }}
+                          minTickGap={28}
+                        />
+                        <YAxis
+                          tick={{ fontSize: 10, fill: '#8B95A1' }}
+                          tickFormatter={(v) => `${v}%`}
+                          domain={['auto', 0]}
+                        />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                        {selectedMddPoint && (
+                          <ReferenceLine
+                            x={selectedMddPoint.date}
+                            stroke="#3182F6"
+                            strokeDasharray="3 3"
+                          />
+                        )}
+                        {MDD_CHART_SERIES.map((series) => (
+                          <Line
+                            key={series.key}
+                            type="monotone"
+                            dataKey={series.key}
+                            name={series.label}
+                            stroke={series.stroke}
+                            strokeWidth={series.strokeWidth}
+                            dot={false}
+                            strokeDasharray={series.strokeDasharray}
+                            isAnimationActive={false}
+                          />
+                        ))}
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="pt-1 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] text-[#8B95A1] tabular-nums">
+                      <span>{mddData[0].date}</span>
+                      <label htmlFor={scrubberId} className="font-medium text-[#6B7684]">
+                        시점 탐색
+                      </label>
+                      <span>{mddData[mddData.length - 1].date}</span>
+                    </div>
+                    <input
+                      id={scrubberId}
+                      type="range"
+                      min={0}
+                      max={Math.max(0, mddData.length - 1)}
+                      step={1}
+                      value={activeMddIndex}
+                      disabled={mddData.length <= 1}
+                      aria-label="MDD 시점 탐색"
+                      aria-valuetext={selectedMddPoint?.date || ''}
+                      onChange={(e) => handleSelectMddIndex(e.target.value)}
+                      className="w-full h-2 accent-[#3182F6] cursor-pointer disabled:opacity-50"
+                    />
+                  </div>
+                </>
               )}
             </div>
           )}
