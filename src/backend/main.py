@@ -24,6 +24,7 @@ from .routers import (
     accounts,
     assets,
     auth,
+    changelog,
     client_logs,
     transactions,
     snapshots,
@@ -253,6 +254,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 
 # 모듈화된 라우터 연결
 app.include_router(auth.router)
+app.include_router(changelog.router)
 app.include_router(client_logs.router)
 app.include_router(accounts.router)
 app.include_router(assets.router)

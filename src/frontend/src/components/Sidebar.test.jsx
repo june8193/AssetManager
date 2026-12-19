@@ -1,13 +1,22 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import Sidebar from './Sidebar';
 import { MaskingProvider } from '../contexts/MaskingContext';
+import { AuthProvider } from '../contexts/AuthContext';
+import { installFakeFetch } from '../test/fakeHttp';
 
 /**
  * Sidebar 컴포넌트 테스트
  */
 describe('Sidebar Component', () => {
+  let fakeHttp;
+
+  afterEach(() => {
+    fakeHttp?.restore();
+    fakeHttp = null;
+  });
+
   const renderSidebar = () => {
     return render(
       <BrowserRouter>
@@ -55,7 +64,8 @@ describe('Sidebar Component', () => {
       '배당 분석',
       '시뮬레이션',
       'DB 관리',
-      '서버 점검'
+      '서버 점검',
+      '업데이트 내역'
     ];
 
     const nav = screen.getByRole('navigation', { name: '메인 메뉴' });
@@ -63,6 +73,34 @@ describe('Sidebar Component', () => {
     const actualMenus = topLevelItems.map(el => el.textContent.trim());
 
     expect(actualMenus).toEqual(expectedMenus);
+    expect(screen.getByRole('link', { name: '업데이트 내역' })).toHaveAttribute('href', '/changelog');
+  });
+
+  it('viewer 계정에서도 사이드바 최하단에 업데이트 내역 메뉴가 노출되어야 한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/auth/me': {
+        authenticated: true,
+        email: 'viewer@example.com',
+        role: 'viewer',
+        auth_method: 'session',
+      },
+    });
+
+    render(
+      <BrowserRouter>
+        <AuthProvider>
+          <MaskingProvider>
+            <Sidebar />
+          </MaskingProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText('서버 점검')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '업데이트 내역' })).toHaveAttribute('href', '/changelog');
   });
 
   it('시장분석 메뉴 클릭 시 하위 메뉴가 지정된 순서대로 표시되어야 한다', () => {

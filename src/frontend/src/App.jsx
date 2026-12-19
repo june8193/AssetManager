@@ -13,6 +13,7 @@ import MobileRatiosPage from './pages/mobile/MobileRatiosPage';
 import MobileSettingsPage from './pages/mobile/MobileSettingsPage';
 import MobileMarketPage from './pages/mobile/MobileMarketPage';
 import MobileExpensesPage from './pages/mobile/MobileExpensesPage';
+import MobileChangelogPage from './pages/mobile/MobileChangelogPage';
 import BenchmarkPage from './pages/BenchmarkPage';
 import MarketAnalysisPage from './pages/MarketAnalysisPage';
 import ExchangeRateAnalysisPage from './pages/ExchangeRateAnalysisPage';
@@ -31,6 +32,7 @@ import DbExplorerPage from './pages/DbExplorerPage';
 import SystemLogPage from './pages/SystemLogPage';
 import SystemSettingsPage from './pages/SystemSettingsPage';
 import ExpensesPage from './pages/ExpensesPage';
+import ChangelogPage from './pages/ChangelogPage';
 import PrivacyPolicyPage from './pages/PrivacyPolicyPage';
 import TermsOfServicePage from './pages/TermsOfServicePage';
 import TitleManager from './components/TitleManager';
@@ -52,6 +54,7 @@ function MobileAppRoutes() {
           <Route path="/m/market" element={<MobileMarketPage />} />
           <Route path="/m/ratios" element={<MobileRatiosPage />} />
           <Route path="/m/settings" element={<MobileSettingsPage />} />
+          <Route path="/m/changelog" element={<MobileChangelogPage />} />
           {/* 비허용 데스크톱 경로는 MobileRouteGuard에서 자동으로 / 로 리다이렉트됨 */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -84,6 +87,7 @@ function DesktopAppRoutes() {
           <Route path="/simulation/asset-allocation" element={<AssetAllocationSimulationPage />} />
           <Route path="/simulation/compound-interest" element={<CompoundInterestPage />} />
           <Route path="/expenses" element={<ExpensesPage />} />
+          <Route path="/changelog" element={<ChangelogPage />} />
           <Route path="/connection" element={isViewer ? <Navigate to="/" replace /> : <ConnectionPage />} />
           <Route path="/db" element={isViewer ? <Navigate to="/" replace /> : <DbManagementPage />} />
           <Route path="/db/snapshots/new" element={isViewer ? <Navigate to="/" replace /> : <SnapshotWizardPage />} />

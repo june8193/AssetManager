@@ -1,7 +1,11 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import MobileSettingsPage from './MobileSettingsPage';
+import { AuthProvider } from '../../contexts/AuthContext';
+import { MaskingProvider } from '../../contexts/MaskingContext';
+import { MobileHeaderProvider } from '../../contexts/MobileHeaderContext';
 import { installFakeFetch } from '../../test/fakeHttp';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import { makeTaskStatus } from '../../test/fixtures';
@@ -89,4 +93,41 @@ describe('MobileSettingsPage', () => {
     expect(screen.getByRole('link', { name: '개인정보처리방침' })).toHaveAttribute('href', '/privacy');
     expect(screen.getByRole('link', { name: '서비스 약관' })).toHaveAttribute('href', '/terms');
   });
+
+  it.each(['admin', 'viewer'])(
+    '%s 역할 모두 앱 정보 카드의 업데이트 내역 행을 탭하면 /m/changelog로 이동한다',
+    async (role) => {
+      fakeHttp = installFakeFetch({
+        'GET /api/auth/me': {
+          authenticated: true,
+          email: `${role}@example.com`,
+          role,
+        },
+        'GET /api/v1/system/tasks/status': makeTaskStatus(),
+        'GET /api/health': { status: 'ok' },
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/m/settings']}>
+          <AuthProvider>
+            <MaskingProvider>
+              <MobileHeaderProvider>
+                <Routes>
+                  <Route path="/m/settings" element={<MobileSettingsPage />} />
+                  <Route path="/m/changelog" element={<div>모바일 업데이트 내역 페이지</div>} />
+                </Routes>
+              </MobileHeaderProvider>
+            </MaskingProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      );
+
+      const changelogLink = await screen.findByRole('link', { name: /업데이트 내역/i });
+      expect(changelogLink).toHaveAttribute('href', '/m/changelog');
+
+      fireEvent.click(changelogLink);
+
+      expect(screen.getByText('모바일 업데이트 내역 페이지')).toBeInTheDocument();
+    }
+  );
 });

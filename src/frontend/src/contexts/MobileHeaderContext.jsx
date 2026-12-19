@@ -33,6 +33,7 @@ export function isMobileTabActive(tab, pathname) {
  */
 export function getMobilePageTitle(pathname) {
   if (pathname?.startsWith('/m/settings')) return '환경 설정';
+  if (pathname?.startsWith('/m/changelog')) return '업데이트 내역';
   const matchedTab = MOBILE_TABS.find((tab) => isMobileTabActive(tab, pathname));
   return matchedTab ? matchedTab.title : '자산 현황';
 }

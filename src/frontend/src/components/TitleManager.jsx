@@ -17,6 +17,8 @@ const TITLE_MAP = {
   '/connection': 'API 연결 관리',
   '/privacy': '개인정보처리방침',
   '/terms': '서비스 약관',
+  '/changelog': '업데이트 내역',
+  '/m/changelog': '업데이트 내역',
 };
 
 /**
