@@ -15,6 +15,7 @@ export default function MobileHeader() {
   const navigate = useNavigate();
 
   const isSettingsPage = location.pathname.startsWith('/m/settings');
+  const showBackButton = isSettingsPage || location.pathname.startsWith('/m/changelog');
 
   const handleBack = () => {
     if (window.history.length > 1) {
@@ -26,9 +27,9 @@ export default function MobileHeader() {
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E5E8EB] text-[#191F28] px-4 h-14 flex items-center justify-between select-none">
-      {/* 좌측: 페이지 타이틀 (+ 설정 페이지 뒤로가기) */}
+      {/* 좌측: 페이지 타이틀 (+ 설정/업데이트 내역 페이지 뒤로가기) */}
       <div className="flex items-center gap-1.5 min-w-0">
-        {isSettingsPage && (
+        {showBackButton && (
           <button
             type="button"
             onClick={handleBack}

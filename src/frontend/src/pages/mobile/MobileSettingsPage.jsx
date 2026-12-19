@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Eye, EyeOff, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ChevronRight, Eye, EyeOff, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 import LegalLinks from '../../components/legal/LegalLinks';
 import { useAuth } from '../../contexts/AuthContext';
 import { useMasking } from '../../contexts/MaskingContext';
@@ -185,6 +186,16 @@ export default function MobileSettingsPage() {
             <span className="text-[#8B95A1]">실행 모드</span>
             <span className="text-[#3182F6] font-semibold">읽기 전용 (Read-Only)</span>
           </div>
+          <Link
+            to="/m/changelog"
+            className="flex items-center justify-between py-2.5 text-[#191F28] hover:text-[#3182F6] transition-colors"
+          >
+            <span className="text-[#8B95A1]">업데이트 내역</span>
+            <span className="flex items-center gap-1 font-semibold text-[#4E5968]">
+              <span>변경 이력 보기</span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#8B95A1]" />
+            </span>
+          </Link>
         </div>
 
         <div className="p-3 rounded-xl bg-[#F9FAFB] text-[11px] text-[#6B7684] leading-relaxed">

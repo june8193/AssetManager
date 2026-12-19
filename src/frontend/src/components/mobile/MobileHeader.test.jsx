@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import MobileHeader from './MobileHeader';
 import { MaskingProvider } from '../../contexts/MaskingContext';
 import { MobileHeaderProvider, useMobileHeaderRefresh } from '../../contexts/MobileHeaderContext';
@@ -77,5 +77,29 @@ describe('MobileHeader', () => {
 
     expect(screen.getByRole('heading', { name: '환경 설정' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /뒤로 가기/i })).toBeInTheDocument();
+  });
+
+  it('/m/changelog 경로에서는 업데이트 내역 타이틀과 뒤로 가기 버튼이 표시되고 클릭 시 이전 화면으로 복귀한다', () => {
+    window.history.pushState({}, '', '/m/changelog');
+    render(
+      <MemoryRouter initialEntries={['/m/settings', '/m/changelog']} initialIndex={1}>
+        <MaskingProvider>
+          <MobileHeaderProvider>
+            <MobileHeader />
+            <Routes>
+              <Route path="/m/settings" element={<div>설정 화면</div>} />
+              <Route path="/m/changelog" element={<div>업데이트 내역 화면</div>} />
+            </Routes>
+          </MobileHeaderProvider>
+        </MaskingProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('heading', { name: '업데이트 내역' })).toBeInTheDocument();
+    const backBtn = screen.getByRole('button', { name: /뒤로 가기/i });
+    expect(backBtn).toBeInTheDocument();
+
+    fireEvent.click(backBtn);
+    expect(screen.getByText('설정 화면')).toBeInTheDocument();
   });
 });

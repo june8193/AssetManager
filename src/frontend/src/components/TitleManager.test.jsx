@@ -100,6 +100,19 @@ describe('TitleManager', () => {
     expect(document.title).toBe('AssetManager - 업데이트 내역');
   });
 
+  it('모바일 업데이트 내역 경로(/m/changelog)에서 타이틀을 "AssetManager - 업데이트 내역"으로 변경한다', () => {
+    render(
+      <MemoryRouter initialEntries={['/m/changelog']}>
+        <TitleManager />
+        <Routes>
+          <Route path="/m/changelog" element={<div>Mobile Changelog</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(document.title).toBe('AssetManager - 업데이트 내역');
+  });
+
   it('매핑되지 않은 알 수 없는 경로에서는 기본 타이틀인 "AssetManager"로 변경한다', () => {
     render(
       <MemoryRouter initialEntries={['/unknown']}>

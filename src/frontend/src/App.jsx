@@ -13,6 +13,7 @@ import MobileRatiosPage from './pages/mobile/MobileRatiosPage';
 import MobileSettingsPage from './pages/mobile/MobileSettingsPage';
 import MobileMarketPage from './pages/mobile/MobileMarketPage';
 import MobileExpensesPage from './pages/mobile/MobileExpensesPage';
+import MobileChangelogPage from './pages/mobile/MobileChangelogPage';
 import BenchmarkPage from './pages/BenchmarkPage';
 import MarketAnalysisPage from './pages/MarketAnalysisPage';
 import ExchangeRateAnalysisPage from './pages/ExchangeRateAnalysisPage';
@@ -53,6 +54,7 @@ function MobileAppRoutes() {
           <Route path="/m/market" element={<MobileMarketPage />} />
           <Route path="/m/ratios" element={<MobileRatiosPage />} />
           <Route path="/m/settings" element={<MobileSettingsPage />} />
+          <Route path="/m/changelog" element={<MobileChangelogPage />} />
           {/* 비허용 데스크톱 경로는 MobileRouteGuard에서 자동으로 / 로 리다이렉트됨 */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

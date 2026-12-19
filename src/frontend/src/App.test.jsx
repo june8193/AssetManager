@@ -125,5 +125,20 @@ describe('App 적응형 레이아웃 분기', () => {
     expect(screen.getByRole('heading', { level: 1, name: '서비스 약관' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Google 계정으로 로그인' })).not.toBeInTheDocument();
   });
+
+  it('모바일 너비(500px)에서 /m/changelog 진입 시 리다이렉트 없이 업데이트 내역 헤더와 페이지가 렌더링되고 탭 타이틀이 갱신되어야 한다', async () => {
+    window.innerWidth = 500;
+    window.history.pushState({}, '', '/m/changelog');
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('릴리즈 노트')).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('heading', { name: '업데이트 내역' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /뒤로 가기/i })).toBeInTheDocument();
+    expect(document.title).toBe('AssetManager - 업데이트 내역');
+  });
 });
 

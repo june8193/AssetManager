@@ -1,49 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { History } from 'lucide-react';
-import { changelogService, getApiErrorMessage } from '../services';
 import ChangelogList from '../components/ChangelogList';
+import { useChangelog } from '../hooks/useChangelog';
 
 /**
  * PC 데스크톱 업데이트 내역(Changelog) 페이지 컴포넌트입니다.
  */
 const ChangelogPage = () => {
-  const [currentVersion, setCurrentVersion] = useState('');
-  const [releases, setReleases] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [reloadToken, setReloadToken] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    changelogService
-      .getChangelog()
-      .then((data) => {
-        if (cancelled) return;
-        setCurrentVersion(data?.current_version || '');
-        setReleases(Array.isArray(data?.releases) ? data.releases : []);
-        setError(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(getApiErrorMessage(err, '업데이트 내역을 불러오지 못했습니다.'));
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadToken]);
-
-  const handleRetry = () => {
-    setLoading(true);
-    setError(null);
-    setReloadToken((prev) => prev + 1);
-  };
+  const { currentVersion, releases, loading, error, retry } = useChangelog();
 
   return (
     <div className="p-6 max-w-4xl mx-auto">
@@ -68,7 +32,7 @@ const ChangelogPage = () => {
         releases={releases}
         loading={loading}
         error={error}
-        onRetry={handleRetry}
+        onRetry={retry}
       />
     </div>
   );
