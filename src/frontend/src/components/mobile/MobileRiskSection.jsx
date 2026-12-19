@@ -3,6 +3,7 @@ import { RefreshCw, Flame, Shield } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
 import { MobileErrorCard } from './MobileStatusFeedback';
 import MobileRiskChartsCard from './MobileRiskChartsCard';
+import { RiskMetricSheetTrigger, RiskMetricBottomSheet } from '../Risk/RiskMetricInfo';
 import {
   RISK_PERIODS,
   RISK_SORT_OPTIONS,
@@ -28,6 +29,7 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [sortKey, setSortKey] = useState('volatility_share');
+  const [activeMetricKey, setActiveMetricKey] = useState(null);
 
   const fetchVolatility = useCallback(async (period, { throwOnError = false } = {}) => {
     setLoading(true);
@@ -144,7 +146,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
           {/* 1. 핵심 KPI 통합 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3.5 tabular-nums">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[#8B95A1]">포트폴리오 내재 변동성</span>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-[#8B95A1]">
+                <span>포트폴리오 내재 변동성</span>
+                <RiskMetricSheetTrigger metricKey="portfolio_vol" onOpen={setActiveMetricKey} />
+              </span>
               <span
                 className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadge.badgeClass}`}
               >
@@ -163,7 +168,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
 
             <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-[#F2F4F6]">
               <div className="bg-[#F9FAFB] rounded-xl p-3">
-                <span className="text-[11px] text-[#8B95A1] block">하루 평균 출렁임</span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#8B95A1]">
+                  <span>하루 평균 출렁임</span>
+                  <RiskMetricSheetTrigger metricKey="daily_vol" onOpen={setActiveMetricKey} />
+                </span>
                 <div className="text-sm font-bold text-[#191F28] mt-0.5">
                   ±{dailyPct.toFixed(2)}%
                 </div>
@@ -172,7 +180,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
                 </div>
               </div>
               <div className="bg-[#F9FAFB] rounded-xl p-3">
-                <span className="text-[11px] text-[#8B95A1] block">시장 대비 변동성 배수</span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#8B95A1]">
+                  <span>시장 대비 변동성 배수</span>
+                  <RiskMetricSheetTrigger metricKey="market_ratio" onOpen={setActiveMetricKey} />
+                </span>
                 <div className="text-sm font-bold text-[#191F28] mt-0.5">
                   S&amp;P 500의 {sp500Ratio.toFixed(2)}배
                 </div>
@@ -186,7 +197,10 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
           {/* 2. 3대 시장 지수 대비 변동성 위치 스펙트럼 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3 tabular-nums">
             <div className="flex items-center justify-between">
-              <h3 className="text-[14px] font-bold text-[#191F28]">시장 지수 대비 변동성 위치</h3>
+              <div className="flex items-center gap-1">
+                <h3 className="text-[14px] font-bold text-[#191F28]">시장 지수 대비 변동성 위치</h3>
+                <RiskMetricSheetTrigger metricKey="index_vol" onOpen={setActiveMetricKey} />
+              </div>
               <span className="text-[11px] text-[#8B95A1]">0% ~ {gaugeMax}%</span>
             </div>
 
@@ -231,6 +245,7 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#D97706] mb-2">
                 <Flame className="w-3.5 h-3.5 shrink-0" />
                 <span>액셀 Top 3</span>
+                <RiskMetricSheetTrigger metricKey="accel_buffer" onOpen={setActiveMetricKey} />
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {accelTop3.length > 0 ? (
@@ -281,13 +296,18 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
             assets={data.assets}
             benchmarks={benchmarks}
             drawdownComparison={data.drawdown_comparison}
+            onOpenMetricInfo={setActiveMetricKey}
           />
 
           {/* 5. 종목별 변동성 & 기여도 리스트 카드 */}
           <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl overflow-hidden tabular-nums">
             <div className="px-5 pt-4 pb-3 border-b border-[#F2F4F6] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-[14px] font-bold text-[#191F28]">종목별 변동성 &amp; 기여도</h3>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  <h3 className="text-[14px] font-bold text-[#191F28]">종목별 변동성 &amp; 기여도</h3>
+                  <RiskMetricSheetTrigger metricKey="asset_vol" onOpen={setActiveMetricKey} />
+                  <RiskMetricSheetTrigger metricKey="vol_share" onOpen={setActiveMetricKey} />
+                </div>
                 <span className="text-[11px] text-[#8B95A1]">현금 최상단 고정</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -375,6 +395,11 @@ const MobileRiskSection = forwardRef(function MobileRiskSection(_, ref) {
           </section>
         </>
       )}
+
+      <RiskMetricBottomSheet
+        metricKey={activeMetricKey}
+        onClose={() => setActiveMetricKey(null)}
+      />
     </div>
   );
 });

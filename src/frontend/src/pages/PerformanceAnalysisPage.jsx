@@ -11,6 +11,7 @@ import {
 import { useFormatters } from '../hooks/useFormatters';
 import RiskChartsSection from '../components/Risk/RiskChartsSection';
 import AddTickerModal from '../components/Risk/AddTickerModal';
+import { RiskMetricPopoverTrigger } from '../components/Risk/RiskMetricInfo';
 import {
   RISK_PERIODS,
   RISK_SORT_OPTIONS,
@@ -54,6 +55,7 @@ function GuideBannerCard({
   renderValue,
   variant = 'amber',
   iconNode,
+  infoMetricKey = null,
 }) {
   const theme = GUIDE_BANNER_THEMES[variant] || GUIDE_BANNER_THEMES.amber;
   return (
@@ -61,6 +63,7 @@ function GuideBannerCard({
       <div className={`flex items-center gap-2 text-sm font-bold mb-2 ${theme.title}`}>
         {iconNode}
         <span>{title}</span>
+        {infoMetricKey && <RiskMetricPopoverTrigger metricKey={infoMetricKey} />}
       </div>
       <p className={`text-xs mb-3 ${theme.desc}`}>{description}</p>
       <div className="flex flex-wrap gap-2">
@@ -326,7 +329,10 @@ export default function PerformanceAnalysisPage() {
             {/* KPI 1: 연율화 내재 변동성 */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 font-medium mb-2">
-                <span>포트폴리오 내재 변동성</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>포트폴리오 내재 변동성</span>
+                  <RiskMetricPopoverTrigger metricKey="portfolio_vol" />
+                </span>
                 <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px]">
                   {simResult.isModified ? '시뮬레이션 예상' : '현재 보유 비중 기준'}
                 </span>
@@ -359,7 +365,10 @@ export default function PerformanceAnalysisPage() {
             {/* KPI 2: 평소 하루 평균 출렁임 */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 font-medium mb-2">
-                <span>평소 하루 평균 출렁임</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>평소 하루 평균 출렁임</span>
+                  <RiskMetricPopoverTrigger metricKey="daily_vol" />
+                </span>
                 <Activity className="w-4 h-4 text-blue-500" />
               </div>
               <div className="text-3xl font-extrabold text-slate-900 font-mono tracking-tight">
@@ -373,7 +382,10 @@ export default function PerformanceAnalysisPage() {
             {/* KPI 3: S&P 500 대비 배수 및 상태 배지 */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
               <div className="flex items-center justify-between text-xs text-slate-500 font-medium mb-2">
-                <span>시장 대비 변동성 배수</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>시장 대비 변동성 배수</span>
+                  <RiskMetricPopoverTrigger metricKey="market_ratio" />
+                </span>
                 {statusBadge && (
                   <span
                     className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadge.badgeClass}`}
@@ -396,9 +408,12 @@ export default function PerformanceAnalysisPage() {
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
             <div className="flex items-center justify-between mb-5">
               <div>
-                <h2 className="text-sm font-bold text-slate-800">
-                  3대 시장 지수 대비 변동성 위치 스펙트럼
-                </h2>
+                <div className="flex items-center gap-1.5">
+                  <h2 className="text-sm font-bold text-slate-800">
+                    3대 시장 지수 대비 변동성 위치 스펙트럼
+                  </h2>
+                  <RiskMetricPopoverTrigger metricKey="index_vol" />
+                </div>
                 <p className="text-xs text-slate-500 mt-0.5">
                   현금(0%)부터 S&amp;P 500, NASDAQ, KOSPI 지수 변동성까지의 수평 스펙트럼에서 내
                   포트폴리오 위치를 확인합니다.
@@ -473,6 +488,7 @@ export default function PerformanceAnalysisPage() {
               renderValue={(item) => `${item.sim_volatility_share.toFixed(1)}%`}
               variant="amber"
               iconNode={<Flame className="w-4 h-4 text-amber-600" />}
+              infoMetricKey="accel_buffer"
             />
             <GuideBannerCard
               title="완충 자산"
@@ -625,24 +641,30 @@ export default function PerformanceAnalysisPage() {
                     <th className="py-3 px-4">매매 시뮬레이션 조절</th>
                     <th className="py-3 px-4 text-right">비중</th>
                     <th className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('annualized_volatility')}
-                        className="inline-flex items-center gap-1 hover:text-slate-800"
-                      >
-                        <span>자체 변동성</span>
-                        <ArrowUpDown className="w-3 h-3" />
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSort('annualized_volatility')}
+                          className="inline-flex items-center gap-1 hover:text-slate-800"
+                        >
+                          <span>자체 변동성</span>
+                          <ArrowUpDown className="w-3 h-3" />
+                        </button>
+                        <RiskMetricPopoverTrigger metricKey="asset_vol" align="right" />
+                      </div>
                     </th>
                     <th className="py-3 px-5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('volatility_share')}
-                        className="inline-flex items-center gap-1 hover:text-slate-800"
-                      >
-                        <span>흔들림 기여도</span>
-                        <ArrowUpDown className="w-3 h-3" />
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSort('volatility_share')}
+                          className="inline-flex items-center gap-1 hover:text-slate-800"
+                        >
+                          <span>흔들림 기여도</span>
+                          <ArrowUpDown className="w-3 h-3" />
+                        </button>
+                        <RiskMetricPopoverTrigger metricKey="vol_share" align="right" />
+                      </div>
                     </th>
                   </tr>
                 </thead>

@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { BarChart3, TrendingDown, ChevronUp, ChevronDown } from 'lucide-react';
 import { buildVolatilityBarData, buildDrawdownChartData } from '../../utils/riskDomain';
+import { RiskMetricSheetTrigger } from '../Risk/RiskMetricInfo';
 
 const MAX_DEFAULT_BAR_ITEMS = 8;
 
@@ -29,6 +30,7 @@ export default function MobileRiskChartsCard({
   assets = [],
   benchmarks = {},
   drawdownComparison = null,
+  onOpenMetricInfo = null,
 }) {
   const [activeTab, setActiveTab] = useState('bar');
   const [collapsed, setCollapsed] = useState(false);
@@ -216,9 +218,12 @@ export default function MobileRiskChartsCard({
             </div>
           ) : (
             <div data-testid="mobile-mdd-line-chart" className="space-y-3">
-              <p className="text-[11px] text-[#6B7684]">
-                고점 대비 누적 낙폭(Drawdown %) 추이를 3대 시장 지수와 비교합니다.
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] text-[#6B7684]">
+                  고점 대비 누적 낙폭(Drawdown %) 추이를 3대 시장 지수와 비교합니다.
+                </p>
+                <RiskMetricSheetTrigger metricKey="mdd_defense" onOpen={onOpenMetricInfo} />
+              </div>
 
               {mddData.length === 0 ? (
                 <div className="py-8 text-center text-xs text-[#8B95A1]">

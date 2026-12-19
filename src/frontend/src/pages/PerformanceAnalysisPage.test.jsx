@@ -398,4 +398,65 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
       expect(screen.queryByTestId('sim-row-AAPL')).not.toBeInTheDocument();
     });
   });
+
+  it('8개 지표 옆 ⓘ 트리거로 팝오버를 열고 닫으며 개념·계산식만 클립보드에 복사할 수 있다', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('14.82%')).toBeInTheDocument();
+    });
+
+    const visibleMetricLabels = [
+      /포트폴리오 내재 변동성 설명 보기/i,
+      /평소 하루 평균 출렁임 설명 보기/i,
+      /시장 대비 변동성 배수 설명 보기/i,
+      /시장 지수 변동성.*설명 보기/i,
+      /액셀 자산 · 완충 자산 분류 기준 설명 보기/i,
+      /종목 자체 변동성 설명 보기/i,
+      /흔들림 기여도.*설명 보기/i,
+    ];
+
+    for (const label of visibleMetricLabels) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    }
+
+    // 팝오버 열기 -> ESC 닫기
+    const kpiTrigger = screen.getByRole('button', { name: /포트폴리오 내재 변동성 설명 보기/i });
+    fireEvent.click(kpiTrigger);
+    expect(screen.getByRole('dialog', { name: '포트폴리오 내재 변동성' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '포트폴리오 내재 변동성' })).not.toBeInTheDocument();
+
+    // MDD 탭 전환 후 mdd_defense 트리거 확인 및 복사 검증
+    fireEvent.click(screen.getByRole('button', { name: /벤치마크 대비 낙폭\(MDD\) 방어력/ }));
+    const mddTrigger = screen.getByRole('button', { name: /MDD 방어력 설명 보기/i });
+    fireEvent.click(mddTrigger);
+
+    const mddDialog = screen.getByRole('dialog', { name: 'MDD 방어력' });
+    expect(mddDialog).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /설명 복사/i }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+    });
+
+    const copiedText = writeTextMock.mock.calls[0][0];
+    expect(copiedText).toContain('[MDD 방어력]');
+    expect(copiedText).toContain('개념:');
+    expect(copiedText).toContain('계산 방법:');
+    expect(copiedText).not.toContain('14.82');
+    expect(copiedText).not.toContain('930,000');
+    expect(screen.getByRole('button', { name: /복사됨/i })).toBeInTheDocument();
+
+    // 외부 클릭으로 닫힘
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('dialog', { name: 'MDD 방어력' })).not.toBeInTheDocument();
+  });
 });

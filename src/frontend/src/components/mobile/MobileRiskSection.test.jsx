@@ -193,4 +193,65 @@ describe('MobileRiskSection', () => {
       expect(screen.getByText('14.82%')).toBeInTheDocument();
     });
   });
+
+  it('8개 지표 옆 ⓘ 트리거를 탭하면 바텀시트가 열리고 닫기·딤드·ESC로 닫히며 설명 복사가 동작해야 한다', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByText('14.82%')).toBeInTheDocument();
+    });
+
+    const visibleMetricLabels = [
+      /포트폴리오 내재 변동성 설명 보기/i,
+      /평소 하루 평균 출렁임 설명 보기/i,
+      /시장 대비 변동성 배수 설명 보기/i,
+      /시장 지수 변동성.*설명 보기/i,
+      /액셀 자산 · 완충 자산 분류 기준 설명 보기/i,
+      /종목 자체 변동성 설명 보기/i,
+      /흔들림 기여도.*설명 보기/i,
+    ];
+
+    for (const label of visibleMetricLabels) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    }
+
+    // 바텀시트 열기 -> 닫기 버튼으로 닫기
+    fireEvent.click(screen.getByRole('button', { name: /포트폴리오 내재 변동성 설명 보기/i }));
+    expect(screen.getByRole('dialog', { name: '포트폴리오 내재 변동성' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.queryByRole('dialog', { name: '포트폴리오 내재 변동성' })).not.toBeInTheDocument();
+
+    // 배경 딤드 클릭으로 닫기
+    fireEvent.click(screen.getByRole('button', { name: /평소 하루 평균 출렁임 설명 보기/i }));
+    expect(screen.getByRole('dialog', { name: '평소 하루 평균 출렁임' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('risk-bottom-sheet-backdrop'));
+    expect(screen.queryByRole('dialog', { name: '평소 하루 평균 출렁임' })).not.toBeInTheDocument();
+
+    // MDD 탭 전환 -> mdd_defense 바텀시트 열기 -> 설명 복사 -> ESC 닫기
+    fireEvent.click(screen.getByRole('tab', { name: /MDD 방어력/i }));
+    fireEvent.click(screen.getByRole('button', { name: /MDD 방어력 설명 보기/i }));
+    expect(screen.getByRole('dialog', { name: 'MDD 방어력' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /설명 복사/i }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+    });
+
+    const copiedText = writeTextMock.mock.calls[0][0];
+    expect(copiedText).toContain('[MDD 방어력]');
+    expect(copiedText).toContain('개념:');
+    expect(copiedText).toContain('계산 방법:');
+    expect(copiedText).not.toContain('14.82');
+    expect(copiedText).not.toContain('930,000');
+    expect(screen.getByRole('button', { name: /복사됨/i })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'MDD 방어력' })).not.toBeInTheDocument();
+  });
 });
