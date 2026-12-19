@@ -12,6 +12,10 @@ import {
   buildDrawdownChartData,
   computeSimulatedRisk,
   fetchRiskVolatility,
+  RISK_METRIC_DESCRIPTIONS,
+  formatRiskDescriptionForCopy,
+  classifyAccelAssets,
+  classifyBufferAssets,
 } from './riskDomain';
 
 describe('riskDomain', () => {
@@ -271,6 +275,224 @@ describe('riskDomain', () => {
         expect.stringContaining('/api/v1/risk/volatility?period=3M&extra_tickers=AAPL%2CMSFT'),
         expect.any(Object)
       );
+    });
+  });
+
+  describe('RISK_METRIC_DESCRIPTIONS & formatRiskDescriptionForCopy', () => {
+    const EXPECTED_KEYS = [
+      'portfolio_vol',
+      'daily_vol',
+      'market_ratio',
+      'index_vol',
+      'asset_vol',
+      'vol_share',
+      'mdd_defense',
+      'accel_buffer',
+    ];
+
+    it('8개 리스크 지표의 title, concept, formula 메타데이터를 정의한다', () => {
+      expect(Object.keys(RISK_METRIC_DESCRIPTIONS)).toEqual(EXPECTED_KEYS);
+      EXPECTED_KEYS.forEach((key) => {
+        const entry = RISK_METRIC_DESCRIPTIONS[key];
+        expect(typeof entry.title).toBe('string');
+        expect(entry.title.trim().length).toBeGreaterThan(0);
+        expect(typeof entry.concept).toBe('string');
+        expect(entry.concept.trim().length).toBeGreaterThan(0);
+        expect(typeof entry.formula).toBe('string');
+        expect(entry.formula.trim().length).toBeGreaterThan(0);
+      });
+    });
+
+    it('개인 수치 없이 [항목명]/개념/계산 방법 형식의 복사 텍스트를 생성한다', () => {
+      const text = formatRiskDescriptionForCopy('portfolio_vol');
+      const entry = RISK_METRIC_DESCRIPTIONS.portfolio_vol;
+      expect(text).toBe(`[${entry.title}]\n개념: ${entry.concept}\n계산 방법: ${entry.formula}`);
+    });
+
+    it('미정의 키나 유효하지 않은 입력에 대해 빈 문자열을 반환한다', () => {
+      expect(formatRiskDescriptionForCopy('unknown_key')).toBe('');
+      expect(formatRiskDescriptionForCopy('')).toBe('');
+      expect(formatRiskDescriptionForCopy(null)).toBe('');
+      expect(formatRiskDescriptionForCopy(undefined)).toBe('');
+    });
+  });
+
+  describe('classifyAccelAssets', () => {
+    const accelSampleAssets = [
+      {
+        ticker: 'CASH',
+        is_cash: true,
+        weight: 10,
+        sim_weight: 15,
+        annualized_volatility: 0,
+        volatility_share: 0,
+        sim_volatility_share: 0,
+      },
+      {
+        ticker: 'NVDA',
+        is_cash: false,
+        weight: 20,
+        sim_weight: 10,
+        annualized_volatility: 42.5,
+        volatility_share: 45.0,
+        sim_volatility_share: 20.0,
+      },
+      {
+        ticker: 'TSLA',
+        is_cash: false,
+        weight: 15,
+        sim_weight: 25,
+        annualized_volatility: 38.0,
+        volatility_share: 30.0,
+        sim_volatility_share: 52.0,
+      },
+      {
+        ticker: 'AAPL',
+        is_cash: false,
+        weight: 15,
+        sim_weight: 15,
+        annualized_volatility: 20.0,
+        volatility_share: 12.0,
+        sim_volatility_share: 15.0,
+      },
+      {
+        ticker: 'SPY_EQ',
+        is_cash: false,
+        weight: 10,
+        sim_weight: 10,
+        annualized_volatility: 15.0, // S&P 500 변동성 == 15.0 경계값
+        volatility_share: 8.0,
+        sim_volatility_share: 9.0,
+      },
+      {
+        ticker: 'ZERO_W',
+        is_cash: false,
+        weight: 0,
+        sim_weight: 5,
+        annualized_volatility: 30.0,
+        volatility_share: 0,
+        sim_volatility_share: 4.0,
+      },
+      {
+        ticker: 'TLT',
+        is_cash: false,
+        weight: 30,
+        sim_weight: 20,
+        annualized_volatility: 14.99, // S&P 500 미만
+        volatility_share: 5.0,
+        sim_volatility_share: 0,
+      },
+    ];
+
+    it('비현금·비중 양수·변동성 >= S&P 500 조건의 전체 종목을 Top 3 제한 없이 기여도 내림차순으로 반환한다', () => {
+      const result = classifyAccelAssets(accelSampleAssets, 15.0);
+      expect(result.assets.map((a) => a.ticker)).toEqual(['NVDA', 'TSLA', 'AAPL', 'SPY_EQ']);
+      expect(result.totalWeight).toBeCloseTo(60, 5);
+      expect(result.totalShare).toBeCloseTo(95, 5);
+    });
+
+    it('useSimulated 옵션 활성화 시 sim_weight와 sim_volatility_share 기준으로 분류·정렬·합산한다', () => {
+      const result = classifyAccelAssets(accelSampleAssets, 15.0, { useSimulated: true });
+      expect(result.assets.map((a) => a.ticker)).toEqual(['TSLA', 'NVDA', 'AAPL', 'SPY_EQ', 'ZERO_W']);
+      expect(result.totalWeight).toBeCloseTo(65, 5);
+      expect(result.totalShare).toBeCloseTo(100, 5);
+    });
+
+    it('빈 배열이나 null 입력 시 빈 목록과 0 합계를 반환한다', () => {
+      expect(classifyAccelAssets([])).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
+      expect(classifyAccelAssets(null)).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
+    });
+  });
+
+  describe('classifyBufferAssets & 액셀·완충 상호 배타성', () => {
+    const bufferSampleAssets = [
+      {
+        ticker: 'SGOV',
+        is_cash: false,
+        weight: 10,
+        sim_weight: 25,
+        annualized_volatility: 1.2,
+        volatility_share: 1.0,
+        sim_volatility_share: 2.5,
+      },
+      {
+        ticker: 'CASH',
+        is_cash: true,
+        weight: 5, // 비중이 다른 완충 자산보다 낮더라도 최상단 고정
+        sim_weight: 3,
+        annualized_volatility: 0,
+        volatility_share: 0,
+        sim_volatility_share: 0,
+      },
+      {
+        ticker: 'TLT',
+        is_cash: false,
+        weight: 20,
+        sim_weight: 15,
+        annualized_volatility: 12.0,
+        volatility_share: 9.0,
+        sim_volatility_share: 7.0,
+      },
+      {
+        ticker: 'SPY_EQ',
+        is_cash: false,
+        weight: 15,
+        sim_weight: 15,
+        annualized_volatility: 15.0, // S&P 500 == 15.0 경계값 -> 액셀에 속하며 완충 제외
+        volatility_share: 12.0,
+        sim_volatility_share: 12.0,
+      },
+      {
+        ticker: 'ZERO_LOW',
+        is_cash: false,
+        weight: 0,
+        sim_weight: 12,
+        annualized_volatility: 8.0,
+        volatility_share: 0,
+        sim_volatility_share: 3.5,
+      },
+      {
+        ticker: 'NVDA',
+        is_cash: false,
+        weight: 50,
+        sim_weight: 30,
+        annualized_volatility: 42.5,
+        volatility_share: 78.0,
+        sim_volatility_share: 75.0,
+      },
+    ];
+
+    it('현금을 최상단에 고정하고 저변동성 보유 종목을 비중 내림차순으로 정렬하며 합계를 반환한다', () => {
+      const result = classifyBufferAssets(bufferSampleAssets, 15.0);
+      expect(result.assets.map((a) => a.ticker)).toEqual(['CASH', 'TLT', 'SGOV']);
+      expect(result.totalWeight).toBeCloseTo(35, 5);
+      expect(result.totalShare).toBeCloseTo(10, 5);
+    });
+
+    it('useSimulated 옵션 활성화 시 sim_weight와 sim_volatility_share 기준으로 정렬·합산한다', () => {
+      const result = classifyBufferAssets(bufferSampleAssets, 15.0, { useSimulated: true });
+      expect(result.assets.map((a) => a.ticker)).toEqual(['CASH', 'SGOV', 'TLT', 'ZERO_LOW']);
+      expect(result.totalWeight).toBeCloseTo(55, 5);
+      expect(result.totalShare).toBeCloseTo(13, 5);
+    });
+
+    it('액셀과 완충 분류는 보유 자산(비중>0 또는 현금)에 대해 상호 배타적이며 전체를 빠짐없이 분할한다', () => {
+      const accel = classifyAccelAssets(bufferSampleAssets, 15.0);
+      const buffer = classifyBufferAssets(bufferSampleAssets, 15.0);
+      const accelTickers = accel.assets.map((a) => a.ticker);
+      const bufferTickers = buffer.assets.map((a) => a.ticker);
+
+      // 교집합 없음
+      const overlap = accelTickers.filter((t) => bufferTickers.includes(t));
+      expect(overlap).toEqual([]);
+      // 비중 합계 100% (ZERO_LOW 제외)
+      expect(accel.totalWeight + buffer.totalWeight).toBeCloseTo(100, 5);
+      expect(accel.totalShare + buffer.totalShare).toBeCloseTo(100, 5);
+    });
+
+    it('빈 배열이나 null 입력 시 빈 목록과 0 합계를 반환한다', () => {
+      expect(classifyBufferAssets([])).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
+      expect(classifyBufferAssets(null)).toEqual({ assets: [], totalWeight: 0, totalShare: 0 });
     });
   });
 });
