@@ -1,10 +1,49 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const backendPort = process.env.ASSET_MANAGER_BACKEND_PORT || '8000';
 const frontendPort = process.env.ASSET_MANAGER_FRONTEND_PORT || '5173';
+
+function resolveAppVersion() {
+  const envVersion = process.env.VITE_APP_VERSION?.trim();
+  if (envVersion) {
+    return envVersion;
+  }
+  try {
+    const pyprojectPath = path.resolve(currentDir, '../../pyproject.toml');
+    if (fs.existsSync(pyprojectPath)) {
+      const content = fs.readFileSync(pyprojectPath, 'utf-8');
+      const match = content.match(/^version\s*=\s*["']([^"']+)["']/m);
+      if (match?.[1]) {
+        return match[1].trim();
+      }
+    }
+  } catch {
+    // pyproject.toml 읽기 실패 시 기본 버전 폴백
+  }
+  return '0.0.0';
+}
+
+function createBuildVersionPlugin(buildMetadata) {
+  return {
+    name: 'emit-build-version-metadata',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: JSON.stringify(buildMetadata, null, 2),
+      });
+    },
+  };
+}
 
 const sharedAllowedHosts = ['.ts.net'];
 const sharedProxy = {
@@ -18,10 +57,23 @@ const sharedProxy = {
   },
 };
 
-export default defineConfig({
-  plugins: [
-    react(),
-    VitePWA({
+export default defineConfig(() => {
+  const buildMetadata = {
+    version: resolveAppVersion(),
+    buildId: crypto.randomUUID(),
+    builtAt: new Date().toISOString(),
+  };
+
+  return {
+    define: {
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(buildMetadata.version),
+      'import.meta.env.VITE_APP_BUILD_ID': JSON.stringify(buildMetadata.buildId),
+      'import.meta.env.VITE_APP_BUILT_AT': JSON.stringify(buildMetadata.builtAt),
+    },
+    plugins: [
+      react(),
+      createBuildVersionPlugin(buildMetadata),
+      VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
         'favicon.svg',
@@ -127,4 +179,5 @@ export default defineConfig({
     pool: 'forks',
     exclude: ['node_modules/**', 'dist/**', 'e2e/**'],
   },
+  };
 })

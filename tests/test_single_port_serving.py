@@ -26,7 +26,14 @@ def _create_mock_dist(tmp_path: Path) -> Path:
     assets_dir = dist_dir / "assets"
     assets_dir.mkdir(parents=True)
     (dist_dir / "index.html").write_text("<html><body>AssetManager SPA</body></html>", encoding="utf-8")
+    (dist_dir / "sw.js").write_text("self.addEventListener('install', () => {});", encoding="utf-8")
+    (dist_dir / "registerSW.js").write_text("navigator.serviceWorker.register('/sw.js');", encoding="utf-8")
     (dist_dir / "manifest.webmanifest").write_text('{"name":"AssetManager"}', encoding="utf-8")
+    (dist_dir / "version.json").write_text(
+        '{"version":"2.17.0","buildId":"build-test-1","builtAt":"2026-01-01T00:00:00.000Z"}',
+        encoding="utf-8",
+    )
+    (assets_dir / "app-abc123.js").write_text("console.log('assetmanager');", encoding="utf-8")
     (assets_dir / "app.js").write_text("console.log('assetmanager');", encoding="utf-8")
     return dist_dir
 
@@ -124,4 +131,53 @@ def test_settings_toml_example_contains_valid_auth_template() -> None:
     assert settings.auth.dev_auth_bypass is False
     assert "admin@example.com" in settings.auth.admin_emails
     assert "family@example.com" in settings.auth.viewer_emails
+
+
+def test_single_port_applies_no_cache_headers_to_entrypoints_and_spa_fallback(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """진입점, PWA 제어 파일, version.json 및 SPA fallback 응답에는 비캐시 헤더가 적용되어야 합니다."""
+    dist_dir = _create_mock_dist(tmp_path)
+    monkeypatch.setenv("ASSET_MANAGER_FRONTEND_DIST", str(dist_dir))
+
+    no_cache_paths = (
+        "/",
+        "/index.html",
+        "/sw.js",
+        "/registerSW.js",
+        "/manifest.webmanifest",
+        "/version.json",
+        "/dashboard",
+        "/m/settings",
+    )
+
+    for path in no_cache_paths:
+        resp = client.get(path)
+        assert resp.status_code == 200, f"{path} 응답 코드 오류"
+        assert resp.headers.get("cache-control") == "no-cache, no-store, must-revalidate", (
+            f"{path} Cache-Control 불일치: {resp.headers.get('cache-control')}"
+        )
+        assert resp.headers.get("pragma") == "no-cache", (
+            f"{path} Pragma 불일치: {resp.headers.get('pragma')}"
+        )
+        _assert_security_headers(resp)
+
+
+def test_single_port_applies_immutable_cache_headers_to_hashed_assets(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """/assets/* 하위 정적 번들 파일에는 장기 immutable 캐시 헤더가 적용되어야 합니다."""
+    dist_dir = _create_mock_dist(tmp_path)
+    monkeypatch.setenv("ASSET_MANAGER_FRONTEND_DIST", str(dist_dir))
+
+    for asset_path in ("/assets/app-abc123.js", "/assets/app.js"):
+        resp = client.get(asset_path)
+        assert resp.status_code == 200
+        assert resp.headers.get("cache-control") == "public, max-age=31536000, immutable"
+        assert resp.headers.get("pragma") is None
+        _assert_security_headers(resp)
 

@@ -222,6 +222,33 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_security_headers)
 
 
+NO_CACHE_HEADERS: dict[str, str] = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    "Pragma": "no-cache",
+}
+
+IMMUTABLE_CACHE_HEADERS: dict[str, str] = {
+    "Cache-Control": "public, max-age=31536000, immutable",
+}
+
+NO_CACHE_STATIC_FILES: frozenset[str] = frozenset({
+    "index.html",
+    "sw.js",
+    "registerSW.js",
+    "manifest.webmanifest",
+    "version.json",
+})
+
+
+def _get_static_cache_headers(normalized_path: str) -> dict[str, str] | None:
+    """정적 자산 경로에 적용할 캐시 응답 헤더를 반환합니다."""
+    if normalized_path in NO_CACHE_STATIC_FILES:
+        return NO_CACHE_HEADERS
+    if normalized_path.startswith("assets/"):
+        return IMMUTABLE_CACHE_HEADERS
+    return None
+
+
 def _resolve_frontend_dist_dir() -> Path:
     """프론트엔드 빌드 정적 자산 디렉토리(dist) 경로를 반환합니다."""
     override_dir = os.environ.get("ASSET_MANAGER_FRONTEND_DIST", "").strip()
@@ -304,9 +331,9 @@ async def serve_frontend_spa(full_path: str, request: Request):
     if normalized_path:
         candidate = (dist_dir / normalized_path).resolve()
         if candidate.is_relative_to(dist_dir) and candidate.is_file():
-            return FileResponse(candidate)
+            return FileResponse(candidate, headers=_get_static_cache_headers(normalized_path))
 
-    return FileResponse(index_file)
+    return FileResponse(index_file, headers=NO_CACHE_HEADERS)
 
 
 if __name__ == "__main__":
