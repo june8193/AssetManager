@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 
 from .database import engine
 from .config import TelegramConfig, get_settings
+from .mcp_http import McpAsgiEndpoint, mcp_lifespan
 from .services.auth_service import require_api_auth
 from .telegram import (
     TelegramBot,
@@ -162,7 +163,8 @@ async def lifespan(app: FastAPI):
             except Exception:
                 pass
 
-    yield
+    async with mcp_lifespan(app):
+        yield
 
     # 4. Shutdown: 텔레그램 서비스 안전한 리소스 정리 (Graceful Shutdown)
     if market_scheduler:
@@ -304,6 +306,11 @@ app.include_router(dividend.router)
 app.include_router(expenses.router)
 app.include_router(risk.router)
 
+# 원격 Streamable HTTP MCP 엔드포인트 (/mcp, /mcp/)
+_mcp_endpoint = McpAsgiEndpoint(app)
+app.add_route("/mcp", _mcp_endpoint, methods=["GET", "POST", "DELETE"])
+app.add_route("/mcp/", _mcp_endpoint, methods=["GET", "POST", "DELETE"])
+
 
 @app.api_route(
     "/{full_path:path}",
@@ -313,11 +320,14 @@ app.include_router(risk.router)
 async def serve_frontend_spa(full_path: str, request: Request):
     """단일 포트 운영 환경에서 프론트엔드 정적 자산과 SPA fallback을 서빙합니다.
 
-    /api/* 경로는 기존 API 라우터가 우선 매칭되며, 매칭되지 않은 /api/* 요청은
-    HTTP 메서드와 무관하게 HTML이 아닌 404 JSON 오류를 반환합니다.
+    /api/*, /mcp*, /oauth*, /.well-known* 경로는 SPA fallback에서 제외하여
+    매칭되지 않은 요청에 대해 HTML이 아닌 404 JSON 오류를 반환합니다.
     """
     normalized_path = full_path.lstrip("/")
-    if normalized_path == "api" or normalized_path.startswith("api/"):
+    excluded_prefixes = ("api", "mcp", "oauth", ".well-known")
+    if normalized_path in excluded_prefixes or normalized_path.startswith(
+        tuple(f"{prefix}/" for prefix in excluded_prefixes)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
     if request.method not in ("GET", "HEAD"):

@@ -4,7 +4,7 @@
 """
 
 from typing import Optional
-from src.mcp.client import query_adapter
+from src.mcp.client import get_query_adapter
 
 
 async def _append_volatility_metrics(target_dict: dict) -> dict:
@@ -15,7 +15,7 @@ async def _append_volatility_metrics(target_dict: dict) -> dict:
     if not isinstance(target_dict, dict) or "error" in target_dict:
         return target_dict
     try:
-        risk = await query_adapter.get_portfolio_volatility(period="1Y")
+        risk = await get_query_adapter().get_portfolio_volatility(period="1Y")
     except Exception:
         return target_dict
 
@@ -34,7 +34,7 @@ async def get_asset_summary() -> dict:
         dict: 자산 요약 결과 데이터
     """
     try:
-        summary = await query_adapter.get_asset_summary(force_update=False)
+        summary = await get_query_adapter().get_asset_summary(force_update=False)
         return summary.model_dump()
     except Exception as e:
         return {"error": f"자산 요약 조회 중 오류 발생: {str(e)}"}
@@ -47,7 +47,7 @@ async def get_asset_ratios() -> dict:
         dict: 자산 비중 비율, 투자 계산 가이드 및 포트폴리오 내재 변동성 요약 지표
     """
     try:
-        result = await query_adapter.get_asset_ratios(additional_cash=0.0)
+        result = await get_query_adapter().get_asset_ratios(additional_cash=0.0)
         return await _append_volatility_metrics(result.model_dump())
     except Exception as e:
         return {"error": f"자산 비중 조회 중 오류 발생: {str(e)}"}
@@ -63,7 +63,7 @@ async def get_portfolio_status(date: Optional[str] = None) -> dict:
         dict: 포트폴리오 상태 보고서 데이터 및 포트폴리오 내재 변동성 요약 지표
     """
     try:
-        status = await query_adapter.get_portfolio_status(date=date)
+        status = await get_query_adapter().get_portfolio_status(date=date)
         return await _append_volatility_metrics(status.model_dump())
     except Exception as e:
         return {"error": f"포트폴리오 상태 조회 중 오류 발생: {str(e)}"}

@@ -4,7 +4,7 @@
 """
 
 from typing import Any, Dict, Optional
-from src.mcp.client import query_adapter
+from src.mcp.client import get_query_adapter
 
 
 async def get_benchmark_attribution(as_of_date: Optional[str] = None) -> Dict[str, Any]:
@@ -83,6 +83,6 @@ async def get_benchmark_attribution(as_of_date: Optional[str] = None) -> Dict[st
                 - contributions (Dict[str, float]): 기간별 총 기여도 (%p)
     """
     try:
-        return await query_adapter.get_benchmark_attribution(as_of_date=as_of_date)
+        return await get_query_adapter().get_benchmark_attribution(as_of_date=as_of_date)
     except Exception as e:
         return {"error": f"벤치마크 기여도 조회 중 오류 발생: {str(e)}"}

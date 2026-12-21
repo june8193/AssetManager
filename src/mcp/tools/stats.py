@@ -4,7 +4,7 @@
 """
 
 from typing import Optional
-from src.mcp.client import query_adapter
+from src.mcp.client import get_query_adapter
 
 
 async def get_yearly_stats() -> dict:
@@ -14,7 +14,7 @@ async def get_yearly_stats() -> dict:
         dict: 연도별 투자 수익률 통계 목록
     """
     try:
-        stats = await query_adapter.get_yearly_stats()
+        stats = await get_query_adapter().get_yearly_stats()
         return stats.model_dump()
     except Exception as e:
         return {"error": f"연도별 통계 조회 중 오류 발생: {str(e)}"}
@@ -27,7 +27,7 @@ async def get_monthly_stats() -> dict:
         dict: 연월별 투자 수익률 통계 목록
     """
     try:
-        stats = await query_adapter.get_monthly_stats()
+        stats = await get_query_adapter().get_monthly_stats()
         return stats.model_dump()
     except Exception as e:
         return {"error": f"월별 통계 조회 중 오류 발생: {str(e)}"}
@@ -49,7 +49,7 @@ async def get_daily_stats(
         dict: 일자별 자산 및 수익률 흐름 통계
     """
     try:
-        stats = await query_adapter.get_daily_stats(
+        stats = await get_query_adapter().get_daily_stats(
             start_date=start_date,
             end_date=end_date,
             all_data=all_data,
@@ -75,7 +75,7 @@ async def get_snapshots(
         dict: 계좌 스냅샷 이력
     """
     try:
-        return await query_adapter.get_snapshot_history(
+        return await get_query_adapter().get_snapshot_history(
             start_date=start_date,
             end_date=end_date,
             all_data=all_data,

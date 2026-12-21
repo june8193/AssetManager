@@ -4,7 +4,7 @@
 """
 
 from typing import Any, Dict, Optional
-from src.mcp.client import query_adapter
+from src.mcp.client import get_query_adapter
 
 
 async def get_expense_categories() -> Dict[str, Any]:
@@ -16,7 +16,7 @@ async def get_expense_categories() -> Dict[str, Any]:
         Dict[str, Any]: 카테고리 목록({"categories": [...]}) 또는 오류 메시지({"error": ...}).
     """
     try:
-        categories = await query_adapter.get_expense_categories()
+        categories = await get_query_adapter().get_expense_categories()
         return {"categories": categories}
     except Exception as e:
         return {"error": f"지출 카테고리 목록 조회 중 오류 발생: {str(e)}"}
@@ -40,7 +40,7 @@ async def get_expense_summary(
         Dict[str, Any]: 지출 통계 집계 데이터(총액, 월별 추이, 카테고리/결제수단 비중 등) 또는 오류 메시지({"error": ...}).
     """
     try:
-        return await query_adapter.get_expense_summary(
+        return await get_query_adapter().get_expense_summary(
             year_month=year_month,
             start_month=start_month,
             end_month=end_month,
@@ -80,7 +80,7 @@ async def get_expenses(
         Dict[str, Any]: 지출 거래 목록({"total_count": int, "expenses": List[Dict]}) 또는 오류 메시지({"error": str}).
     """
     try:
-        return await query_adapter.get_expenses(
+        return await get_query_adapter().get_expenses(
             year_month=year_month,
             start_month=start_month,
             end_month=end_month,

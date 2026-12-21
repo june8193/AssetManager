@@ -8,6 +8,7 @@ SQLAlchemy 세션과 백엔드 도메인 서비스를 직접 호출합니다.
 from contextlib import contextmanager
 import datetime
 from typing import Any, Callable, Iterator
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from src.asset_query import (
@@ -313,7 +314,7 @@ class InProcessAssetQueryAdapter:
 
     async def get_expense_categories(self) -> list[dict[str, Any]]:
         with self._session_scope() as db:
-            cats = expense_service.list_categories(db)
+            cats = expense_service.list_expense_categories(db)
             return [
                 {
                     "id": c.id,
@@ -332,13 +333,14 @@ class InProcessAssetQueryAdapter:
         owner: str | None = None,
     ) -> dict[str, Any]:
         with self._session_scope() as db:
-            return expense_service.get_expense_stats(
+            stats = expense_service.get_expense_stats(
                 db,
                 year_month=year_month,
                 start_month=start_month,
                 end_month=end_month,
                 owner=owner,
             )
+            return stats.model_dump()
 
     async def get_expenses(
         self,
@@ -353,7 +355,7 @@ class InProcessAssetQueryAdapter:
         offset: int = 0,
     ) -> dict[str, Any]:
         with self._session_scope() as db:
-            return expense_service.list_expenses(
+            result = expense_service.list_expenses(
                 db,
                 year_month=year_month,
                 start_month=start_month,
@@ -365,3 +367,57 @@ class InProcessAssetQueryAdapter:
                 limit=limit,
                 offset=offset,
             )
+            return result.model_dump()
+
+    @staticmethod
+    def _call_system_endpoint(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """시스템 라우터 핸들러 호출 시 발생하는 HTTPException을 AssetQueryError로 변환합니다."""
+        try:
+            return fn(*args, **kwargs)
+        except HTTPException as exc:
+            raise AssetQueryError(str(exc.detail)) from exc
+
+    async def get_db_tables(self) -> list[dict[str, Any]]:
+        from ..routers import system as system_router
+
+        with self._session_scope() as db:
+            rows = self._call_system_endpoint(system_router.get_db_tables, db=db)
+            return [row.model_dump() for row in rows]
+
+    async def get_db_schema(self, table_name: str) -> dict[str, Any]:
+        from ..routers import system as system_router
+
+        with self._session_scope() as db:
+            schema = self._call_system_endpoint(
+                system_router.get_table_schema,
+                table_name=table_name,
+                db=db,
+            )
+            return schema.model_dump()
+
+    async def execute_db_query(self, query: str, limit: int = 500) -> dict[str, Any]:
+        from ..routers import system as system_router
+
+        with self._session_scope() as db:
+            req = system_router.QueryRequest(query=query, limit=limit)
+            result = self._call_system_endpoint(system_router.execute_db_query, req=req, db=db)
+            return result.model_dump()
+
+    async def get_system_logs(
+        self,
+        log_type: str = "error",
+        lines: int = 100,
+        level: str | None = None,
+        keyword: str | None = None,
+    ) -> dict[str, Any]:
+        from ..routers import system as system_router
+
+        result = self._call_system_endpoint(
+            system_router.get_log_content,
+            filename=None,
+            log_type=log_type,
+            lines=lines,
+            level=level,
+            keyword=keyword,
+        )
+        return result.model_dump()

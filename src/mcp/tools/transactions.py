@@ -4,7 +4,7 @@
 """
 
 from typing import Optional
-from src.mcp.client import query_adapter
+from src.mcp.client import get_query_adapter
 
 
 async def get_transactions(
@@ -21,7 +21,7 @@ async def get_transactions(
         dict: 일자 정렬된 상세 거래 내역 목록
     """
     try:
-        resp = await query_adapter.get_transactions(start_date=start_date, end_date=end_date)
+        resp = await get_query_adapter().get_transactions(start_date=start_date, end_date=end_date)
         return resp.model_dump()
     except Exception as e:
         return {"error": f"거래 내역 조회 중 오류 발생: {str(e)}"}

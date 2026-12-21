@@ -439,3 +439,29 @@ class HttpAssetQueryAdapter:
         if search:
             params["search"] = search
         return await self.get_json("/api/expenses", params=params)
+
+    async def get_db_tables(self) -> list[dict[str, Any]]:
+        return await self.get_json("/api/v1/system/db/tables")
+
+    async def get_db_schema(self, table_name: str) -> dict[str, Any]:
+        return await self.get_json(f"/api/v1/system/db/schema/{table_name}")
+
+    async def execute_db_query(self, query: str, limit: int = 500) -> dict[str, Any]:
+        return await self.post_json(
+            "/api/v1/system/db/query",
+            json_data={"query": query, "limit": limit},
+        )
+
+    async def get_system_logs(
+        self,
+        log_type: str = "error",
+        lines: int = 100,
+        level: str | None = None,
+        keyword: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"log_type": log_type, "lines": lines}
+        if level:
+            params["level"] = level
+        if keyword:
+            params["keyword"] = keyword
+        return await self.get_json("/api/v1/system/logs/content", params=params)

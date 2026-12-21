@@ -162,6 +162,28 @@ class AssetQueryPort(Protocol):
         """지출 거래 내역 목록을 조회합니다."""
         ...
 
+    async def get_db_tables(self) -> list[dict[str, Any]]:
+        """데이터베이스 테이블 목록 및 레코드 수를 조회합니다."""
+        ...
+
+    async def get_db_schema(self, table_name: str) -> dict[str, Any]:
+        """특정 데이터베이스 테이블의 상세 스키마를 조회합니다."""
+        ...
+
+    async def execute_db_query(self, query: str, limit: int = 500) -> dict[str, Any]:
+        """Read-Only SELECT SQL 쿼리를 실행합니다."""
+        ...
+
+    async def get_system_logs(
+        self,
+        log_type: str = "error",
+        lines: int = 100,
+        level: str | None = None,
+        keyword: str | None = None,
+    ) -> dict[str, Any]:
+        """시스템 로그 내용을 조회합니다."""
+        ...
+
     async def aclose(self) -> None:
         """어댑터가 보유한 리소스를 정리합니다."""
         ...

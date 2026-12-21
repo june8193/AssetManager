@@ -4,7 +4,7 @@
 """
 
 from typing import Any, Dict
-from src.mcp.client import query_adapter
+from src.mcp.client import get_query_adapter
 
 VALID_PERIODS = {"1M", "3M", "1Y"}
 
@@ -31,7 +31,7 @@ async def get_portfolio_volatility(period: str = "1Y", top_n: int = 5) -> Dict[s
     safe_top_n = max(1, int(top_n))
 
     try:
-        return await query_adapter.get_portfolio_volatility(
+        return await get_query_adapter().get_portfolio_volatility(
             period=normalized_period,
             top_n=safe_top_n,
         )

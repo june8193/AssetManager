@@ -4,7 +4,7 @@
 """
 
 from typing import Optional
-from src.mcp.client import query_adapter
+from src.mcp.client import get_query_adapter
 
 
 async def get_watchlist_prices(country: str = "KR") -> dict:
@@ -17,7 +17,7 @@ async def get_watchlist_prices(country: str = "KR") -> dict:
         dict: 관심종목 시세 목록
     """
     try:
-        resp = await query_adapter.get_watchlist_prices(country=country)
+        resp = await get_query_adapter().get_watchlist_prices(country=country)
         return resp.model_dump()
     except Exception as e:
         return {"error": f"관심종목 시세 조회 중 오류 발생: {str(e)}"}
@@ -39,7 +39,7 @@ async def get_market_history(
         dict: 티커별 일자별 지수 데이터 매핑 결과
     """
     try:
-        results = await query_adapter.get_market_history(
+        results = await get_query_adapter().get_market_history(
             tickers=tickers,
             start_date=start_date,
             end_date=end_date,
@@ -68,7 +68,7 @@ async def get_stock_history(
         dict: 일자 정렬된 주가 및 종목 정보
     """
     try:
-        result = await query_adapter.get_stock_prices(
+        result = await get_query_adapter().get_stock_prices(
             ticker=ticker,
             start_date=start_date,
             end_date=end_date,
@@ -85,7 +85,7 @@ async def refresh_market_prices() -> dict:
         dict: 시세 최신화 결과 메시지
     """
     try:
-        return await query_adapter.refresh_market_prices()
+        return await get_query_adapter().refresh_market_prices()
     except Exception as e:
         return {"status": "error", "message": f"수동 시세 최신화 중 오류 발생: {str(e)}"}
 
@@ -104,7 +104,7 @@ async def check_market_holiday(
         dict: 시장 휴장일 판정 정보
     """
     try:
-        result = await query_adapter.check_market_holiday(
+        result = await get_query_adapter().check_market_holiday(
             date_str=date or "",
             country=country,
         )

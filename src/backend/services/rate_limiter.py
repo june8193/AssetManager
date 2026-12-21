@@ -54,11 +54,17 @@ class SlidingWindowRateLimiter:
 
 
 _default_auth_rate_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=60.0)
+_default_mcp_rate_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=60.0)
 
 
 def get_auth_rate_limiter() -> SlidingWindowRateLimiter:
     """인증 라우터용 기본 Rate Limiter 인스턴스를 반환하는 FastAPI 의존성입니다."""
     return _default_auth_rate_limiter
+
+
+def get_mcp_rate_limiter() -> SlidingWindowRateLimiter:
+    """원격 /mcp 엔드포인트용 기본 Rate Limiter 인스턴스를 반환하는 FastAPI 의존성입니다."""
+    return _default_mcp_rate_limiter
 
 
 def extract_client_ip(request: Request) -> str:
