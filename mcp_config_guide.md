@@ -1,103 +1,98 @@
-# 안티그래비티 MCP 서버 설정 가이드 (AssetManager)
+# 안티그래비티 및 원격 MCP 서버 설정 가이드 (AssetManager)
 
-이 문서는 안티그래비티(Antigravity) AI 에이전트가 본 프로젝트의 자산 현황, 원격 서버 DB 탐색 및 로그 조회 도구(MCP 서버)를 정상적으로 인식하고 실행할 수 있도록 설정하는 가이드입니다.
-
----
-
-## 1. 설정 파일 위치 설명
-
-안티그래비티는 설정 범위(전역 또는 프로젝트별)에 따라 다음 경로의 `mcp_config.json` 파일을 참조합니다.
-
-### 1) 프로젝트별 로컬 설정 (추천)
-* **목적**: 이 프로젝트(`AssetManager`)를 활성화해서 작업할 때만 해당 MCP 도구를 사용합니다.
-* **위치**: `[프로젝트 루트]\.agents\mcp_config.json`
-* **설정 방식**: 협업 및 다른 환경으로 복사 시 경로 오류를 방지하기 위해 **상대 경로** 방식을 권장합니다.
-
-### 2) 전역 설정
-* **목적**: 안티그래비티가 어떤 프로젝트를 열든 공통적으로 이 MCP 도구를 사용할 수 있도록 합니다.
-* **위치**: `C:\Users\<사용자명>\.gemini\config\mcp_config.json`
-* **설정 방식**: 실행 경로에 구애받지 않도록 **절대 경로** 방식을 권장합니다.
+이 문서는 Gemini 앱, Antigravity 등 MCP 클라이언트가 AssetManager의 원격 **Streamable HTTP (`/mcp`)** 엔드포인트에 연결해 자산 현황, 시세, 지출, 리스크 및 서버 DB/로그 조회 도구를 사용할 수 있도록 설정하는 가이드입니다.
 
 ---
 
-## 2. MCP 설정 템플릿
+## 1. 연결 방식 개요
 
-상황에 맞는 설정을 복사하여 해당 경로의 `mcp_config.json`에 붙여넣어 사용하세요.
+AssetManager는 단일 포트 FastAPI 백엔드 내부에 **`/mcp` (Streamable HTTP)** 엔드포인트와 **OAuth 2.1 인증 서버**를 내장하고 있으며, 두 가지 인증 방식을 병행 지원합니다.
 
-### 방법 A: 로컬 개발 환경 (프로젝트 로컬 `.agents/mcp_config.json` 용)
-* 프로젝트 루트가 작업 디렉터리(`cwd`)로 동작하며, 로컬에서 개발 서버(`uv run scripts/dev.py`)를 기동할 때 사용합니다.
-* 운영/인증 활성화 환경과 동일하게 검증하려면 `ASSET_MANAGER_API_KEY`를 함께 지정하세요 (`DEV_AUTH_BYPASS=true` 개발 환경에서는 생략 가능).
+| 연결 방식 | 대상 클라이언트 | 인증 수단 | 권한 범위 |
+| :--- | :--- | :--- | :--- |
+| **방법 A: OAuth 2.1 (PKCE + DCR / 사전 등록)** | Gemini 앱, Claude 등 URL 기반 원격 MCP 클라이언트 | Google 로그인 + 권한 동의 화면 (1시간 Access Token / 180일 슬라이딩 Refresh Token) | 화이트리스트 역할(`admin` / `viewer`) 실시간 상속 |
+| **방법 B: 정적 `mcp_api_key` (Bearer 헤더)** | Antigravity, CLI 등 정적 헤더 지원 클라이언트 | `Authorization: Bearer <mcp_api_key>` | 전체 22개 도구 허용 (`admin` 수준) |
+
+> **보안 격리 참고**:
+> - OAuth Access Token과 `mcp_api_key`는 `/mcp` 엔드포인트에서만 유효하며, REST `/api/*` 엔드포인트는 세션 쿠키 전용으로 유지됩니다.
+> - `viewer` 역할의 OAuth 연결은 `refresh_market_prices`를 포함한 18개 도구를 사용할 수 있으나, 시스템 DB·로그 4개 도구(`get_db_tables`, `get_db_schema`, `execute_db_query`, `get_system_logs`) 호출은 차단됩니다.
+
+---
+
+## 2. 방법 A: OAuth 2.1 원격 URL 연결 (Gemini 앱 등)
+
+1. 서버가 퍼블릭 URL(예: `https://<your-tailscale-host>/mcp`)로 노출되어 있고 `[auth]` Google OAuth 및 화이트리스트(`admin_emails` / `viewer_emails`)가 설정되어 있어야 합니다.
+2. 원격 MCP 클라이언트에 서버 URL(`https://<your-tailscale-host>/mcp`)을 등록합니다.
+3. 클라이언트가 `/mcp`의 `401 WWW-Authenticate` 챌린지 및 `/.well-known/oauth-protected-resource` 메타데이터를 통해 동적 클라이언트 등록(`POST /oauth/register`)과 Google 로그인·권한 동의를 자동으로 진행합니다.
+   - 수동 Client ID / Client Secret 입력이 필요한 클라이언트는 **데스크탑 시스템 설정 → 접근 권한 및 인증 관리 → 사전 등록 OAuth 클라이언트**에서 발급한 값을 사용하세요.
+4. 연결 해제 및 관리는 모바일 설정(`/m/settings`) 또는 데스크탑 시스템 설정에서 즉시 수행할 수 있습니다.
+
+---
+
+## 3. 방법 B: Antigravity `mcp_config.json` 원격 HTTP 연결
+
+안티그래비티(Antigravity)는 전역 또는 프로젝트별 `mcp_config.json`에서 원격 HTTP URL(`serverUrl`)과 `Authorization: Bearer` 헤더를 직접 지정해 연결합니다.
+
+- **프로젝트별 로컬 설정**: `[프로젝트 루트]\.agents\mcp_config.json`
+- **전역 설정**: `C:\Users\<사용자명>\.gemini\config\mcp_config.json`
+
+### 1) 로컬 개발 서버 연결 (`http://localhost:8000/mcp`)
 
 ```json
 {
   "mcpServers": {
     "assetmanager": {
-      "command": "uv",
-      "args": [
-        "run",
-        "src/mcp/main.py"
-      ],
-      "env": {
-        "ASSET_MANAGER_API_URL": "http://localhost:8000",
-        "ASSET_MANAGER_API_KEY": "<선택사항_로컬_개발용_API_KEY>",
-        "PYTHONPATH": "."
+      "serverUrl": "http://localhost:8000/mcp",
+      "headers": {
+        "Authorization": "Bearer <발급받은_MCP_API_KEY>"
       }
     }
   }
 }
 ```
 
-### 방법 B: 퍼블릭 Tailscale Funnel 원격 연동 방식 (운영 서버 DB/로그/자산 조회 시)
-* Tailscale Funnel 퍼블릭 URL(`https://seongeuns-macbook-air.tail9df66b.ts.net`)을 통해 원격 PC나 전역 설정에서 운영 AssetManager 백엔드에 안전하게 접속할 때 사용합니다.
-* 운영 백엔드는 `X-API-Key` 헤더 상수 시간 검증으로 인증하며, **데스크탑 시스템 설정 → 접근 권한 및 인증 관리**에서 발급한 `mcp_api_key`를 `ASSET_MANAGER_API_KEY`에 입력해야 합니다 (`MCP_BACKEND_URL`은 하위 호환용으로 계속 지원됩니다).
+### 2) 퍼블릭 Tailscale Funnel 원격 연결 (`https://.../mcp`)
+
+**데스크탑 시스템 설정 → 접근 권한 및 인증 관리**에서 발급한 `mcp_api_key`를 `Authorization: Bearer` 헤더에 입력합니다.
 
 ```json
 {
   "mcpServers": {
     "assetmanager": {
-      "command": "uv",
-      "args": [
-        "run",
-        "src/mcp/main.py"
-      ],
-      "env": {
-        "ASSET_MANAGER_API_URL": "https://seongeuns-macbook-air.tail9df66b.ts.net",
-        "ASSET_MANAGER_API_KEY": "<발급받은_MCP_API_KEY>",
-        "PYTHONPATH": "."
+      "serverUrl": "https://seongeuns-macbook-air.tail9df66b.ts.net/mcp",
+      "headers": {
+        "Authorization": "Bearer <발급받은_MCP_API_KEY>"
       }
     }
   }
 }
 ```
 
-> **참고 (최소 권한 보안 스코프)**: `ASSET_MANAGER_API_KEY`로 인증된 MCP 클라이언트는 조회(`GET`), 시세 갱신(`POST /api/dashboard/refresh`), Read-Only DB 탐색/SELECT 쿼리 및 시스템 로그 조회만 허용됩니다. 시스템 설정 조회/수정(`/api/v1/system/settings*`), 서버 재시작(`/api/v1/system/restart`), 자산·거래·지출·관심종목 등의 모든 쓰기·삭제 요청은 백엔드에서 `403 Forbidden`으로 차단됩니다.
+---
+
+## 4. 백엔드 서버 기동
+
+원격 `/mcp` 엔드포인트는 FastAPI 백엔드에 내장되어 있으므로 별도의 로컬 stdio MCP 프로세스(`uv run src/mcp/main.py`)를 띄울 필요가 없습니다.
+
+* 개발/테스트용 실행:
+  ```powershell
+  uv run scripts/dev.py
+  ```
+* 운영 서버 실행:
+  ```powershell
+  uv run scripts/run_prod.py
+  ```
 
 ---
 
-## 3. 실행 및 사전 요구사항
+## 5. 지원하는 MCP 도구 목록 (총 22종)
 
-1. **의존성 동기화**: MCP 서버 실행을 위해 먼저 프로젝트 루트에서 가상환경 동기화를 수행해야 합니다.
-   ```powershell
-   uv sync
-   ```
-2. **백엔드 API 서버 기동**: 본 MCP 서버(`src/mcp/main.py`)는 데이터를 데이터베이스에서 직접 가져오지 않고 백엔드 API를 호출해 가져오도록 설계되어 있습니다. 따라서 도구들이 정상 작동하려면 백엔드가 기동 중이어야 합니다.
-   * 개발/테스트용 실행:
-     ```powershell
-     uv run scripts/dev.py
-     ```
-   * 운영 서버 실행:
-     ```powershell
-     uv run scripts/run_prod.py
-     ```
-
----
-
-## 4. 지원하는 MCP 도구 목록
-
-* **자산 및 성과 분석**: `get_asset_summary`, `get_asset_ratios`, `get_portfolio_status`, `get_yearly_stats`, `get_daily_stats`, `get_snapshots`, `get_transactions`
-* **시장 및 종목 정보**: `get_watchlist_prices`, `get_market_history`, `get_stock_history`, `refresh_market_prices`, `check_market_holiday`
-* **원격 서버 DB 및 시스템 로그 점검 (신규)**:
+* **자산 및 성과 분석 (8종)**: `get_asset_summary`, `get_asset_ratios`, `get_portfolio_status`, `get_yearly_stats`, `get_monthly_stats`, `get_daily_stats`, `get_snapshots`, `get_transactions`
+* **시장 및 종목 정보 (5종)**: `get_watchlist_prices`, `get_market_history`, `get_stock_history`, `refresh_market_prices`, `check_market_holiday`
+* **지출 관리 (3종)**: `get_expense_categories`, `get_expense_summary`, `get_expenses`
+* **벤치마크 및 리스크 분석 (2종)**: `get_benchmark_attribution`, `get_portfolio_volatility`
+* **원격 서버 DB 및 시스템 로그 점검 (4종, `admin` / `mcp_api_key` 전용)**:
   * `get_db_tables`: 서버 DB 테이블 목록 및 레코드 수 조회
   * `get_db_schema`: 특정 테이블의 컬럼, 데이터 타입 및 제약 조건 조회
   * `execute_db_query`: Read-Only SELECT SQL 실행 (최대 500행 제한)
-  * `get_system_logs`: 서버 PC 백엔드 최신 시스템/에러 로그 조회 (기본값: 최신 에러 로그, `log_type`('error'/'output') 및 레벨/키워드 필터 지원)
+  * `get_system_logs`: 서버 PC 백엔드 최신 시스템/에러 로그 조회

@@ -37,9 +37,9 @@
   - `http://localhost:8000` 접속 시 로그인 게이트 화면 표시 및 `GET /api/auth/me`의 `200` (`authenticated: false`) 응답 확인
   - `GET /api/dashboard/summary` 등 보호 API가 미인증 시 `401` 반환 확인
   - 응답 헤더에 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` 포함 확인
-- [ ] **MCP API Key 발급 및 클라이언트 연동 확인**
+- [ ] **MCP Bearer Key 발급 및 클라이언트 연동 확인**
   - 데스크탑 시스템 설정 UI(또는 `settings.toml`)에서 `mcp_api_key` 발급
-  - 안티그래비티 `mcp_config.json`에 `ASSET_MANAGER_API_KEY` 반영 후 MCP 조회/시세 갱신 도구 정상 동작 확인
+  - 안티그래비티 `mcp_config.json`의 `/mcp` `Authorization: Bearer <mcp_api_key>` 반영 후 MCP 조회/시세 갱신 도구 정상 동작 확인
 - [ ] **현재 Tailscale Serve/Funnel 상태 백업 확인**
   ```bash
   tailscale serve status
@@ -78,8 +78,8 @@
   - 브라우저 DevTools Application → Cache Storage에 `/api/` 자산 응답이 캐시되지 않았는지 확인
 - [ ] **`family-time` 공존 정상 동작 확인**
   - `https://<host>.ts.net:8443` 접속 및 `familytime_session` 쿠키가 AssetManager 로그인/로그아웃에 영향받지 않는지 확인
-- [ ] **MCP 원격/로컬 호출 검증**
-  - `X-API-Key` 헤더를 통한 MCP 조회 도구 정상 동작 및 `POST /api/system/settings` 등 쓰기 차단(`403`) 확인
+- [ ] **MCP 원격/OAuth 호출 검증**
+  - `/mcp` 엔드포인트에서 OAuth 2.1 Bearer 토큰 및 `mcp_api_key` Bearer 인증으로 도구 정상 동작 확인 (`viewer`는 시스템 4종 차단), REST `/api/*`에서 Bearer/`X-API-Key` 차단(`401`) 확인
 
 ---
 

@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.backend.config import get_settings
+from src.backend.main import app
 from src.kiwoom.auth import KiwoomAuthManager
 
 
@@ -403,10 +404,29 @@ def test_rotate_mcp_api_key_persists_returns_once_and_invalidates_previous_key(
     )
     get_settings(str(isolated_settings_env), reload=True)
 
-    # 1. 기존 키로 MCP 엔드포인트 호출 성공 확인
+    def _post_mcp_initialize(mcp_client: TestClient, token: str):
+        return mcp_client.post(
+            "/mcp",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json, text/event-stream",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pytest", "version": "1.0.0"},
+                },
+            },
+        )
+
+    # 1. 기존 키로 /mcp Bearer 인증 성공 확인
     old_key = "mcp-raw-secret-token-1234"
-    ok_old = client.get("/api/v1/system/db/tables", headers={"X-API-Key": old_key})
-    assert ok_old.status_code == 200
+    with TestClient(app) as mcp_client:
+        assert _post_mcp_initialize(mcp_client, old_key).status_code == 200
 
     # 2. Admin이 MCP API Key 재발급 호출
     rotate_res = client.post("/api/v1/system/settings/mcp-api-key")
@@ -418,12 +438,10 @@ def test_rotate_mcp_api_key_persists_returns_once_and_invalidates_previous_key(
     assert rotate_data["mcp_api_key_configured"] is True
     assert rotate_data["mcp_api_key_masked"] == f"****{new_key[-4:]}"
 
-    # 3. 기존 키는 즉시 무효화되고 새 키는 유효해야 함
-    denied_old = client.get("/api/v1/system/db/tables", headers={"X-API-Key": old_key})
-    assert denied_old.status_code == 401
-
-    ok_new = client.get("/api/v1/system/db/tables", headers={"X-API-Key": new_key})
-    assert ok_new.status_code == 200
+    # 3. 기존 키는 즉시 무효화되고 새 키는 /mcp에서 유효해야 함
+    with TestClient(app) as mcp_client:
+        assert _post_mcp_initialize(mcp_client, old_key).status_code == 401
+        assert _post_mcp_initialize(mcp_client, new_key).status_code == 200
 
     # 4. settings.toml 기존 주석·섹션 보존 및 GET /settings에는 마스킹만 노출
     saved_text = isolated_settings_env.read_text(encoding="utf-8")

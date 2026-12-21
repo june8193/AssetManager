@@ -5,6 +5,9 @@ FastMCP 인스턴스를 관리하며, 세분화된 모듈들로부터 도구(Too
 """
 
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_http_request
+from fastmcp.server.middleware import Middleware
 
 # 기능별 도구 함수 가져오기
 from src.mcp.tools.assets import get_asset_summary, get_asset_ratios, get_portfolio_status
@@ -66,5 +69,29 @@ mcp.tool()(get_benchmark_attribution)
 # 포트폴리오 내재 변동성 및 위험 기여도 조회를 위한 신규 MCP 도구 등록
 mcp.tool()(get_portfolio_volatility)
 
-if __name__ == "__main__":
-    mcp.run()
+SYSTEM_ADMIN_ONLY_TOOLS: frozenset[str] = frozenset({
+    "get_db_tables",
+    "get_db_schema",
+    "execute_db_query",
+    "get_system_logs",
+})
+
+
+class RoleAccessControlMiddleware(Middleware):
+    """요청 컨텍스트의 역할에 따라 viewer의 시스템 DB/로그 4종 도구 호출을 차단하는 미들웨어입니다."""
+
+    async def on_call_tool(self, context, call_next):
+        """viewer 역할이 시스템 DB/로그 도구를 호출하면 ToolError를 발생시킵니다."""
+        role: str | None = None
+        try:
+            http_request = get_http_request()
+            role = getattr(http_request.state, "mcp_auth_role", None)
+        except RuntimeError:
+            role = None
+
+        if role == "viewer" and context.message.name in SYSTEM_ADMIN_ONLY_TOOLS:
+            raise ToolError("뷰어(Viewer) 권한으로는 시스템 DB 및 로그 도구를 호출할 수 없습니다.")
+        return await call_next(context)
+
+
+mcp.add_middleware(RoleAccessControlMiddleware())

@@ -17,7 +17,8 @@ from .adapters.asset_query import InProcessAssetQueryAdapter
 from .config import AuthConfig
 from .database import SessionLocal
 from .market import MarketDataProvider, create_default_market_provider, get_market_provider
-from .services.auth_service import authenticate_mcp_api_key, get_auth_settings
+from .services.auth_service import AuthContext, authenticate_mcp_api_key, get_auth_settings
+from .services.oauth_service import authenticate_oauth_access_token, resolve_public_base_url
 from .services.rate_limiter import (
     SlidingWindowRateLimiter,
     extract_client_ip,
@@ -89,23 +90,46 @@ class McpAsgiEndpoint:
             await resp(scope, receive, send)
             return
 
-        # 2. Authorization: Bearer <token> 상수 시간 검증
+        # 2. Authorization: Bearer <token> 병행 인증 (정적 mcp_api_key 우선, 그 외 OAuth Access Token)
         auth_config: AuthConfig = _resolve_dependency(self._app, get_auth_settings)
         bearer_token = _extract_bearer_token(request.headers.get("authorization"))
-        auth_ctx = authenticate_mcp_api_key(provided_key=bearer_token, auth_config=auth_config)
+        auth_ctx: AuthContext | None = authenticate_mcp_api_key(
+            provided_key=bearer_token,
+            auth_config=auth_config,
+        )
+        if auth_ctx is None and bearer_token is not None:
+            db = SessionLocal()
+            try:
+                auth_ctx = authenticate_oauth_access_token(
+                    db,
+                    access_token=bearer_token,
+                    auth_config=auth_config,
+                )
+            finally:
+                db.close()
+
         if auth_ctx is None:
+            public_base_url = resolve_public_base_url(request=request, auth_config=auth_config)
             resp = JSONResponse(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 content={"detail": "유효한 MCP Bearer 인증 토큰이 필요합니다."},
+                headers={
+                    "WWW-Authenticate": (
+                        f'Bearer resource_metadata="{public_base_url}/.well-known/oauth-protected-resource"'
+                    ),
+                },
             )
             await resp(scope, receive, send)
             return
 
-        # 3. 인프로세스 어댑터 바인딩 후 Streamable HTTP 앱으로 위임
+        # 3. 인프로세스 어댑터 및 인증 역할 바인딩 후 Streamable HTTP 앱으로 위임
         adapter = _create_in_process_adapter(self._app)
         forwarded_scope = dict(scope)
         forwarded_scope["path"] = "/"
         forwarded_scope["raw_path"] = b"/"
+        state = dict(forwarded_scope.get("state") or {})
+        state["mcp_auth_role"] = auth_ctx.role
+        forwarded_scope["state"] = state
 
         with use_query_adapter(adapter):
             await mcp_http_app(forwarded_scope, receive, send)

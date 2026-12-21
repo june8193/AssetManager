@@ -372,6 +372,6 @@ def test_admin_oauth_clients_rejects_viewer_mcp_and_unauthenticated(client: Test
     ).status_code == 403
     assert client.delete("/api/admin/oauth-clients/am_nonexistent", cookies=viewer_cookies).status_code == 403
 
-    # 3. MCP API Key -> 403
+    # 3. 레거시 X-API-Key 및 Bearer 토큰 -> 401 (REST /api/* 세션 쿠키 전용)
     mcp_headers = {"X-API-Key": cfg.mcp_api_key}
-    assert client.get("/api/admin/oauth-clients", headers=mcp_headers).status_code == 403
+    assert client.get("/api/admin/oauth-clients", headers=mcp_headers).status_code == 401

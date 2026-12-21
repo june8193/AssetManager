@@ -19,14 +19,19 @@ from ..services.oauth_service import (
     CONSENT_CSRF_TTL_SECONDS,
     AuthorizeRequestParams,
     OAuthAuthorizeRedirectError,
+    OAuthClientCredentials,
+    OAuthTokenError,
     OAuthValidationError,
     ValidatedAuthorizeParams,
     build_oauth_redirect_url,
     cleanup_expired_dcr_clients,
     create_oauth_client,
+    exchange_authorization_code,
     issue_authorization_code,
     parse_client_redirect_uris,
+    refresh_oauth_token,
     resolve_public_base_url,
+    revoke_oauth_token,
     sign_consent_csrf_token,
     validate_authorize_request,
     verify_consent_csrf_token,
@@ -347,3 +352,100 @@ def post_oauth_authorize(
     redirect_resp = RedirectResponse(url=target_url, status_code=status.HTTP_302_FOUND)
     _clear_consent_csrf_cookie(redirect_resp, auth_config.session_cookie_secure)
     return redirect_resp
+
+
+def _token_json_response(content: dict, status_code: int = status.HTTP_200_OK) -> JSONResponse:
+    """RFC 6749 캐시 방지 헤더를 포함한 토큰 엔드포인트 JSON 응답을 생성합니다."""
+    return JSONResponse(
+        status_code=status_code,
+        content=content,
+        headers={
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+        },
+    )
+
+
+@router.post(
+    "/oauth/token",
+    dependencies=[Depends(require_oauth_rate_limit)],
+)
+def post_oauth_token(
+    request: Request,
+    grant_type: str = Form(...),
+    code: str | None = Form(default=None),
+    redirect_uri: str | None = Form(default=None),
+    client_id: str | None = Form(default=None),
+    client_secret: str | None = Form(default=None),
+    code_verifier: str | None = Form(default=None),
+    refresh_token: str | None = Form(default=None),
+    resource: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+    auth_config: AuthConfig = Depends(get_auth_settings),
+):
+    """OAuth 2.1 토큰 발급(authorization_code) 및 갱신(refresh_token) 요청을 처리합니다."""
+    cleaned_grant = grant_type.strip()
+    public_base_url = resolve_public_base_url(request=request, auth_config=auth_config)
+    credentials = OAuthClientCredentials(client_id=client_id, client_secret=client_secret)
+    try:
+        if cleaned_grant == "authorization_code":
+            token_payload = exchange_authorization_code(
+                db,
+                auth_config=auth_config,
+                credentials=credentials,
+                code=code,
+                redirect_uri=redirect_uri,
+                code_verifier=code_verifier,
+                resource=resource,
+                public_base_url=public_base_url,
+            )
+            return _token_json_response(token_payload, status_code=status.HTTP_200_OK)
+
+        if cleaned_grant == "refresh_token":
+            token_payload = refresh_oauth_token(
+                db,
+                auth_config=auth_config,
+                credentials=credentials,
+                refresh_token=refresh_token,
+            )
+            return _token_json_response(token_payload, status_code=status.HTTP_200_OK)
+
+        return _token_json_response(
+            {
+                "error": "unsupported_grant_type",
+                "error_description": "grant_type은 'authorization_code' 또는 'refresh_token'만 지원합니다.",
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    except OAuthTokenError as exc:
+        return _token_json_response(
+            {"error": exc.error, "error_description": exc.description},
+            status_code=exc.status_code,
+        )
+
+
+@router.post(
+    "/oauth/revoke",
+    dependencies=[Depends(require_oauth_rate_limit)],
+)
+def post_oauth_revoke(
+    token: str = Form(...),
+    token_type_hint: str | None = Form(default=None),
+    client_id: str | None = Form(default=None),
+    client_secret: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+):
+    """RFC 7009 OAuth 2.0 토큰 폐기 요청을 처리해 토큰과 연결을 즉시 폐기합니다."""
+    _ = token_type_hint
+    try:
+        revoke_oauth_token(
+            db,
+            token=token,
+            credentials=OAuthClientCredentials(client_id=client_id, client_secret=client_secret),
+        )
+        return _token_json_response({}, status_code=status.HTTP_200_OK)
+    except OAuthTokenError as exc:
+        return _token_json_response(
+            {"error": exc.error, "error_description": exc.description},
+            status_code=exc.status_code,
+        )

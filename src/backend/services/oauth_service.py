@@ -16,17 +16,26 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from ..config import AuthConfig
-from ..models import OAuthAuthorizationCode, OAuthClient, utc_now_naive
-from .auth_service import sign_signed_json_token, verify_signed_json_token
+from ..models import (
+    OAuthAuthorizationCode,
+    OAuthClient,
+    OAuthConnection,
+    OAuthToken,
+    utc_now_naive,
+)
+from .auth_service import AuthContext, b64url_encode, sign_signed_json_token, verify_signed_json_token
 
 
 DCR_UNUSED_TTL_HOURS = 24
 AUTHORIZATION_CODE_TTL_MINUTES = 5
+ACCESS_TOKEN_TTL_SECONDS = 3600
+REFRESH_TOKEN_TTL_DAYS = 180
 CONSENT_CSRF_COOKIE_NAME = "assetmanager_oauth_consent_csrf"
 CONSENT_CSRF_TTL_SECONDS = 600
 ALLOWED_LOCALHOST_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1"})
 ALLOWED_OAUTH_SCOPES: frozenset[str] = frozenset({"mcp"})
 PKCE_CHALLENGE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
+PKCE_VERIFIER_PATTERN = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 TokenEndpointAuthMethod = Literal["none", "client_secret_post"]
 ALLOWED_AUTH_METHODS: frozenset[str] = frozenset({"none", "client_secret_post"})
 
@@ -38,6 +47,16 @@ class OAuthValidationError(Exception):
         super().__init__(description)
         self.error = error
         self.description = description
+
+
+class OAuthTokenError(Exception):
+    """OAuth 2.1 토큰/폐기 엔드포인트 검증 실패 시 발생하는 예외입니다."""
+
+    def __init__(self, error: str, description: str, status_code: int = 400) -> None:
+        super().__init__(description)
+        self.error = error
+        self.description = description
+        self.status_code = status_code
 
 
 class OAuthAuthorizeRedirectError(Exception):
@@ -528,3 +547,406 @@ def issue_authorization_code(
     db.add(code_row)
     db.commit()
     return raw_code
+
+
+@dataclass(frozen=True)
+class OAuthClientCredentials:
+    """토큰 및 폐기 엔드포인트에 전달되는 클라이언트 인증 자격 증명 묶음입니다."""
+
+    client_id: str | None = None
+    client_secret: str | None = None
+
+
+def _verify_token_client_credentials(
+    db: Session,
+    *,
+    credentials: OAuthClientCredentials,
+) -> OAuthClient:
+    """토큰/폐기 요청의 client_id 및 기밀 클라이언트 client_secret을 검증합니다."""
+    cleaned_client_id = (credentials.client_id or "").strip()
+    if not cleaned_client_id:
+        raise OAuthTokenError("invalid_client", "client_id가 필요합니다.", status_code=401)
+
+    client_row = db.query(OAuthClient).filter(OAuthClient.client_id == cleaned_client_id).first()
+    if client_row is None:
+        raise OAuthTokenError("invalid_client", "등록되지 않은 client_id입니다.", status_code=401)
+
+    if client_row.token_endpoint_auth_method == "client_secret_post":
+        cleaned_secret = (credentials.client_secret or "").strip()
+        if (
+            not cleaned_secret
+            or not client_row.client_secret_hash
+            or not hmac.compare_digest(hash_oauth_secret(cleaned_secret), client_row.client_secret_hash)
+        ):
+            raise OAuthTokenError("invalid_client", "client_secret 인증에 실패했습니다.", status_code=401)
+
+    return client_row
+
+
+def _verify_pkce_s256(code_verifier: str | None, expected_challenge: str) -> bool:
+    """PKCE S256 code_verifier가 저장된 code_challenge와 일치하는지 검증합니다."""
+    if not code_verifier or not PKCE_VERIFIER_PATTERN.match(code_verifier):
+        return False
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    computed_challenge = b64url_encode(digest)
+    return hmac.compare_digest(computed_challenge, expected_challenge)
+
+
+def _issue_oauth_token_pair(
+    db: Session,
+    *,
+    connection: OAuthConnection,
+    current_time: datetime.datetime,
+) -> dict[str, object]:
+    """OAuthConnection에 연결된 1시간 Access Token과 180일 Refresh Token 쌍을 발급합니다."""
+    raw_access = secrets.token_urlsafe(32)
+    raw_refresh = secrets.token_urlsafe(32)
+
+    access_row = OAuthToken(
+        connection_id=connection.id,
+        token_type="access",
+        token_hash=hash_oauth_secret(raw_access),
+        created_at=current_time,
+        expires_at=current_time + datetime.timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS),
+        revoked_at=None,
+        rotated_at=None,
+    )
+    refresh_row = OAuthToken(
+        connection_id=connection.id,
+        token_type="refresh",
+        token_hash=hash_oauth_secret(raw_refresh),
+        created_at=current_time,
+        expires_at=current_time + datetime.timedelta(days=REFRESH_TOKEN_TTL_DAYS),
+        revoked_at=None,
+        rotated_at=None,
+    )
+    db.add(access_row)
+    db.add(refresh_row)
+    return {
+        "access_token": raw_access,
+        "token_type": "Bearer",
+        "expires_in": ACCESS_TOKEN_TTL_SECONDS,
+        "refresh_token": raw_refresh,
+        "scope": connection.scope or "mcp",
+    }
+
+
+def exchange_authorization_code(
+    db: Session,
+    *,
+    auth_config: AuthConfig,
+    credentials: OAuthClientCredentials,
+    code: str | None,
+    redirect_uri: str | None,
+    code_verifier: str | None,
+    resource: str | None = None,
+    public_base_url: str | None = None,
+) -> dict[str, object]:
+    """1회용 Authorization Code와 PKCE verifier를 검증하고 Access/Refresh Token을 발급합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        auth_config: 현재 AuthConfig 설정
+        credentials: OAuth 클라이언트 ID 및 시크릿 묶음
+        code: 1회용 인가 코드 원문
+        redirect_uri: 인가 요청 시 사용한 리디렉션 URI
+        code_verifier: PKCE code_verifier 원문
+        resource: RFC 8707 대상 리소스 URI (선택)
+        public_base_url: 현재 서버의 공개 베이스 URL (선택)
+
+    Returns:
+        RFC 6749 토큰 응답 딕셔너리
+
+    Raises:
+        OAuthTokenError: 클라이언트 인증 실패(401) 또는 grant/PKCE 검증 실패(400)
+    """
+    current_time = utc_now_naive()
+    client_row = _verify_token_client_credentials(db, credentials=credentials)
+
+    cleaned_code = (code or "").strip()
+    if not cleaned_code:
+        raise OAuthTokenError("invalid_grant", "인가 코드(code)가 필요합니다.")
+
+    code_row = (
+        db.query(OAuthAuthorizationCode)
+        .filter(OAuthAuthorizationCode.code_hash == hash_oauth_secret(cleaned_code))
+        .first()
+    )
+    if code_row is None or code_row.client_id != client_row.client_id:
+        raise OAuthTokenError("invalid_grant", "유효하지 않은 인가 코드입니다.")
+
+    if code_row.used_at is not None or code_row.expires_at <= current_time:
+        raise OAuthTokenError("invalid_grant", "이미 사용되었거나 만료된 인가 코드입니다.")
+
+    cleaned_redirect_uri = (redirect_uri or "").strip()
+    if not cleaned_redirect_uri or cleaned_redirect_uri != code_row.redirect_uri:
+        raise OAuthTokenError("invalid_grant", "redirect_uri가 인가 요청과 일치하지 않습니다.")
+
+    if not _verify_pkce_s256(code_verifier, code_row.code_challenge):
+        raise OAuthTokenError("invalid_grant", "PKCE code_verifier 검증에 실패했습니다.")
+
+    if resource is not None and resource.strip():
+        cleaned_resource = resource.strip()
+        expected_resource = code_row.resource or (
+            f"{public_base_url.rstrip('/')}/mcp" if public_base_url else None
+        )
+        if expected_resource and cleaned_resource != expected_resource:
+            raise OAuthTokenError("invalid_target", "요청한 resource가 일치하지 않습니다.")
+
+    if auth_config.resolve_role(code_row.user_email) is None:
+        code_row.used_at = current_time
+        db.commit()
+        raise OAuthTokenError("invalid_grant", "화이트리스트에 등록되지 않은 사용자입니다.")
+
+    code_row.used_at = current_time
+    client_row.last_used_at = current_time
+
+    connection = OAuthConnection(
+        client_id=client_row.client_id,
+        user_email=code_row.user_email,
+        scope=code_row.scope or "mcp",
+        created_at=current_time,
+        last_used_at=current_time,
+        revoked_at=None,
+    )
+    db.add(connection)
+    db.flush()
+
+    token_payload = _issue_oauth_token_pair(db, connection=connection, current_time=current_time)
+    db.commit()
+    return token_payload
+
+
+def revoke_oauth_connection(
+    db: Session,
+    connection: OAuthConnection,
+    *,
+    current_time: datetime.datetime | None = None,
+) -> None:
+    """지정된 OAuthConnection과 소속된 모든 활성 토큰을 즉시 폐기합니다."""
+    revoked_at = current_time or utc_now_naive()
+    if connection.revoked_at is None:
+        connection.revoked_at = revoked_at
+    active_tokens = (
+        db.query(OAuthToken)
+        .filter(
+            OAuthToken.connection_id == connection.id,
+            OAuthToken.revoked_at.is_(None),
+        )
+        .all()
+    )
+    for token_row in active_tokens:
+        token_row.revoked_at = revoked_at
+
+
+def _ensure_whitelisted_connection(
+    db: Session,
+    *,
+    connection: OAuthConnection,
+    auth_config: AuthConfig,
+    current_time: datetime.datetime,
+) -> str | None:
+    """연결 소유자의 화이트리스트 역할을 확인하고 미등록 시 연결을 즉시 폐기합니다."""
+    role = auth_config.resolve_role(connection.user_email)
+    if role is None:
+        revoke_oauth_connection(db, connection, current_time=current_time)
+        db.commit()
+        return None
+    return role
+
+
+def refresh_oauth_token(
+    db: Session,
+    *,
+    auth_config: AuthConfig,
+    credentials: OAuthClientCredentials,
+    refresh_token: str | None,
+) -> dict[str, object]:
+    """Refresh Token Rotation·180일 슬라이딩 연장 및 재사용 탐지 시 연결 전체 폐기를 수행합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        auth_config: 현재 AuthConfig 설정
+        credentials: OAuth 클라이언트 ID 및 시크릿 묶음
+        refresh_token: 기존 Refresh Token 원문
+
+    Returns:
+        새로 발급된 RFC 6749 토큰 응답 딕셔너리
+
+    Raises:
+        OAuthTokenError: 클라이언트 인증 실패(401) 또는 토큰 무효·재사용·만료(400)
+    """
+    current_time = utc_now_naive()
+    client_row = _verify_token_client_credentials(db, credentials=credentials)
+
+    cleaned_refresh = (refresh_token or "").strip()
+    if not cleaned_refresh:
+        raise OAuthTokenError("invalid_grant", "refresh_token이 필요합니다.")
+
+    token_row = (
+        db.query(OAuthToken)
+        .filter(
+            OAuthToken.token_hash == hash_oauth_secret(cleaned_refresh),
+            OAuthToken.token_type == "refresh",
+        )
+        .first()
+    )
+    if token_row is None:
+        raise OAuthTokenError("invalid_grant", "유효하지 않은 refresh_token입니다.")
+
+    connection = token_row.connection
+    if connection is None or connection.client_id != client_row.client_id:
+        raise OAuthTokenError("invalid_grant", "클라이언트와 일치하지 않는 refresh_token입니다.")
+
+    # 이미 교체(회전)된 이전 Refresh Token 재사용 탐지 -> 탈취 시도로 간주하고 연결 전체 폐기
+    if token_row.rotated_at is not None:
+        revoke_oauth_connection(db, connection, current_time=current_time)
+        db.commit()
+        raise OAuthTokenError(
+            "invalid_grant",
+            "이미 사용된 refresh_token 재사용이 탐지되어 연결이 폐기되었습니다.",
+        )
+
+    if connection.revoked_at is not None or token_row.revoked_at is not None:
+        raise OAuthTokenError("invalid_grant", "이미 폐기된 refresh_token입니다.")
+
+    if token_row.expires_at <= current_time:
+        raise OAuthTokenError("invalid_grant", "만료된 refresh_token입니다.")
+
+    if (
+        _ensure_whitelisted_connection(
+            db,
+            connection=connection,
+            auth_config=auth_config,
+            current_time=current_time,
+        )
+        is None
+    ):
+        raise OAuthTokenError("invalid_grant", "화이트리스트에서 제거된 사용자의 연결입니다.")
+
+    token_row.rotated_at = current_time
+    token_row.revoked_at = current_time
+    connection.last_used_at = current_time
+    client_row.last_used_at = current_time
+
+    token_payload = _issue_oauth_token_pair(db, connection=connection, current_time=current_time)
+    db.commit()
+    return token_payload
+
+
+def revoke_oauth_token(
+    db: Session,
+    *,
+    token: str | None,
+    credentials: OAuthClientCredentials,
+) -> bool:
+    """RFC 7009에 따라 전달된 Access/Refresh Token 및 소속 OAuth 연결을 즉시 폐기합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        token: 폐기할 Access 또는 Refresh Token 원문
+        credentials: OAuth 클라이언트 ID 및 시크릿 묶음
+
+    Returns:
+        연결을 찾아 폐기했으면 True, 알 수 없거나 이미 폐기된 토큰이면 False
+
+    Raises:
+        OAuthTokenError: 클라이언트 인증 정보가 불일치할 때 401 invalid_client
+    """
+    cleaned_token = (token or "").strip()
+    if not cleaned_token:
+        return False
+
+    token_row = (
+        db.query(OAuthToken)
+        .filter(OAuthToken.token_hash == hash_oauth_secret(cleaned_token))
+        .first()
+    )
+    if token_row is None or token_row.connection is None:
+        return False
+
+    connection = token_row.connection
+    if credentials.client_id is not None and credentials.client_id.strip():
+        _verify_token_client_credentials(db, credentials=credentials)
+        if credentials.client_id.strip() != connection.client_id:
+            raise OAuthTokenError("invalid_client", "토큰 소유 클라이언트와 일치하지 않습니다.", status_code=401)
+    elif connection.client and connection.client.token_endpoint_auth_method == "client_secret_post":
+        if credentials.client_secret is not None:
+            _verify_token_client_credentials(
+                db,
+                credentials=OAuthClientCredentials(
+                    client_id=connection.client_id,
+                    client_secret=credentials.client_secret,
+                ),
+            )
+
+    revoke_oauth_connection(db, connection, current_time=utc_now_naive())
+    db.commit()
+    return True
+
+
+def authenticate_oauth_access_token(
+    db: Session,
+    *,
+    access_token: str | None,
+    auth_config: AuthConfig,
+) -> AuthContext | None:
+    """OAuth 2.1 Access Token을 검증하고 실시간 화이트리스트 역할을 상속한 AuthContext를 반환합니다.
+
+    화이트리스트에서 제거된 사용자의 토큰이면 소속 연결을 즉시 폐기하고 None을 반환합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        access_token: Authorization Bearer 헤더에서 추출한 Access Token 원문
+        auth_config: 현재 AuthConfig 설정
+
+    Returns:
+        유효한 토큰이면 AuthContext, 만료·폐기·미등록이면 None
+    """
+    cleaned_token = (access_token or "").strip()
+    if not cleaned_token:
+        return None
+
+    token_row = (
+        db.query(OAuthToken)
+        .filter(
+            OAuthToken.token_hash == hash_oauth_secret(cleaned_token),
+            OAuthToken.token_type == "access",
+        )
+        .first()
+    )
+    if token_row is None:
+        return None
+
+    current_time = utc_now_naive()
+    connection = token_row.connection
+    if (
+        connection is None
+        or connection.revoked_at is not None
+        or token_row.revoked_at is not None
+        or token_row.expires_at <= current_time
+    ):
+        return None
+
+    role = _ensure_whitelisted_connection(
+        db,
+        connection=connection,
+        auth_config=auth_config,
+        current_time=current_time,
+    )
+    if role is None:
+        return None
+
+    connection.last_used_at = current_time
+    if connection.client is not None:
+        connection.client.last_used_at = current_time
+    db.commit()
+
+    return AuthContext(
+        authenticated=True,
+        email=connection.user_email,
+        name=connection.user_email,
+        picture=None,
+        role=role,
+        auth_method="oauth_bearer",
+    )
