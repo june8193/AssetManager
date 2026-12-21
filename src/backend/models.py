@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, func, ForeignKey, Float, Date, Enum, UniqueConstraint, event
+from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, func, ForeignKey, Float, Date, Enum, UniqueConstraint, event
 from sqlalchemy.orm import relationship
 from .database import Base
 import datetime
@@ -529,6 +529,157 @@ class AuthSession(Base):
     )
     expires_at = Column(DateTime, index=True, nullable=False)
     revoked_at = Column(DateTime, nullable=True)
+
+
+def utc_now_naive() -> datetime.datetime:
+    """SQLite DateTime 컬럼과 호환되는 UTC naive 현재 시각을 반환합니다."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
+class OAuthClient(Base):
+    """OAuth 2.1 동적 등록(DCR) 및 Admin 사전 등록 클라이언트 모델입니다.
+
+    client_secret 원문은 저장하지 않고 SHA-256 해시만 보관합니다.
+
+    Attributes:
+        id (int): 내부 기본키
+        client_id (str): OAuth 클라이언트 식별자 (고유 인덱스)
+        client_secret_hash (str | None): client_secret의 SHA-256 해시
+        client_name (str): 클라이언트 표시 이름
+        redirect_uris_json (str): 허용된 리디렉션 URI 목록(JSON 배열 문자열)
+        is_dynamic (bool): 동적 클라이언트 등록(DCR) 여부
+        token_endpoint_auth_method (str): 토큰 엔드포인트 인증 방식 ('none' 또는 'client_secret_post')
+        created_by_email (str | None): 사전 등록한 관리자 이메일
+        created_at (datetime): 생성 시각 (UTC naive)
+        last_used_at (datetime | None): 마지막 사용 시각 (UTC naive)
+    """
+    __tablename__ = "oauth_clients"
+
+    id = Column(Integer, primary_key=True, index=True)
+    client_id = Column(String(128), unique=True, index=True, nullable=False)
+    client_secret_hash = Column(String(64), nullable=True)
+    client_name = Column(String(255), nullable=False)
+    redirect_uris_json = Column(Text, nullable=False)
+    is_dynamic = Column(Boolean, default=False, nullable=False, index=True)
+    token_endpoint_auth_method = Column(String(64), default="none", nullable=False)
+    created_by_email = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False, index=True)
+    last_used_at = Column(DateTime, nullable=True)
+
+    connections = relationship(
+        "OAuthConnection",
+        back_populates="client",
+        cascade="all, delete-orphan",
+    )
+
+
+class OAuthAuthorizationCode(Base):
+    """OAuth 2.1 1회용 인가 코드 모델입니다.
+
+    인가 코드 원문의 SHA-256 해시 및 PKCE S256 챌린지 정보를 저장합니다.
+
+    Attributes:
+        id (int): 기본키
+        code_hash (str): 인가 코드 원문의 SHA-256 해시 (고유 인덱스)
+        client_id (str): 연결된 OAuth 클라이언트 ID
+        user_email (str): 인가한 사용자의 정규화 이메일
+        redirect_uri (str): 인가 요청 시 검증된 리디렉션 URI
+        code_challenge (str): PKCE S256 code_challenge
+        code_challenge_method (str): PKCE 방식 (기본값 'S256')
+        resource (str | None): RFC 8707 대상 리소스 URI
+        scope (str | None): 승인된 스코프 문자열
+        created_at (datetime): 발급 시각 (UTC naive)
+        expires_at (datetime): 만료 시각 (UTC naive)
+        used_at (datetime | None): 사용 시각 (1회용 보장)
+    """
+    __tablename__ = "oauth_authorization_codes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code_hash = Column(String(64), unique=True, index=True, nullable=False)
+    client_id = Column(
+        String(128),
+        ForeignKey("oauth_clients.client_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    user_email = Column(String(255), index=True, nullable=False)
+    redirect_uri = Column(String(2048), nullable=False)
+    code_challenge = Column(String(128), nullable=False)
+    code_challenge_method = Column(String(16), default="S256", nullable=False)
+    resource = Column(String(1024), nullable=True)
+    scope = Column(String(512), nullable=True)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    expires_at = Column(DateTime, index=True, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+
+
+class OAuthConnection(Base):
+    """사용자별 승인된 OAuth 클라이언트 연결(Grant) 모델입니다.
+
+    Attributes:
+        id (int): 연결 고유 ID
+        client_id (str): 연결된 OAuth 클라이언트 ID
+        user_email (str): 연결 소유자 정규화 이메일
+        scope (str | None): 승인된 스코프
+        created_at (datetime): 연결 승인 시각 (UTC naive)
+        last_used_at (datetime | None): 마지막 토큰 사용 시각 (UTC naive)
+        revoked_at (datetime | None): 연결 폐기 시각 (NULL이면 활성)
+    """
+    __tablename__ = "oauth_connections"
+
+    id = Column(Integer, primary_key=True, index=True)
+    client_id = Column(
+        String(128),
+        ForeignKey("oauth_clients.client_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    user_email = Column(String(255), index=True, nullable=False)
+    scope = Column(String(512), nullable=True)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    last_used_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+
+    client = relationship("OAuthClient", back_populates="connections")
+    tokens = relationship(
+        "OAuthToken",
+        back_populates="connection",
+        cascade="all, delete-orphan",
+    )
+
+
+class OAuthToken(Base):
+    """OAuth 2.1 Access/Refresh 토큰 저장 모델입니다.
+
+    원문 토큰은 저장하지 않고 SHA-256 해시만 보관하며, Refresh Token 회전 및 재사용 탐지를 지원합니다.
+
+    Attributes:
+        id (int): 토큰 고유 ID
+        connection_id (int): 소속 OAuthConnection ID
+        token_type (str): 토큰 유형 ('access' 또는 'refresh')
+        token_hash (str): 원문 토큰의 SHA-256 해시 (고유 인덱스)
+        created_at (datetime): 발급 시각 (UTC naive)
+        expires_at (datetime): 만료 시각 (UTC naive)
+        revoked_at (datetime | None): 폐기 시각 (UTC naive)
+        rotated_at (datetime | None): Refresh Token 교체(회전) 시각 (재사용 탐지용)
+    """
+    __tablename__ = "oauth_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    connection_id = Column(
+        Integer,
+        ForeignKey("oauth_connections.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    token_type = Column(String(16), nullable=False)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
+    expires_at = Column(DateTime, index=True, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    rotated_at = Column(DateTime, nullable=True)
+
+    connection = relationship("OAuthConnection", back_populates="tokens")
 
 
 

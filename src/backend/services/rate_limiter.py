@@ -55,6 +55,7 @@ class SlidingWindowRateLimiter:
 
 _default_auth_rate_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=60.0)
 _default_mcp_rate_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=60.0)
+_default_oauth_rate_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=60.0)
 
 
 def get_auth_rate_limiter() -> SlidingWindowRateLimiter:
@@ -65,6 +66,11 @@ def get_auth_rate_limiter() -> SlidingWindowRateLimiter:
 def get_mcp_rate_limiter() -> SlidingWindowRateLimiter:
     """원격 /mcp 엔드포인트용 기본 Rate Limiter 인스턴스를 반환하는 FastAPI 의존성입니다."""
     return _default_mcp_rate_limiter
+
+
+def get_oauth_rate_limiter() -> SlidingWindowRateLimiter:
+    """OAuth 2.1 공개 엔드포인트용 기본 Rate Limiter 인스턴스를 반환하는 FastAPI 의존성입니다."""
+    return _default_oauth_rate_limiter
 
 
 def extract_client_ip(request: Request) -> str:
@@ -79,6 +85,20 @@ def extract_client_ip(request: Request) -> str:
     return "unknown"
 
 
+def _enforce_rate_limit(
+    request: Request,
+    limiter: SlidingWindowRateLimiter,
+    detail: str,
+) -> None:
+    """클라이언트 IP 기준 슬라이딩 윈도우 Rate Limit을 검사하고 초과 시 429를 발생시킵니다."""
+    client_ip = extract_client_ip(request)
+    if not limiter.allow(client_ip):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=detail,
+        )
+
+
 def require_auth_rate_limit(
     request: Request,
     limiter: SlidingWindowRateLimiter = Depends(get_auth_rate_limiter),
@@ -88,9 +108,24 @@ def require_auth_rate_limit(
     Raises:
         HTTPException: 허용 횟수 초과 시 429 Too Many Requests
     """
-    client_ip = extract_client_ip(request)
-    if not limiter.allow(client_ip):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="인증 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
-        )
+    _enforce_rate_limit(
+        request,
+        limiter,
+        "인증 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
+    )
+
+
+def require_oauth_rate_limit(
+    request: Request,
+    limiter: SlidingWindowRateLimiter = Depends(get_oauth_rate_limiter),
+) -> None:
+    """OAuth 2.1 공개 엔드포인트(/oauth/*)에 IP 기반 Rate Limiting을 적용하는 의존성입니다.
+
+    Raises:
+        HTTPException: 허용 횟수 초과 시 429 Too Many Requests
+    """
+    _enforce_rate_limit(
+        request,
+        limiter,
+        "OAuth 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
+    )

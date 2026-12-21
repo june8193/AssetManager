@@ -140,6 +140,7 @@ class AuthConfig:
     viewer_emails: list[str] = field(default_factory=list)
     mcp_api_key: str = ""
     dev_auth_bypass: bool = False
+    public_base_url: str = ""
 
     def __post_init__(self) -> None:
         """이메일 목록과 쿠키·TTL 설정값을 정규화합니다."""
@@ -152,6 +153,7 @@ class AuthConfig:
             self.session_ttl_days = 180
         self.session_cookie_secure = _parse_bool(self.session_cookie_secure, True)
         self.dev_auth_bypass = _parse_bool(self.dev_auth_bypass, False)
+        self.public_base_url = (self.public_base_url or "").strip()
 
     def resolve_role(self, email: str | None) -> Literal["admin", "viewer"] | None:
         """이메일 주소를 기반으로 현재 화이트리스트상의 역할을 판정합니다.
@@ -385,6 +387,7 @@ class Settings:
         auth_viewer_emails = auth_dict.get("viewer_emails", [])
         auth_mcp_api_key = auth_dict.get("mcp_api_key", "")
         auth_dev_bypass = auth_dict.get("dev_auth_bypass", False)
+        auth_public_base_url = auth_dict.get("public_base_url", "")
 
         # Auth 환경변수 오버라이드
         if (val := os.getenv("GOOGLE_CLIENT_ID")) is not None:
@@ -409,6 +412,8 @@ class Settings:
             auth_mcp_api_key = val
         if (val := os.getenv("DEV_AUTH_BYPASS")) is not None:
             auth_dev_bypass = val
+        if (val := os.getenv("PUBLIC_BASE_URL")) is not None:
+            auth_public_base_url = val
 
         auth_config = AuthConfig(
             google_client_id=auth_google_client_id,
@@ -422,6 +427,7 @@ class Settings:
             viewer_emails=auth_viewer_emails,
             mcp_api_key=auth_mcp_api_key,
             dev_auth_bypass=auth_dev_bypass,
+            public_base_url=auth_public_base_url,
         )
 
         return cls(

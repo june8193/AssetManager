@@ -46,6 +46,10 @@ SYSTEM_API_PREFIXES: tuple[str, ...] = (
     "/api/v1/system",
 )
 
+ADMIN_ONLY_API_PREFIXES: tuple[str, ...] = (
+    "/api/admin",
+)
+
 MCP_ALLOWED_POST_PATHS: frozenset[str] = frozenset({
     "/api/dashboard/refresh",
     "/api/system/db/query",
@@ -408,6 +412,12 @@ def enforce_rbac(method: str, path: str, auth_ctx: AuthContext) -> None:
     """
     if auth_ctx.role == "admin":
         return
+
+    if _matches_path_prefix(path, ADMIN_ONLY_API_PREFIXES):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="관리자(Admin) 권한이 필요한 엔드포인트입니다.",
+        )
 
     if auth_ctx.role == "mcp":
         if _matches_path_prefix(path, MCP_BLOCKED_PATH_PREFIXES):
