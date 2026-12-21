@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..config import AuthConfig, normalize_email
 from ..database import get_db
+from ..schemas.oauth import OAuthConnectionResponse, OAuthConnectionRevokeResponse
 from ..services.auth_service import AuthContext, get_auth_settings, resolve_auth_context
 from ..services.oauth_consent_view import render_consent_html
 from ..services.oauth_service import (
@@ -28,9 +29,11 @@ from ..services.oauth_service import (
     create_oauth_client,
     exchange_authorization_code,
     issue_authorization_code,
+    list_oauth_connections,
     parse_client_redirect_uris,
     refresh_oauth_token,
     resolve_public_base_url,
+    revoke_oauth_connection_by_id,
     revoke_oauth_token,
     sign_consent_csrf_token,
     validate_authorize_request,
@@ -449,3 +452,49 @@ def post_oauth_revoke(
             {"error": exc.error, "error_description": exc.description},
             status_code=exc.status_code,
         )
+
+
+def _require_authenticated_user_email(request: Request) -> str:
+    """현재 로그인한 사용자의 정규화 이메일을 반환합니다."""
+    auth_ctx: AuthContext | None = getattr(request.state, "auth", None)
+    if auth_ctx is None or not auth_ctx.authenticated or not auth_ctx.email:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="로그인이 필요합니다.",
+        )
+    return normalize_email(auth_ctx.email)
+
+
+@router.get("/api/oauth/connections", response_model=list[OAuthConnectionResponse])
+def list_my_oauth_connections(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> list[OAuthConnectionResponse]:
+    """현재 로그인한 사용자의 OAuth 연결 목록을 조회합니다."""
+    user_email = _require_authenticated_user_email(request)
+    rows = list_oauth_connections(db, user_email=user_email)
+    return [OAuthConnectionResponse(**row) for row in rows]
+
+
+@router.delete(
+    "/api/oauth/connections/{connection_id}",
+    response_model=OAuthConnectionRevokeResponse,
+)
+def revoke_my_oauth_connection(
+    connection_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> OAuthConnectionRevokeResponse:
+    """현재 로그인한 사용자 본인의 OAuth 연결을 즉시 해제합니다."""
+    user_email = _require_authenticated_user_email(request)
+    connection = revoke_oauth_connection_by_id(
+        db,
+        connection_id=connection_id,
+        user_email=user_email,
+    )
+    if connection is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="OAuth 연결을 찾을 수 없습니다.",
+        )
+    return OAuthConnectionRevokeResponse(status="revoked", id=connection.id)

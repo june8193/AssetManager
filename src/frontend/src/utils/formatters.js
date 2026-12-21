@@ -149,3 +149,23 @@ export const formatKoreanAmount = (val, {
     ? `${sign}${formatWithCommas(eok)}억 ${formatWithCommas(man)}만원`
     : `${sign}${formatWithCommas(eok)}억원`;
 };
+
+/**
+ * ISO 일시 문자열을 읽기 쉬운 로컬 날짜·시각 문자열로 변환합니다.
+ *
+ * @param {string|null|undefined} isoString - ISO 날짜 문자열
+ * @param {string} [emptyLabel='-'] - 값이 없을 때 표시할 문자열
+ * @returns {string}
+ */
+export const formatDateTime = (isoString, emptyLabel = '-') => {
+  if (!isoString) return emptyLabel;
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return date.toLocaleString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};

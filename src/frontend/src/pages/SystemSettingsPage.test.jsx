@@ -17,6 +17,8 @@ describe('SystemSettingsPage Component', () => {
       'POST /api/v1/system/settings/restore': mockSettingsData,
       'POST /api/v1/system/restart': { status: 'restarting', message: '서버 재시작 중' },
       'GET /api/v1/system/tasks/status': makeTaskStatus(),
+      'GET /api/admin/oauth-clients': [],
+      'GET /api/admin/oauth-connections': [],
       ...overrides,
     });
   };
@@ -310,6 +312,143 @@ describe('SystemSettingsPage Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /키 복사/i }));
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledWith('mcp_generated_once_token_9999');
+    });
+  });
+
+  it('사전 등록 OAuth 클라이언트 목록 조회, 생성(1회성 client_secret 복사) 및 삭제를 수행한다', async () => {
+    window.confirm = vi.fn(() => true);
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    let clients = [
+      {
+        id: 1,
+        client_id: 'client-existing-1',
+        client_name: 'Existing Client',
+        redirect_uris: ['https://example.com/cb'],
+        token_endpoint_auth_method: 'client_secret_post',
+        has_client_secret: true,
+        created_by_email: 'admin@example.com',
+        created_at: '2026-12-20T10:00:00',
+        last_used_at: null,
+      },
+    ];
+
+    installSettingsRoutes({
+      'GET /api/admin/oauth-clients': () => clients,
+      'POST /api/admin/oauth-clients': (req) => {
+        const created = {
+          id: 2,
+          client_id: 'client-new-2',
+          client_name: req.body.client_name,
+          redirect_uris: req.body.redirect_uris,
+          token_endpoint_auth_method: 'client_secret_post',
+          has_client_secret: true,
+          created_by_email: 'admin@example.com',
+          created_at: '2026-12-21T12:00:00',
+          last_used_at: null,
+          client_secret: 'sec_once_oauth_12345',
+        };
+        clients = [created, ...clients];
+        return { status: 201, body: created };
+      },
+      'DELETE /api/admin/oauth-clients/client-existing-1': () => {
+        clients = clients.filter((c) => c.client_id !== 'client-existing-1');
+        return { status: 'deleted', client_id: 'client-existing-1' };
+      },
+    });
+
+    renderWithProviders(<SystemSettingsPage />);
+
+    expect(await screen.findByText('Existing Client')).toBeInTheDocument();
+    expect(screen.getByText('client-existing-1')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/클라이언트 이름/i), {
+      target: { value: 'Custom Claude' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Redirect URI/i), {
+      target: { value: 'https://claude.ai/api/mcp/auth_callback' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /클라이언트 발급/i }));
+
+    expect(await screen.findByText('sec_once_oauth_12345')).toBeInTheDocument();
+    expect(screen.getByText('Custom Claude')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Secret 복사/i }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith('sec_once_oauth_12345');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Existing Client 삭제/i }));
+    expect(window.confirm).toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(screen.queryByText('Existing Client')).not.toBeInTheDocument();
+    });
+  });
+
+  it('전체 사용자 OAuth 연결 목록을 조회하고 임의 연결을 강제 해제한다', async () => {
+    window.confirm = vi.fn(() => true);
+    let connections = [
+      {
+        id: 11,
+        client_id: 'dcr-1',
+        client_name: 'Gemini Mobile',
+        is_dynamic: true,
+        user_email: 'viewer@example.com',
+        scope: 'mcp',
+        created_at: '2026-12-20T09:00:00',
+        last_used_at: '2026-12-21T10:30:00',
+        revoked_at: null,
+        is_revoked: false,
+      },
+      {
+        id: 12,
+        client_id: 'dcr-2',
+        client_name: 'Old App',
+        is_dynamic: true,
+        user_email: 'admin@example.com',
+        scope: 'mcp',
+        created_at: '2026-12-19T09:00:00',
+        last_used_at: null,
+        revoked_at: '2026-12-20T08:00:00',
+        is_revoked: true,
+      },
+    ];
+
+    installSettingsRoutes({
+      'GET /api/admin/oauth-connections': () => connections,
+      'DELETE /api/admin/oauth-connections/11': () => {
+        connections = connections.map((c) =>
+          c.id === 11 ? { ...c, is_revoked: true, revoked_at: '2026-12-21T14:00:00' } : c
+        );
+        return { status: 'revoked', id: 11 };
+      },
+    });
+
+    renderWithProviders(<SystemSettingsPage />);
+
+    expect(await screen.findByText('Gemini Mobile')).toBeInTheDocument();
+    expect(screen.getAllByText('viewer@example.com').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Old App')).toBeInTheDocument();
+
+    const revokeBtn = screen.getByRole('button', { name: /Gemini Mobile 강제 해제/i });
+    fireEvent.click(revokeBtn);
+
+    expect(window.confirm).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(
+        fakeHttp.requests.some(
+          (r) => r.method === 'DELETE' && r.pathname === '/api/admin/oauth-connections/11'
+        )
+      ).toBe(true);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Gemini Mobile 강제 해제/i })).not.toBeInTheDocument();
     });
   });
 });

@@ -9,15 +9,19 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import OAuthClient
+from ..schemas.oauth import OAuthConnectionResponse, OAuthConnectionRevokeResponse
 from ..services.auth_service import AuthContext
 from ..services.oauth_service import (
     OAuthValidationError,
     create_oauth_client,
+    list_oauth_connections,
     parse_client_redirect_uris,
+    revoke_oauth_connection_by_id,
 )
 
 
 router = APIRouter(prefix="/api/admin/oauth-clients", tags=["admin-oauth"])
+connections_router = APIRouter(prefix="/api/admin/oauth-connections", tags=["admin-oauth"])
 
 
 class AdminOAuthClientCreateRequest(BaseModel):
@@ -152,3 +156,32 @@ def delete_preregistered_oauth_client(
     db.delete(client_row)
     db.commit()
     return AdminOAuthClientDeleteResponse(status="deleted", client_id=client_id)
+
+
+@connections_router.get("", response_model=list[OAuthConnectionResponse])
+def list_all_oauth_connections(
+    _: AuthContext = Depends(_require_admin_context),
+    db: Session = Depends(get_db),
+) -> list[OAuthConnectionResponse]:
+    """전체 사용자의 OAuth 연결 목록을 조회합니다 (Admin 전용)."""
+    rows = list_oauth_connections(db, user_email=None)
+    return [OAuthConnectionResponse(**row) for row in rows]
+
+
+@connections_router.delete(
+    "/{connection_id}",
+    response_model=OAuthConnectionRevokeResponse,
+)
+def force_revoke_oauth_connection(
+    connection_id: int,
+    _: AuthContext = Depends(_require_admin_context),
+    db: Session = Depends(get_db),
+) -> OAuthConnectionRevokeResponse:
+    """임의의 사용자 OAuth 연결을 강제 해제합니다 (Admin 전용)."""
+    connection = revoke_oauth_connection_by_id(db, connection_id=connection_id)
+    if connection is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="OAuth 연결을 찾을 수 없습니다.",
+        )
+    return OAuthConnectionRevokeResponse(status="revoked", id=connection.id)

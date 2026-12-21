@@ -23,6 +23,7 @@ from ..schemas.settings import (
     SystemSettingsUpdateRequest,
 )
 from .auth_service import AuthContext, revoke_sessions_for_emails
+from .oauth_service import revoke_oauth_connections_for_emails
 from ...kiwoom.auth import KiwoomAuthManager
 
 
@@ -377,12 +378,13 @@ def _revoke_removed_whitelist_sessions(
     old_whitelist: AuthWhitelistEmails,
     new_whitelist: AuthWhitelistEmails,
 ) -> None:
-    """화이트리스트에서 제거된 이메일들의 활성 세션을 즉시 폐기합니다."""
+    """화이트리스트에서 제거된 이메일들의 활성 웹 세션 및 OAuth 연결을 즉시 폐기합니다."""
     if db is None:
         return
     removed_emails = old_whitelist.all_emails - new_whitelist.all_emails
     if removed_emails:
         revoke_sessions_for_emails(db, removed_emails)
+        revoke_oauth_connections_for_emails(db, removed_emails)
 
 
 def _backup_and_write_toml(filepath: Path, new_raw_toml: str) -> None:

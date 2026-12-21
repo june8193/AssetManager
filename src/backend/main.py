@@ -286,6 +286,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 # 모듈화된 라우터 연결
 app.include_router(auth.router)
 app.include_router(admin_oauth.router)
+app.include_router(admin_oauth.connections_router)
 app.include_router(oauth.router)
 app.include_router(changelog.router)
 app.include_router(client_logs.router)

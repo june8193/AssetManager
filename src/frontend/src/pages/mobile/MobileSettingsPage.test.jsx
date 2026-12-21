@@ -300,4 +300,96 @@ describe('MobileSettingsPage', () => {
     });
     expect(screen.getByRole('button', { name: /업데이트 확인/i })).toBeEnabled();
   });
+
+  it.each(['admin', 'viewer'])(
+    '%s 역할로 본인 OAuth 연결 목록(last_used_at)을 조회하고 연결 해제를 수행한다',
+    async (role) => {
+      window.confirm = vi.fn(() => true);
+      let connections = [
+        {
+          id: 21,
+          client_id: 'dcr-client-21',
+          client_name: 'Gemini App',
+          is_dynamic: true,
+          user_email: `${role}@example.com`,
+          scope: 'mcp',
+          created_at: '2026-12-20T09:00:00',
+          last_used_at: '2026-12-21T11:20:00',
+          revoked_at: null,
+          is_revoked: false,
+        },
+        {
+          id: 22,
+          client_id: 'dcr-client-22',
+          client_name: 'Legacy App',
+          is_dynamic: true,
+          user_email: `${role}@example.com`,
+          scope: 'mcp',
+          created_at: '2026-12-18T09:00:00',
+          last_used_at: null,
+          revoked_at: '2026-12-19T09:00:00',
+          is_revoked: true,
+        },
+      ];
+
+      fakeHttp = installFakeFetch({
+        'GET /api/auth/me': {
+          authenticated: true,
+          email: `${role}@example.com`,
+          role,
+        },
+        'GET /api/v1/system/tasks/status': makeTaskStatus(),
+        'GET /api/health': { status: 'ok' },
+        'GET /api/oauth/connections': () => connections,
+        'DELETE /api/oauth/connections/21': () => {
+          connections = connections.map((c) =>
+            c.id === 21 ? { ...c, is_revoked: true, revoked_at: '2026-12-21T15:00:00' } : c
+          );
+          return { status: 'revoked', id: 21 };
+        },
+      });
+
+      renderWithProviders(<MobileSettingsPage />);
+
+      expect(await screen.findByText('Gemini App')).toBeInTheDocument();
+      expect(screen.getByText('Legacy App')).toBeInTheDocument();
+      expect(screen.getByText(/사용 기록 없음/)).toBeInTheDocument();
+
+      const revokeBtn = screen.getByRole('button', { name: /Gemini App 연결 해제/i });
+      fireEvent.click(revokeBtn);
+
+      expect(window.confirm).toHaveBeenCalled();
+      await waitFor(() => {
+        expect(
+          fakeHttp.requests.some(
+            (r) => r.method === 'DELETE' && r.pathname === '/api/oauth/connections/21'
+          )
+        ).toBe(true);
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: /Gemini App 연결 해제/i })).not.toBeInTheDocument();
+      });
+    }
+  );
+
+  it('본인 OAuth 연결이 없거나 조회 실패 시 빈 상태 및 오류 메시지를 표시한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+      'GET /api/oauth/connections': [],
+    });
+
+    const { unmount } = renderWithProviders(<MobileSettingsPage />);
+    expect(await screen.findByText('연결된 OAuth 앱이 없습니다.')).toBeInTheDocument();
+    unmount();
+
+    fakeHttp.restore();
+    fakeHttp = installFakeFetch({
+      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+      'GET /api/oauth/connections': { status: 500, body: { detail: 'OAuth 연결 조회 실패' } },
+    });
+
+    renderWithProviders(<MobileSettingsPage />);
+    expect(await screen.findByText(/OAuth 연결 조회 실패/)).toBeInTheDocument();
+  });
 });

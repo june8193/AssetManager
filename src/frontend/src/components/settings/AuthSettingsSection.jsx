@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Shield, Save, Key, Copy, Check, UserPlus, X } from 'lucide-react';
 import { systemService } from '../../services/systemService';
 import { useAuth } from '../../contexts/AuthContext';
+import OAuthManagementSection from './OAuthManagementSection';
 
 /**
  * 이메일 화이트리스트(관리자/뷰어) 편집 섹션 컴포넌트
@@ -340,6 +341,8 @@ const AuthSettingsSection = ({ initialAuth, onSettingsUpdated, onSuccess, onErro
           </div>
         )}
       </div>
+
+      <OAuthManagementSection onSuccess={onSuccess} onError={onError} />
     </div>
   );
 };

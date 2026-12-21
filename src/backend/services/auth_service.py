@@ -410,6 +410,8 @@ def enforce_rbac(method: str, path: str, auth_ctx: AuthContext) -> None:
             return
         if upper_method == "POST" and path in VIEWER_ALLOWED_POST_PATHS:
             return
+        if upper_method == "DELETE" and path.startswith("/api/oauth/connections/"):
+            return
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="뷰어(Viewer) 권한으로는 읽기 및 시뮬레이션 계산 외 작업을 수행할 수 없습니다.",

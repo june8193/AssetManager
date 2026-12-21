@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Eye, EyeOff, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ChevronRight, Eye, EyeOff, Link2, LogOut, RefreshCw, ShieldCheck, Unlink } from 'lucide-react';
 import LegalLinks from '../../components/legal/LegalLinks';
 import { useAuth } from '../../contexts/AuthContext';
 import { useMasking } from '../../contexts/MaskingContext';
 import { usePwaUpdate } from '../../contexts/PwaUpdateContext';
 import { apiClient } from '../../services/apiClient';
+import { oauthService } from '../../services/oauthService';
 import { systemService } from '../../services/systemService';
+import { formatDateTime } from '../../utils/formatters';
 
 const UPDATE_STATUS_META = {
   checking: { className: 'text-[#3182F6]', label: () => '확인 중...' },
@@ -45,6 +47,40 @@ export default function MobileSettingsPage() {
   const [lastChecked, setLastChecked] = useState(null);
   const [isChecking, setIsChecking] = useState(false);
 
+  const [oauthConnections, setOauthConnections] = useState([]);
+  const [oauthLoading, setOauthLoading] = useState(true);
+  const [oauthError, setOauthError] = useState(null);
+  const [revokingId, setRevokingId] = useState(null);
+
+  const loadOAuthConnections = useCallback(async () => {
+    setOauthLoading(true);
+    setOauthError(null);
+    try {
+      const items = await oauthService.getMyConnections();
+      setOauthConnections(Array.isArray(items) ? items : []);
+    } catch (err) {
+      setOauthError(err?.data?.detail || err?.message || 'OAuth 연결 목록을 불러오지 못했습니다.');
+    } finally {
+      setOauthLoading(false);
+    }
+  }, []);
+
+  const handleRevokeOAuthConnection = async (conn) => {
+    const confirmed = window.confirm(`'${conn.client_name}' 앱과의 연결을 해제하시겠습니까?`);
+    if (!confirmed) return;
+
+    try {
+      setRevokingId(conn.id);
+      setOauthError(null);
+      await oauthService.revokeMyConnection(conn.id);
+      await loadOAuthConnections();
+    } catch (err) {
+      setOauthError(err?.data?.detail || err?.message || 'OAuth 연결 해제 중 오류가 발생했습니다.');
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
   const checkServerHealth = useCallback(async () => {
     setIsChecking(true);
     const startTime = performance.now();
@@ -72,7 +108,8 @@ export default function MobileSettingsPage() {
 
   useEffect(() => {
     checkServerHealth();
-  }, [checkServerHealth]);
+    loadOAuthConnections();
+  }, [checkServerHealth, loadOAuthConnections]);
 
   const formatLastCheckedTime = (date) => {
     if (!date) return '-';
@@ -270,7 +307,79 @@ export default function MobileSettingsPage() {
         />
       </section>
 
-      {/* 4. 계정 및 로그아웃 */}
+      {/* 4. 연결된 OAuth 앱 관리 */}
+      <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Link2 className="w-4 h-4 text-[#3182F6]" />
+            <h2 className="text-[15px] font-bold text-[#191F28]">연결된 OAuth 앱</h2>
+          </div>
+          <button
+            type="button"
+            onClick={loadOAuthConnections}
+            disabled={oauthLoading}
+            className="text-[11px] font-semibold text-[#3182F6] hover:underline disabled:opacity-50"
+          >
+            새로고침
+          </button>
+        </div>
+
+        {oauthError && (
+          <div className="p-2.5 rounded-xl bg-[#FFF0F1] text-[#F04452] text-xs">
+            {oauthError}
+          </div>
+        )}
+
+        {oauthLoading ? (
+          <div className="text-xs text-[#8B95A1] py-2">OAuth 연결 목록을 불러오는 중...</div>
+        ) : oauthConnections.length === 0 ? (
+          <div className="text-xs text-[#8B95A1] py-2">연결된 OAuth 앱이 없습니다.</div>
+        ) : (
+          <ul className="space-y-2">
+            {oauthConnections.map((conn) => (
+              <li
+                key={conn.id}
+                className="p-3 rounded-xl bg-[#F9FAFB] border border-[#E5E8EB]/80 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-bold text-[#191F28] truncate">
+                      {conn.client_name}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                        conn.is_revoked
+                          ? 'bg-[#E5E8EB] text-[#6B7684]'
+                          : 'bg-[#E8F8F2] text-[#00A870]'
+                      }`}
+                    >
+                      {conn.is_revoked ? '폐기됨' : '활성'}
+                    </span>
+                  </div>
+                  {!conn.is_revoked && (
+                    <button
+                      type="button"
+                      aria-label={`${conn.client_name} 연결 해제`}
+                      disabled={revokingId === conn.id}
+                      onClick={() => handleRevokeOAuthConnection(conn)}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF0F1] hover:bg-[#FFE2E4] text-[#F04452] text-[11px] font-semibold shrink-0 disabled:opacity-50"
+                    >
+                      <Unlink className="w-3 h-3" />
+                      연결 해제
+                    </button>
+                  )}
+                </div>
+                <div className="text-[11px] text-[#6B7684] space-y-0.5">
+                  <div>생성: {formatDateTime(conn.created_at)}</div>
+                  <div>마지막 사용: {formatDateTime(conn.last_used_at, '사용 기록 없음')}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* 5. 계정 및 로그아웃 */}
       <section className="bg-white border border-[#E5E8EB]/60 rounded-2xl p-5 space-y-3">
         <h2 className="text-[15px] font-bold text-[#191F28]">계정 및 세션</h2>
         {user?.email && (

@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from fastapi import Request
 from sqlalchemy.orm import Session
 
-from ..config import AuthConfig
+from ..config import AuthConfig, normalize_email
 from ..models import (
     OAuthAuthorizationCode,
     OAuthClient,
@@ -950,3 +950,121 @@ def authenticate_oauth_access_token(
         role=role,
         auth_method="oauth_bearer",
     )
+
+
+def _filter_connection_query_by_email(query, user_email: str | None):
+    """user_email이 지정된 경우 정규화된 이메일로 OAuthConnection 쿼리를 필터링합니다."""
+    if user_email is None:
+        return query, True
+    normalized = normalize_email(user_email)
+    if not normalized:
+        return query, False
+    return query.filter(OAuthConnection.user_email == normalized), True
+
+
+def list_oauth_connections(
+    db: Session,
+    *,
+    user_email: str | None = None,
+) -> list[dict[str, object]]:
+    """사용자 또는 전체 OAuth 연결 목록을 클라이언트 이름과 함께 조회합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        user_email: 특정 사용자 이메일로 필터링할 경우 전달 (None이면 전체 조회)
+
+    Returns:
+        연결 메타데이터 딕셔너리 목록 (최신 생성순)
+    """
+    query = db.query(OAuthConnection, OAuthClient.client_name, OAuthClient.is_dynamic).join(
+        OAuthClient,
+        OAuthConnection.client_id == OAuthClient.client_id,
+    )
+    query, is_valid = _filter_connection_query_by_email(query, user_email)
+    if not is_valid:
+        return []
+
+    rows = query.order_by(OAuthConnection.created_at.desc(), OAuthConnection.id.desc()).all()
+    return [
+        {
+            "id": conn.id,
+            "client_id": conn.client_id,
+            "client_name": client_name,
+            "is_dynamic": bool(is_dynamic),
+            "user_email": conn.user_email,
+            "scope": conn.scope or "mcp",
+            "created_at": conn.created_at,
+            "last_used_at": conn.last_used_at,
+            "revoked_at": conn.revoked_at,
+            "is_revoked": conn.revoked_at is not None,
+        }
+        for conn, client_name, is_dynamic in rows
+    ]
+
+
+def revoke_oauth_connection_by_id(
+    db: Session,
+    *,
+    connection_id: int,
+    user_email: str | None = None,
+) -> OAuthConnection | None:
+    """연결 ID로 OAuthConnection과 소속 활성 토큰을 즉시 폐기합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        connection_id: 폐기할 연결 ID
+        user_email: 본인 소유 검증이 필요한 경우 사용자 이메일 전달
+
+    Returns:
+        폐기된 OAuthConnection 객체, 대상이 없거나 소유자가 다르면 None
+    """
+    query = db.query(OAuthConnection).filter(OAuthConnection.id == connection_id)
+    query, is_valid = _filter_connection_query_by_email(query, user_email)
+    if not is_valid:
+        return None
+
+    connection = query.first()
+    if connection is None:
+        return None
+
+    revoke_oauth_connection(db, connection, current_time=utc_now_naive())
+    db.commit()
+    db.refresh(connection)
+    return connection
+
+
+def revoke_oauth_connections_for_emails(
+    db: Session,
+    emails: set[str] | list[str],
+    now: datetime.datetime | None = None,
+) -> int:
+    """지정된 이메일 목록에 속한 모든 활성 OAuth 연결과 토큰을 연쇄적으로 즉시 폐기합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        emails: OAuth 연결을 폐기할 이메일 목록
+        now: 폐기 기준 시각 (테스트 주입용)
+
+    Returns:
+        폐기 처리된 활성 OAuthConnection 레코드 수
+    """
+    normalized = {normalize_email(e) for e in emails if isinstance(e, str) and normalize_email(e)}
+    if not normalized:
+        return 0
+
+    current_time = now or utc_now_naive()
+    active_connections = (
+        db.query(OAuthConnection)
+        .filter(
+            OAuthConnection.user_email.in_(normalized),
+            OAuthConnection.revoked_at.is_(None),
+        )
+        .all()
+    )
+    if not active_connections:
+        return 0
+
+    for conn in active_connections:
+        revoke_oauth_connection(db, conn, current_time=current_time)
+    db.commit()
+    return len(active_connections)
