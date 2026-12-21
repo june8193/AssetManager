@@ -5,6 +5,35 @@
 
 ---
 
+## [2.19.0] - 2026-12-21
+
+### Added
+- **원격 Streamable HTTP `/mcp` 엔드포인트 내장 및 인프로세스 22개 도구 연결** ([상세 스펙](.backlog/done/mcp-remote-oauth-2-1/spec.md))
+  - 단일 포트 FastAPI 백엔드에 Streamable HTTP `/mcp` 엔드포인트를 내장하고 lifespan 세션 매니저와 연동, SPA fallback에서 `/mcp`·`/oauth`·`/.well-known` 경로 제외 및 IP 기반 rate-limit 적용
+  - `InProcessAssetQueryAdapter` 및 `ContextVar` 주입을 통해 루프백 HTTP 없이 기존 22개 MCP 도구(자산·통계·시장·지출·성과·리스크 18종 + 시스템 DB·로그 4종)를 직접 호출하도록 연결
+- **MCP 표준 OAuth 2.1 인증 서버 및 병행 인증·역할 상속 구현** ([상세 스펙](.backlog/done/mcp-remote-oauth-2-1/spec.md))
+  - OAuth 클라이언트·인가 코드·연결·토큰 DB 모델 및 Alembic 마이그레이션 추가 (모든 시크릿/토큰은 SHA-256 해시로만 저장)
+  - `PUBLIC_BASE_URL` 설정(미설정 시 `google_redirect_uri` origin 또는 프록시 헤더 fallback) 기반 `GET /.well-known/oauth-protected-resource` (RFC 9728) 및 `GET /.well-known/oauth-authorization-server` (RFC 8414) Discovery 제공
+  - 동적 클라이언트 등록(`POST /oauth/register`, RFC 7591, 24시간 미사용 정리·rate-limit) 및 Admin 전용 사전 등록 클라이언트 관리 API(`/api/admin/oauth-clients`, 1회성 `client_secret` 발급) 구현
+  - `GET/POST /oauth/authorize` PKCE(`S256`)·`redirect_uri`·`resource` 검증, Google OAuth 안전한 `next` 복귀(`DEV_AUTH_BYPASS` 호환), CSRF 검증 HTML 권한 동의 화면 및 5분 만료 1회용 코드 발급 구현
+  - `POST /oauth/token`(1시간 Access Token, 180일 슬라이딩 Refresh Token Rotation 및 재사용 탐지 시 연결 전체 즉시 폐기) 및 `POST /oauth/revoke` (RFC 7009) 구현
+  - `/mcp`에서 `auth.mcp_api_key`와 OAuth Access Token 병행 인증, 미인증·만료 시 `WWW-Authenticate: Bearer resource_metadata="..."` 401 챌린지, 매 요청 실시간 화이트리스트 역할 상속(`viewer`는 시스템 DB·로그 4종만 차단, `refresh_market_prices` 포함 나머지 18종 허용) 적용
+- **OAuth 연결 관리 API, 화이트리스트 연쇄 폐기 및 데스크탑·모바일 설정 UI 추가** ([상세 스펙](.backlog/done/mcp-remote-oauth-2-1/spec.md))
+  - 로그인 사용자 본인 연결 조회·해제 API(`/api/oauth/connections`) 및 Admin 전용 전체 사용자 연결 조회·강제 해제 API(`/api/admin/oauth-connections`) 구현
+  - 화이트리스트(`admin_emails` / `viewer_emails`)에서 이메일 제거 시 웹 세션과 함께 활성 OAuth 연결도 연쇄 폐기하도록 연동
+  - 데스크탑 시스템 설정(Admin 전용)에 사전 등록 OAuth 클라이언트 발급(1회성 시크릿 복사)·목록·삭제 및 전체 사용자 연결 관리 UI 추가, 모바일 설정(`/m/settings`)에 본인 OAuth 연결 목록(`last_used_at` 표시)·해제 UI 추가
+
+### Changed
+- **MCP 연동 및 운영 가이드 원격 `/mcp`·OAuth 2.1 기준 갱신**
+  - `mcp_config_guide.md` 및 `docs/guides/tailscale-funnel-cutover-guide.md`를 원격 `/mcp` URL·OAuth 2.1·`Authorization: Bearer <mcp_api_key>` 방식으로 갱신
+
+### Removed
+- **레거시 로컬 stdio MCP 실행 경로 및 REST `/api/*` `X-API-Key` 인증 제거** ([상세 스펙](.backlog/done/mcp-remote-oauth-2-1/spec.md))
+  - `src/mcp/main.py`의 로컬 stdio 진입점(`mcp.run()`) 및 `HttpAssetQueryAdapter`의 `X-API-Key` 헤더 전송 로직 제거
+  - REST `/api/*`에서 OAuth Bearer 토큰 및 `X-API-Key` 인증 경로를 제거해 세션 쿠키 전용으로 격리
+
+---
+
 ## [2.18.0] - 2026-12-19
 
 ### Added
