@@ -30,7 +30,7 @@ from ..services.auth_service import (
     resolve_auth_context,
     revoke_session_by_token,
     sign_oauth_state_payload,
-    verify_oauth_state_payload,
+    verify_oauth_state_with_next,
 )
 from ..services.rate_limiter import require_auth_rate_limit
 
@@ -178,6 +178,7 @@ def _require_google_oauth_config(
 
 @router.get("/google/login")
 def google_oauth_login(
+    next: str | None = None,
     auth_config: AuthConfig = Depends(get_auth_settings),
 ) -> RedirectResponse:
     """PKCE 및 서명된 state 쿠키를 생성하고 Google OAuth 인가 페이지로 리다이렉트합니다."""
@@ -189,6 +190,7 @@ def google_oauth_login(
         state=state,
         code_verifier=code_verifier,
         secret=auth_config.oauth_state_secret.strip(),
+        next_path=next,
     )
     authorize_url = build_google_authorize_url(
         auth_config=auth_config,
@@ -248,16 +250,17 @@ async def google_oauth_callback(
         )
 
     signed_cookie = request.cookies.get(OAUTH_STATE_COOKIE_NAME)
-    code_verifier = verify_oauth_state_payload(
+    verified_state = verify_oauth_state_with_next(
         cookie_value=signed_cookie,
         expected_state=state,
         secret=auth_config.oauth_state_secret.strip(),
     )
-    if not code_verifier:
+    if not verified_state:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="OAuth state가 유효하지 않거나 만료되었습니다.",
         )
+    code_verifier, next_path = verified_state
 
     try:
         token_data = await oauth_client.exchange_code(
@@ -298,7 +301,7 @@ async def google_oauth_callback(
         ttl_days=auth_config.session_ttl_days,
     )
 
-    redirect = RedirectResponse(url="/", status_code=status.HTTP_302_FOUND)
+    redirect = RedirectResponse(url=next_path, status_code=status.HTTP_302_FOUND)
     _clear_oauth_state_cookie(redirect, auth_config.session_cookie_secure)
     redirect.set_cookie(
         key=auth_config.session_cookie_name,

@@ -12,7 +12,7 @@ import secrets
 import sys
 import time
 from typing import Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
@@ -502,12 +502,12 @@ def require_api_auth(
     return auth_ctx
 
 
-def _b64url_encode(data: bytes) -> str:
+def b64url_encode(data: bytes) -> str:
     """패딩 없는 Base64URL 문자열로 인코딩합니다."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def _b64url_decode(encoded: str) -> bytes:
+def b64url_decode(encoded: str) -> bytes:
     """패딩 없는 Base64URL 문자열을 디코딩합니다."""
     padding = "=" * (-len(encoded) % 4)
     return base64.urlsafe_b64decode((encoded + padding).encode("ascii"))
@@ -521,8 +521,100 @@ def create_pkce_pair() -> tuple[str, str]:
     """
     code_verifier = secrets.token_urlsafe(64)
     digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
-    code_challenge = _b64url_encode(digest)
+    code_challenge = b64url_encode(digest)
     return code_verifier, code_challenge
+
+
+def sanitize_next_path(next_path: str | None) -> str:
+    """Google 로그인 완료 후 복귀할 내부 상대 경로를 검증하고 안전하지 않으면 '/'를 반환합니다.
+
+    오픈 리디렉션 방지를 위해 '/' 또는 '/oauth/authorize?...' 형태만 허용하며,
+    외부 URL, 프로토콜 상대 URL('//...'), 백슬래시, 제어문자를 차단합니다.
+
+    Args:
+        next_path: 쿼리 파라미터 또는 쿠키에서 전달된 복귀 경로 문자열
+
+    Returns:
+        검증된 안전한 내부 상대 경로 (안전하지 않으면 '/')
+    """
+    if not isinstance(next_path, str):
+        return "/"
+    cleaned = next_path.strip()
+    if not cleaned or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        return "/"
+    if "\\" in cleaned or not cleaned.startswith("/") or cleaned.startswith("//"):
+        return "/"
+
+    parsed = urlsplit(cleaned)
+    if parsed.scheme or parsed.netloc:
+        return "/"
+
+    if cleaned == "/" or parsed.path == "/oauth/authorize":
+        return cleaned
+    return "/"
+
+
+def sign_signed_json_token(
+    payload: dict[str, object],
+    secret: str,
+    ttl_seconds: int,
+    now_ts: int | None = None,
+) -> str:
+    """만료 시각(exp)을 포함한 JSON 페이로드를 HMAC-SHA256으로 서명한 토큰을 생성합니다.
+
+    Args:
+        payload: 서명할 JSON 직렬화 가능 딕셔너리
+        secret: 서명용 HMAC 비밀키
+        ttl_seconds: 토큰 유효 시간(초)
+        now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+
+    Returns:
+        `<base64url_payload>.<base64url_signature>` 형식 문자열
+    """
+    issued_at = int(time.time()) if now_ts is None else int(now_ts)
+    token_payload = {**payload, "exp": issued_at + ttl_seconds}
+    payload_b64 = b64url_encode(json.dumps(token_payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload_b64}.{b64url_encode(sig)}"
+
+
+def verify_signed_json_token(
+    token: str | None,
+    secret: str,
+    now_ts: int | None = None,
+) -> dict[str, object] | None:
+    """HMAC-SHA256으로 서명된 JSON 토큰의 서명과 만료 시각(exp)을 검증해 페이로드를 반환합니다.
+
+    Args:
+        token: 검증할 서명 토큰 문자열
+        secret: 서명 검증용 HMAC 비밀키
+        now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+
+    Returns:
+        유효한 토큰이면 페이로드 딕셔너리, 실패 시 None
+    """
+    if not token or not secret or "." not in token:
+        return None
+    try:
+        payload_b64, sig_b64 = token.split(".", 1)
+        expected_sig = hmac.new(
+            secret.encode("utf-8"),
+            payload_b64.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        if not hmac.compare_digest(sig_b64, b64url_encode(expected_sig)):
+            return None
+
+        payload = json.loads(b64url_decode(payload_b64).decode("utf-8"))
+        if not isinstance(payload, dict):
+            return None
+
+        current_ts = int(time.time()) if now_ts is None else int(now_ts)
+        if int(payload.get("exp", 0)) < current_ts:
+            return None
+        return payload
+    except Exception:
+        return None
 
 
 def sign_oauth_state_payload(
@@ -530,27 +622,66 @@ def sign_oauth_state_payload(
     code_verifier: str,
     secret: str,
     now_ts: int | None = None,
+    next_path: str | None = None,
 ) -> str:
-    """OAuth state와 PKCE code_verifier를 HMAC-SHA256으로 서명한 쿠키 값을 생성합니다.
+    """OAuth state, PKCE code_verifier 및 안전한 next 경로를 HMAC-SHA256으로 서명한 쿠키 값을 생성합니다.
 
     Args:
         state: CSRF 방지용 state 문자열
         code_verifier: PKCE code_verifier 원문
         secret: 서명용 HMAC 비밀키
         now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+        next_path: 로그인 완료 후 복귀할 내부 상대 경로
 
     Returns:
         `<base64url_payload>.<base64url_signature>` 형식 문자열
     """
-    issued_at = int(time.time()) if now_ts is None else int(now_ts)
-    payload = {
+    safe_next = sanitize_next_path(next_path)
+    payload: dict[str, object] = {
         "state": state,
         "code_verifier": code_verifier,
-        "exp": issued_at + OAUTH_STATE_TTL_SECONDS,
     }
-    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    sig = hmac.new(secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).digest()
-    return f"{payload_b64}.{_b64url_encode(sig)}"
+    if safe_next != "/":
+        payload["next"] = safe_next
+    return sign_signed_json_token(
+        payload=payload,
+        secret=secret,
+        ttl_seconds=OAUTH_STATE_TTL_SECONDS,
+        now_ts=now_ts,
+    )
+
+
+def verify_oauth_state_with_next(
+    cookie_value: str | None,
+    expected_state: str | None,
+    secret: str,
+    now_ts: int | None = None,
+) -> tuple[str, str] | None:
+    """서명된 OAuth state 쿠키를 검증하고 (code_verifier, 안전한 next 경로)를 반환합니다.
+
+    Args:
+        cookie_value: 요청 쿠키에서 추출한 서명 문자열
+        expected_state: 콜백 쿼리 파라미터로 전달된 state
+        secret: 서명 검증용 HMAC 비밀키
+        now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+
+    Returns:
+        검증 성공 시 (code_verifier, 안전한 next 경로) 튜플, 실패 시 None
+    """
+    if not expected_state:
+        return None
+    payload = verify_signed_json_token(cookie_value, secret=secret, now_ts=now_ts)
+    if payload is None:
+        return None
+
+    stored_state = payload.get("state")
+    code_verifier = payload.get("code_verifier")
+    if not isinstance(stored_state, str) or not isinstance(code_verifier, str):
+        return None
+    if not hmac.compare_digest(stored_state, expected_state):
+        return None
+    safe_next = sanitize_next_path(payload.get("next") if isinstance(payload.get("next"), str) else None)
+    return code_verifier, safe_next
 
 
 def verify_oauth_state_payload(
@@ -570,37 +701,13 @@ def verify_oauth_state_payload(
     Returns:
         검증 성공 시 code_verifier 문자열, 실패 시 None
     """
-    if not cookie_value or not expected_state or not secret or "." not in cookie_value:
-        return None
-
-    try:
-        payload_b64, sig_b64 = cookie_value.split(".", 1)
-        expected_sig = hmac.new(
-            secret.encode("utf-8"),
-            payload_b64.encode("ascii"),
-            hashlib.sha256,
-        ).digest()
-        if not hmac.compare_digest(sig_b64, _b64url_encode(expected_sig)):
-            return None
-
-        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
-        if not isinstance(payload, dict):
-            return None
-
-        current_ts = int(time.time()) if now_ts is None else int(now_ts)
-        exp = int(payload.get("exp", 0))
-        if exp < current_ts:
-            return None
-
-        stored_state = payload.get("state")
-        code_verifier = payload.get("code_verifier")
-        if not isinstance(stored_state, str) or not isinstance(code_verifier, str):
-            return None
-        if not hmac.compare_digest(stored_state, expected_state):
-            return None
-        return code_verifier
-    except Exception:
-        return None
+    verified = verify_oauth_state_with_next(
+        cookie_value=cookie_value,
+        expected_state=expected_state,
+        secret=secret,
+        now_ts=now_ts,
+    )
+    return verified[0] if verified is not None else None
 
 
 def build_google_authorize_url(

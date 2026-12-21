@@ -1,22 +1,32 @@
 # -*- coding: utf-8 -*-
 """OAuth 2.1 Discovery, 클라이언트 등록 및 토큰 관리 서비스 모듈입니다."""
 
+from dataclasses import dataclass
 import datetime
 import hashlib
+import hmac
 import json
+import re
 import secrets
+import time
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Request
 from sqlalchemy.orm import Session
 
 from ..config import AuthConfig
-from ..models import OAuthClient, utc_now_naive
+from ..models import OAuthAuthorizationCode, OAuthClient, utc_now_naive
+from .auth_service import sign_signed_json_token, verify_signed_json_token
 
 
 DCR_UNUSED_TTL_HOURS = 24
+AUTHORIZATION_CODE_TTL_MINUTES = 5
+CONSENT_CSRF_COOKIE_NAME = "assetmanager_oauth_consent_csrf"
+CONSENT_CSRF_TTL_SECONDS = 600
 ALLOWED_LOCALHOST_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1"})
+ALLOWED_OAUTH_SCOPES: frozenset[str] = frozenset({"mcp"})
+PKCE_CHALLENGE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
 TokenEndpointAuthMethod = Literal["none", "client_secret_post"]
 ALLOWED_AUTH_METHODS: frozenset[str] = frozenset({"none", "client_secret_post"})
 
@@ -28,6 +38,50 @@ class OAuthValidationError(Exception):
         super().__init__(description)
         self.error = error
         self.description = description
+
+
+class OAuthAuthorizeRedirectError(Exception):
+    """client_id와 redirect_uri 검증 후 클라이언트로 에러를 리디렉션해야 할 때 발생하는 예외입니다."""
+
+    def __init__(
+        self,
+        error: str,
+        description: str,
+        redirect_uri: str,
+        state: str | None = None,
+    ) -> None:
+        super().__init__(description)
+        self.error = error
+        self.description = description
+        self.redirect_uri = redirect_uri
+        self.state = state
+
+
+@dataclass(frozen=True)
+class AuthorizeRequestParams:
+    """OAuth 2.1 인가 엔드포인트로 전달되는 원시 요청 파라미터 묶음입니다."""
+
+    client_id: str | None = None
+    redirect_uri: str | None = None
+    response_type: str | None = None
+    code_challenge: str | None = None
+    code_challenge_method: str | None = None
+    state: str | None = None
+    resource: str | None = None
+    scope: str | None = None
+
+
+@dataclass(frozen=True)
+class ValidatedAuthorizeParams:
+    """검증된 OAuth 2.1 인가 요청 파라미터 집합입니다."""
+
+    client: OAuthClient
+    redirect_uri: str
+    code_challenge: str
+    code_challenge_method: str
+    state: str | None
+    resource: str | None
+    scope: str
 
 
 def hash_oauth_secret(raw_value: str) -> str:
@@ -229,3 +283,248 @@ def parse_client_redirect_uris(client_row: OAuthClient) -> list[str]:
     except (json.JSONDecodeError, TypeError):
         pass
     return []
+
+
+def build_oauth_redirect_url(redirect_uri: str, params: dict[str, str | None]) -> str:
+    """redirect_uri의 기존 쿼리 파라미터를 유지하면서 OAuth 응답 파라미터를 추가합니다."""
+    parsed = urlsplit(redirect_uri)
+    query_items = parse_qsl(parsed.query, keep_blank_values=True)
+    for key, value in params.items():
+        if value is not None:
+            query_items.append((key, value))
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query_items), ""))
+
+
+def _normalize_scope(raw_scope: str | None) -> str:
+    """요청된 scope 문자열을 검증하고 정규화합니다."""
+    if raw_scope is None or not raw_scope.strip():
+        return "mcp"
+    tokens = [token for token in raw_scope.strip().split() if token]
+    if not tokens or any(token not in ALLOWED_OAUTH_SCOPES for token in tokens):
+        raise ValueError("지원하지 않는 scope가 포함되어 있습니다.")
+    deduped: list[str] = []
+    for token in tokens:
+        if token not in deduped:
+            deduped.append(token)
+    return " ".join(deduped)
+
+
+def validate_authorize_request(
+    db: Session,
+    *,
+    params: AuthorizeRequestParams,
+    public_base_url: str,
+) -> ValidatedAuthorizeParams:
+    """OAuth 2.1 인가 요청 파라미터를 검증합니다.
+
+    client_id 또는 redirect_uri 불일치 시 리디렉션 불가 오류(OAuthValidationError)를 발생시키고,
+    그 외 파라미터 오류 시 OAuthAuthorizeRedirectError를 발생시킵니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        params: 원시 OAuth 인가 요청 파라미터 묶음
+        public_base_url: 현재 서버의 공개 베이스 URL
+
+    Returns:
+        검증 완료된 ValidatedAuthorizeParams 객체
+
+    Raises:
+        OAuthValidationError: client_id 또는 redirect_uri가 유효하지 않은 경우
+        OAuthAuthorizeRedirectError: response_type, PKCE, resource, scope가 유효하지 않은 경우
+    """
+    cleaned_client_id = (params.client_id or "").strip()
+    if not cleaned_client_id:
+        raise OAuthValidationError("invalid_client", "client_id가 필요합니다.")
+
+    client_row = db.query(OAuthClient).filter(OAuthClient.client_id == cleaned_client_id).first()
+    if client_row is None:
+        raise OAuthValidationError("invalid_client", "등록되지 않은 client_id입니다.")
+
+    cleaned_redirect_uri = (params.redirect_uri or "").strip()
+    registered_uris = parse_client_redirect_uris(client_row)
+    if not cleaned_redirect_uri or cleaned_redirect_uri not in registered_uris:
+        raise OAuthValidationError(
+            "invalid_redirect_uri",
+            "redirect_uri가 클라이언트에 등록된 URI와 일치하지 않습니다.",
+        )
+
+    cleaned_state = params.state if params.state is not None and params.state != "" else None
+
+    if (params.response_type or "").strip() != "code":
+        raise OAuthAuthorizeRedirectError(
+            "unsupported_response_type",
+            "response_type은 'code'만 지원합니다.",
+            cleaned_redirect_uri,
+            cleaned_state,
+        )
+
+    cleaned_method = (params.code_challenge_method or "").strip()
+    if cleaned_method != "S256":
+        raise OAuthAuthorizeRedirectError(
+            "invalid_request",
+            "PKCE code_challenge_method는 'S256'만 지원합니다.",
+            cleaned_redirect_uri,
+            cleaned_state,
+        )
+
+    cleaned_challenge = (params.code_challenge or "").strip()
+    if not PKCE_CHALLENGE_PATTERN.match(cleaned_challenge):
+        raise OAuthAuthorizeRedirectError(
+            "invalid_request",
+            "유효한 PKCE code_challenge(S256)가 필요합니다.",
+            cleaned_redirect_uri,
+            cleaned_state,
+        )
+
+    cleaned_resource: str | None = None
+    if params.resource is not None and params.resource.strip():
+        cleaned_resource = params.resource.strip()
+        expected_resource = f"{public_base_url.rstrip('/')}/mcp"
+        if cleaned_resource != expected_resource:
+            raise OAuthAuthorizeRedirectError(
+                "invalid_target",
+                "요청한 resource가 현재 서버 리소스와 일치하지 않습니다.",
+                cleaned_redirect_uri,
+                cleaned_state,
+            )
+
+    try:
+        normalized_scope = _normalize_scope(params.scope)
+    except ValueError as exc:
+        raise OAuthAuthorizeRedirectError(
+            "invalid_scope",
+            str(exc),
+            cleaned_redirect_uri,
+            cleaned_state,
+        ) from exc
+
+    return ValidatedAuthorizeParams(
+        client=client_row,
+        redirect_uri=cleaned_redirect_uri,
+        code_challenge=cleaned_challenge,
+        code_challenge_method=cleaned_method,
+        state=cleaned_state,
+        resource=cleaned_resource,
+        scope=normalized_scope,
+    )
+
+
+_EPHEMERAL_CONSENT_SECRET = secrets.token_urlsafe(32)
+
+
+def _resolve_consent_secret(auth_config: AuthConfig) -> str:
+    """동의 화면 CSRF 서명에 사용할 비밀키를 반환합니다."""
+    configured = (auth_config.oauth_state_secret or "").strip()
+    return configured or _EPHEMERAL_CONSENT_SECRET
+
+
+def sign_consent_csrf_token(
+    *,
+    auth_config: AuthConfig,
+    validated: ValidatedAuthorizeParams,
+    user_email: str,
+    now_ts: int | None = None,
+) -> str:
+    """권한 동의 화면 전용 CSRF 토큰을 HMAC-SHA256으로 서명하여 생성합니다.
+
+    Args:
+        auth_config: 현재 AuthConfig 설정
+        validated: 검증된 OAuth 인가 요청 파라미터
+        user_email: 로그인된 사용자의 정규화 이메일
+        now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+
+    Returns:
+        `<base64url_payload>.<base64url_signature>` 형식의 CSRF 토큰
+    """
+    payload: dict[str, object] = {
+        "u": user_email,
+        "c": validated.client.client_id,
+        "r": validated.redirect_uri,
+        "k": validated.code_challenge,
+        "n": secrets.token_urlsafe(16),
+    }
+    return sign_signed_json_token(
+        payload=payload,
+        secret=_resolve_consent_secret(auth_config),
+        ttl_seconds=CONSENT_CSRF_TTL_SECONDS,
+        now_ts=now_ts,
+    )
+
+
+def verify_consent_csrf_token(
+    *,
+    auth_config: AuthConfig,
+    form_token: str | None,
+    cookie_token: str | None,
+    validated: ValidatedAuthorizeParams,
+    user_email: str,
+    now_ts: int | None = None,
+) -> bool:
+    """Double-Submit 쿠키와 HMAC 서명·컨텍스트 바인딩을 통해 CSRF 토큰을 검증합니다.
+
+    Args:
+        auth_config: 현재 AuthConfig 설정
+        form_token: HTML 폼으로 제출된 csrf_token 값
+        cookie_token: HttpOnly 쿠키에서 추출한 csrf_token 값
+        validated: 검증된 OAuth 인가 요청 파라미터
+        user_email: 로그인된 사용자의 정규화 이메일
+        now_ts: 현재 Unix 타임스탬프(초). 생략 시 현재 시각 사용
+
+    Returns:
+        유효하고 컨텍스트가 일치하면 True, 아니면 False
+    """
+    if not form_token or not cookie_token or not hmac.compare_digest(form_token, cookie_token):
+        return False
+
+    payload = verify_signed_json_token(
+        form_token,
+        secret=_resolve_consent_secret(auth_config),
+        now_ts=now_ts,
+    )
+    if payload is None:
+        return False
+
+    return (
+        hmac.compare_digest(str(payload.get("u", "")), user_email)
+        and hmac.compare_digest(str(payload.get("c", "")), validated.client.client_id)
+        and hmac.compare_digest(str(payload.get("r", "")), validated.redirect_uri)
+        and hmac.compare_digest(str(payload.get("k", "")), validated.code_challenge)
+    )
+
+
+def issue_authorization_code(
+    db: Session,
+    *,
+    validated: ValidatedAuthorizeParams,
+    user_email: str,
+    now: datetime.datetime | None = None,
+) -> str:
+    """1회용 OAuth 2.1 Authorization Code(5분 만료)를 발급하고 SHA-256 해시만 DB에 저장합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        validated: 검증된 OAuth 인가 요청 파라미터
+        user_email: 인가한 사용자의 정규화 이메일
+        now: 기준 시각 (테스트 주입용, 생략 시 현재 UTC 시각)
+
+    Returns:
+        클라이언트로 반환할 1회용 Authorization Code 원문
+    """
+    current_time = now or utc_now_naive()
+    raw_code = secrets.token_urlsafe(32)
+    code_row = OAuthAuthorizationCode(
+        code_hash=hash_oauth_secret(raw_code),
+        client_id=validated.client.client_id,
+        user_email=user_email,
+        redirect_uri=validated.redirect_uri,
+        code_challenge=validated.code_challenge,
+        code_challenge_method=validated.code_challenge_method,
+        resource=validated.resource,
+        scope=validated.scope,
+        created_at=current_time,
+        expires_at=current_time + datetime.timedelta(minutes=AUTHORIZATION_CODE_TTL_MINUTES),
+        used_at=None,
+    )
+    db.add(code_row)
+    db.commit()
+    return raw_code
