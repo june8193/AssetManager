@@ -700,3 +700,108 @@ def test_mcp_asset_ratios_and_portfolio_status_append_volatility_metrics(
         for key in ("portfolio_volatility", "daily_volatility_pct", "sp500_volatility_ratio"):
             assert key in status
             assert isinstance(status[key], (int, float))
+
+
+def test_mcp_streamable_http_calls_all_22_tools_in_process(
+    db_session,
+    portfolio_builder,
+    expense_builder,
+    seeded_expense_categories,
+    fake_market_adapter,
+    mcp_fake_provider,
+    tmp_path,
+    monkeypatch,
+):
+    """Streamable HTTP /mcp에 등록된 전체 22개 MCP 도구를 모두 호출해 오류 없이 유효한 응답을 반환하는지 검증합니다."""
+    import datetime
+    import httpx
+    from src.backend.models import ExpenseCategory, Stock, Watchlist
+
+    today = datetime.date.today()
+    _seed_volatility_portfolio_and_prices(
+        db_session, portfolio_builder, fake_market_adapter, user_name="전체도구테스터"
+    )
+    acc = portfolio_builder.accounts[-1]
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=today - datetime.timedelta(days=1),
+        period_deposit=1_000_000.0,
+        total_valuation=1_025_000.0,
+        total_profit=25_000.0,
+    )
+    db_session.add(Stock(stock_code="005930", stock_name="삼성전자", market="KOSPI"))
+    db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
+
+    cat_food = db_session.query(ExpenseCategory).filter_by(name="식비").first()
+    if cat_food is None:
+        cat_food = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
+        db_session.add(cat_food)
+        db_session.flush()
+    pm = expense_builder.with_payment_method(owner="전체도구테스터", institution="현대카드", alias="메인")
+    expense_builder.with_expense(
+        merchant="테스트식당",
+        amount=15000.0,
+        transaction_date=datetime.datetime(today.year, today.month, 1, 12, 0),
+        payment_method=pm,
+        category=cat_food,
+    )
+    db_session.commit()
+
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    (log_dir / "pm2-err.log").write_text("2026-12-22 [ERROR] Regression check\n", encoding="utf-8")
+    monkeypatch.setattr(system_router, "LOGS_DIR", log_dir)
+    monkeypatch.setattr(system_router, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
+
+    async def fail_if_http_loopback(*args, **kwargs):
+        raise AssertionError("인프로세스 /mcp 도구 실행 중 HTTP 루프백 요청이 발생해서는 안 됩니다.")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fail_if_http_loopback)
+    monkeypatch.setattr(httpx.AsyncClient, "post", fail_if_http_loopback)
+
+    start_str = (today - datetime.timedelta(days=14)).isoformat()
+    end_str = today.isoformat()
+    ym_str = today.strftime("%Y-%m")
+
+    tool_invocations: list[tuple[str, dict[str, Any]]] = [
+        ("get_asset_summary", {}),
+        ("get_asset_ratios", {}),
+        ("get_portfolio_status", {}),
+        ("get_yearly_stats", {}),
+        ("get_monthly_stats", {}),
+        ("get_daily_stats", {"all_data": True}),
+        ("get_snapshots", {"all_data": True}),
+        ("get_watchlist_prices", {"country": "KR"}),
+        ("get_market_history", {"tickers": "^KS11", "start_date": start_str, "end_date": end_str}),
+        ("get_stock_history", {"ticker": "005930", "start_date": start_str, "end_date": end_str}),
+        ("refresh_market_prices", {}),
+        ("get_transactions", {}),
+        ("check_market_holiday", {"date": "2026-09-10", "country": "KR"}),
+        ("get_db_tables", {}),
+        ("get_db_schema", {"table_name": "accounts"}),
+        ("execute_db_query", {"query": "SELECT id, name FROM accounts", "limit": 10}),
+        ("get_system_logs", {"log_type": "error"}),
+        ("get_expense_categories", {}),
+        ("get_expense_summary", {"year_month": ym_str}),
+        ("get_expenses", {"year_month": ym_str, "limit": 10, "offset": 0}),
+        ("get_benchmark_attribution", {"as_of_date": end_str}),
+        ("get_portfolio_volatility", {"period": "1M", "top_n": 3}),
+    ]
+
+    called_tools: set[str] = set()
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+        for idx, (tool_name, args) in enumerate(tool_invocations, start=100):
+            res = _call_mcp_tool(
+                client,
+                session_id,
+                "test-mcp-bearer-key",
+                tool_name,
+                args,
+                req_id=idx,
+            )
+            if isinstance(res, dict):
+                assert "error" not in res, f"{tool_name} 반환 오류: {res}"
+            called_tools.add(tool_name)
+
+    assert called_tools == EXPECTED_22_TOOLS

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """원격 HTTP 어댑터와 인프로세스 어댑터가 공유하는 응답 정규화 헬퍼 모듈입니다."""
 
+import datetime
 from typing import Any
 
 from .models import (
@@ -27,6 +28,15 @@ def normalize_asset_summary(data: dict[str, Any]) -> AssetSummaryResponse:
     total_principal = float(
         data.get("total_principal", initial_base + total_contribution) or 0.0
     )
+    raw_exchange_rate = data.get("exchange_rate") or {}
+    exchange_rate = (
+        {
+            k: v.isoformat() if isinstance(v, (datetime.date, datetime.datetime)) else v
+            for k, v in raw_exchange_rate.items()
+        }
+        if isinstance(raw_exchange_rate, dict)
+        else {}
+    )
     return AssetSummaryResponse(
         total_valuation_krw=float(data.get("total_valuation_krw", 0.0) or 0.0),
         total_principal=total_principal,
@@ -34,7 +44,7 @@ def normalize_asset_summary(data: dict[str, Any]) -> AssetSummaryResponse:
         cumulative_roi=float(data.get("cumulative_roi", 0.0) or 0.0),
         contribution_ratio=float(data.get("contribution_ratio", 100.0) or 0.0),
         profit_ratio=float(data.get("profit_ratio", 0.0) or 0.0),
-        exchange_rate=data.get("exchange_rate") or {},
+        exchange_rate=exchange_rate,
         latest_price_date=str(data.get("latest_price_date") or "최근 데이터 없음"),
         total_contribution=total_contribution,
         initial_base_asset=initial_base,

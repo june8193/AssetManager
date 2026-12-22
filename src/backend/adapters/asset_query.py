@@ -43,6 +43,7 @@ from src.asset_query import (
 from ..database import SessionLocal
 from ..market import MarketCalendar, MarketDataProvider, create_default_market_provider
 from ..models import Watchlist
+from ..schemas.expense import ExpenseCategoryResponse
 from ..services import expense_service
 from ..services.benchmark_service import BenchmarkService
 from ..services.dashboard_service import DashboardService
@@ -386,12 +387,7 @@ class InProcessAssetQueryAdapter:
         with self._session_scope() as db:
             cats = expense_service.list_expense_categories(db)
             return [
-                {
-                    "id": c.id,
-                    "name": c.name,
-                    "color": c.color,
-                    "is_default": c.is_default,
-                }
+                ExpenseCategoryResponse.model_validate(c).model_dump(mode="json")
                 for c in cats
             ]
 
@@ -410,7 +406,7 @@ class InProcessAssetQueryAdapter:
                 end_month=end_month,
                 owner=owner,
             )
-            return stats.model_dump()
+            return stats.model_dump(mode="json")
 
     async def get_expenses(
         self,

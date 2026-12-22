@@ -312,3 +312,186 @@ async def test_in_process_get_expenses_serializes_dates_as_iso_strings(seeded_ap
     finally:
         await http_adapter.aclose()
         await in_process_adapter.aclose()
+
+
+def _assert_contract_parity(in_proc_val, http_val, path: str = "root") -> None:
+    """InProcessAssetQueryAdapter와 HttpAssetQueryAdapter 반환값의 스키마와 필드 타입 동등성을 재귀 검증합니다."""
+    from pydantic import BaseModel
+
+    assert not isinstance(in_proc_val, (datetime.date, datetime.datetime)), (
+        f"{path}: 인프로세스 응답에 직렬화되지 않은 날짜/시각 객체가 포함됨: {type(in_proc_val)}"
+    )
+    if isinstance(http_val, BaseModel):
+        assert type(in_proc_val) is type(http_val), f"{path}: 모델 타입 불일치"
+        _assert_contract_parity(in_proc_val.model_dump(), http_val.model_dump(), path=path)
+        return
+    if isinstance(http_val, dict):
+        assert isinstance(in_proc_val, dict), f"{path}: dict 예상, 실제={type(in_proc_val)}"
+        assert set(in_proc_val.keys()) == set(http_val.keys()), (
+            f"{path}: 키 불일치 in_proc={sorted(in_proc_val.keys())} vs http={sorted(http_val.keys())}"
+        )
+        for key in http_val:
+            _assert_contract_parity(in_proc_val[key], http_val[key], path=f"{path}.{key}")
+        return
+    if isinstance(http_val, list):
+        assert isinstance(in_proc_val, list), f"{path}: list 예상, 실제={type(in_proc_val)}"
+        assert len(in_proc_val) == len(http_val), (
+            f"{path}: 길이 불일치 {len(in_proc_val)} vs {len(http_val)}"
+        )
+        for idx, (ip_item, http_item) in enumerate(zip(in_proc_val, http_val)):
+            _assert_contract_parity(ip_item, http_item, path=f"{path}[{idx}]")
+        return
+    if http_val is None:
+        assert in_proc_val is None, f"{path}: None 예상, 실제={in_proc_val!r}"
+        return
+    assert type(in_proc_val) is type(http_val), (
+        f"{path}: 타입 불일치 {type(in_proc_val).__name__} vs {type(http_val).__name__}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_in_process_and_http_adapters_contract_parity(
+    db_session,
+    portfolio_builder,
+    expense_builder,
+    fake_market_adapter,
+    fake_market_provider,
+    monkeypatch,
+):
+    """AssetQueryPort 양대 어댑터가 핵심 도메인 메서드에서 동일한 스키마·필드 타입을 반환하는지 대조 검증합니다."""
+    from src.backend.adapters.asset_query import InProcessAssetQueryAdapter
+    from src.backend.models import ExpenseCategory, Stock, Watchlist
+
+    today = datetime.date.today()
+    d_start = today - datetime.timedelta(days=14)
+    portfolio_builder.with_user("계약테스터")
+    acc = portfolio_builder.with_account(name="1234", provider="키움증권", account_type="BROKERAGE")
+    krw = portfolio_builder.with_cash_asset("KRW")
+    samsung = portfolio_builder.with_asset(
+        "005930", "삼성전자", major_category="주식", sub_category="코어(지수)", country="KR"
+    )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=krw,
+        transaction_date=today - datetime.timedelta(days=20),
+        tx_type="DEPOSIT",
+        quantity=1_000_000.0,
+        price=1.0,
+        currency="KRW",
+    )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=samsung,
+        transaction_date=today - datetime.timedelta(days=15),
+        tx_type="BUY",
+        quantity=10.0,
+        price=70_000.0,
+        currency="KRW",
+    )
+    portfolio_builder.with_snapshot(
+        account=acc,
+        snapshot_date=today - datetime.timedelta(days=1),
+        period_deposit=1_000_000.0,
+        total_valuation=1_025_000.0,
+        total_profit=25_000.0,
+    )
+    db_session.add(Stock(stock_code="005930", stock_name="삼성전자", market="KOSPI"))
+    db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
+
+    cat_food = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
+    db_session.add(cat_food)
+    db_session.flush()
+    pm = expense_builder.with_payment_method(owner="계약테스터", institution="현대카드", alias="메인")
+    expense_builder.with_expense(
+        merchant="계약식당",
+        amount=12000.0,
+        transaction_date=datetime.datetime(today.year, today.month, 1, 12, 0),
+        payment_method=pm,
+        category=cat_food,
+    )
+    db_session.commit()
+
+    prices = [70000.0, 70700.0, 70350.0, 71050.0, 71400.0, 71000.0, 71800.0, 72100.0, 71900.0, 72500.0]
+    dates: list[datetime.date] = []
+    cur = today
+    while len(dates) < len(prices):
+        if cur.weekday() < 5:
+            dates.append(cur)
+        cur -= datetime.timedelta(days=1)
+    dates.reverse()
+
+    fake_market_adapter.set_historical_prices("005930", dict(zip(dates, prices)))
+    fake_market_adapter.set_historical_prices("^GSPC", {d: 5500.0 + i * 10.0 for i, d in enumerate(dates)})
+    fake_market_adapter.set_historical_prices("^IXIC", {d: 17000.0 + i * 20.0 for i, d in enumerate(dates)})
+    fake_market_adapter.set_historical_prices("^KS11", {d: 2600.0 + i * 5.0 for i, d in enumerate(dates)})
+    fake_market_adapter.set_current_price("005930", 72500.0, 0.8)
+    fake_market_adapter.set_current_price("^KS11", 2645.0, 0.5)
+
+    def override_get_db():
+        try:
+            yield db_session
+        finally:
+            pass
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_market_provider] = lambda: fake_market_provider
+
+    start_str = dates[0].isoformat()
+    end_str = today.isoformat()
+    ym_str = today.strftime("%Y-%m")
+
+    async def _collect_results(adapter: AssetQueryPort) -> dict[str, object]:
+        return {
+            "asset_summary": await adapter.get_asset_summary(force_update=False),
+            "asset_ratios": await adapter.get_asset_ratios(additional_cash=0.0),
+            "portfolio_status": await adapter.get_portfolio_status(),
+            "transactions": await adapter.get_transactions(),
+            "yearly_stats": await adapter.get_yearly_stats(),
+            "monthly_stats": await adapter.get_monthly_stats(),
+            "daily_stats": await adapter.get_daily_stats(all_data=True),
+            "account_snapshots": await adapter.get_account_snapshots(),
+            "snapshot_history": await adapter.get_snapshot_history(all_data=True),
+            "watchlist_prices": await adapter.get_watchlist_prices(country="KR"),
+            "market_history": await adapter.get_market_history(
+                tickers="^KS11", start_date=start_str, end_date=end_str
+            ),
+            "stock_prices": await adapter.get_stock_prices(
+                ticker="005930", start_date=start_str, end_date=end_str
+            ),
+            "check_market_holiday": await adapter.check_market_holiday(date_str="2026-09-10", country="KR"),
+            "portfolio_volatility": await adapter.get_portfolio_volatility(period="1M", top_n=3),
+            "benchmark_attribution": await adapter.get_benchmark_attribution(as_of_date=end_str),
+            "expense_categories": await adapter.get_expense_categories(),
+            "expense_summary": await adapter.get_expense_summary(year_month=ym_str),
+            "expenses": await adapter.get_expenses(year_month=ym_str, limit=10, offset=0),
+            "refresh_market_prices": await adapter.refresh_market_prices(),
+        }
+
+    http_adapter = HttpAssetQueryAdapter(
+        base_url="http://testserver",
+        transport=httpx.ASGITransport(app=app),
+    )
+    in_process_adapter = InProcessAssetQueryAdapter(
+        session_factory=SessionLocal,
+        provider_factory=lambda db: MarketDataProvider(
+            db=db, kr_adapter=fake_market_adapter, us_adapter=fake_market_adapter
+        ),
+    )
+    try:
+        http_results = await _collect_results(http_adapter)
+
+        async def fail_if_http_loopback(*args, **kwargs):
+            raise AssertionError("인프로세스 어댑터 실행 중 HTTP 루프백 요청이 발생해서는 안 됩니다.")
+
+        monkeypatch.setattr(httpx.AsyncClient, "get", fail_if_http_loopback)
+        monkeypatch.setattr(httpx.AsyncClient, "post", fail_if_http_loopback)
+        monkeypatch.setattr(httpx.AsyncClient, "request", fail_if_http_loopback)
+
+        in_proc_results = await _collect_results(in_process_adapter)
+
+        for method_name, http_val in http_results.items():
+            _assert_contract_parity(in_proc_results[method_name], http_val, path=method_name)
+    finally:
+        await http_adapter.aclose()
+        await in_process_adapter.aclose()
+        app.dependency_overrides.clear()
