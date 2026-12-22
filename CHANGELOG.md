@@ -5,6 +5,18 @@
 
 ---
 
+## [2.19.1] - 2026-12-22
+
+### Fixed
+- **PWA 업데이트 완료 후 팝업 잔류 버그 수정 및 리로드 가드 차단 배너 UX 보강**
+  - 시작 시 `sessionStorage` 리로드 가드와 `version.json` 비교를 정합화하고 TTL(`DEFAULT_RELOAD_GUARD_TTL_MS`)을 도입해 이미 최신 버전으로 갱신된 상태에서 업데이트 배너가 남는 현상을 해소
+  - 대기 중인 Service Worker 활성화(`SKIP_WAITING` + `controllerchange` 대기 타임아웃) 및 무음 동기화 흐름을 보강해 구버전 SW 이벤트에 의한 오탐 알림을 방지
+  - 리로드 가드 차단 상태(`reloadBlocked`)일 때 `PwaUpdateBanner`에 지연 안내 문구와 캐시 강제 정리(`forceClearCaches: true`) 기반 `다시 시도` 액션을 제공
+- **서비스 워커 SPA 폴백 제외 경로에 OAuth·MCP·`.well-known` 추가**
+  - Workbox `navigateFallbackDenylist`를 `/^\/(?:api|oauth|mcp|\.well-known)(?:\/|\?|$)/`로 확장해 백엔드 전용 경로가 PWA `index.html`로 가로채이지 않도록 수정
+
+---
+
 ## [2.19.0] - 2026-12-21
 
 ### Added
