@@ -7,6 +7,8 @@ import { clientLogger } from './clientLogger';
 
 export const DEFAULT_THROTTLE_MS = 45_000;
 export const DEFAULT_RELOAD_GUARD_WINDOW_MS = 30_000;
+export const DEFAULT_RELOAD_GUARD_TTL_MS = 5 * 60_000;
+export const DEFAULT_SW_ACTIVATION_TIMEOUT_MS = 2_000;
 export const RELOAD_GUARD_STORAGE_KEY = 'assetmanager_pwa_reload_guard';
 export const DEFAULT_CRITICAL_EDIT_PATHS = ['/db/snapshots/new'];
 
@@ -69,6 +71,8 @@ export function createPwaUpdateController(options = {}) {
   const nowFn = options.now ?? (() => Date.now());
   const throttleMs = options.throttleMs ?? DEFAULT_THROTTLE_MS;
   const reloadGuardWindowMs = options.reloadGuardWindowMs ?? DEFAULT_RELOAD_GUARD_WINDOW_MS;
+  const reloadGuardTtlMs = options.reloadGuardTtlMs ?? DEFAULT_RELOAD_GUARD_TTL_MS;
+  const swActivationTimeoutMs = options.swActivationTimeoutMs ?? DEFAULT_SW_ACTIVATION_TIMEOUT_MS;
   const criticalEditPaths = options.criticalEditPaths ?? DEFAULT_CRITICAL_EDIT_PATHS;
   const getPathname = options.getPathname ?? (() => windowObj?.location?.pathname || '/');
 
@@ -87,7 +91,9 @@ export function createPwaUpdateController(options = {}) {
 
   const listeners = new Set();
   const cleanupCallbacks = [];
+  const activeWaiterCleanups = new Set();
   let started = false;
+  let destroyed = false;
   let swRegistration = null;
   let updateServiceWorkerFn = null;
   let swRegisterPromise = null;
@@ -98,6 +104,9 @@ export function createPwaUpdateController(options = {}) {
   let lastCheckAttemptAt = null;
   let activeCheckPromise = null;
   let isApplying = false;
+  let isSilentSyncing = false;
+  let silentSyncPromise = null;
+  let stateEpoch = 0;
   let hadSwController = Boolean(windowObj?.navigator?.serviceWorker?.controller);
   let lastRoutePathname = null;
 
@@ -158,6 +167,17 @@ export function createPwaUpdateController(options = {}) {
     return null;
   }
 
+  function clearReloadGuard() {
+    if (!storage || typeof storage.removeItem !== 'function') {
+      return;
+    }
+    try {
+      storage.removeItem(RELOAD_GUARD_STORAGE_KEY);
+    } catch {
+      // sessionStorage 삭제 실패 시 무시
+    }
+  }
+
   function writeReloadGuard(targetBuildId, timestamp) {
     if (!storage || typeof storage.setItem !== 'function') {
       return;
@@ -165,10 +185,32 @@ export function createPwaUpdateController(options = {}) {
     try {
       storage.setItem(
         RELOAD_GUARD_STORAGE_KEY,
-        JSON.stringify({ buildId: targetBuildId, timestamp }),
+        JSON.stringify({
+          buildId: targetBuildId,
+          fromBuildId: currentBuildInfo?.buildId || null,
+          timestamp,
+        }),
       );
     } catch {
       // sessionStorage 쓰기 실패 시 무시
+    }
+  }
+
+  function isGuardExpired(guard, currentTime) {
+    return typeof guard.timestamp === 'number' && currentTime - guard.timestamp >= reloadGuardTtlMs;
+  }
+
+  function reconcileReloadGuardOnStartup() {
+    const guard = readReloadGuard();
+    if (!guard) {
+      return;
+    }
+    const currentId = currentBuildInfo?.buildId || null;
+    const isTargetReached = Boolean(currentId && guard.buildId && guard.buildId === currentId);
+    const isBuildChanged = Boolean(currentId && guard.fromBuildId && guard.fromBuildId !== currentId);
+
+    if (isTargetReached || isBuildChanged || isGuardExpired(guard, nowFn())) {
+      clearReloadGuard();
     }
   }
 
@@ -177,13 +219,154 @@ export function createPwaUpdateController(options = {}) {
     if (!guard) {
       return false;
     }
+    if (isGuardExpired(guard, currentTime)) {
+      clearReloadGuard();
+      return false;
+    }
+    const elapsed = typeof guard.timestamp === 'number' ? currentTime - guard.timestamp : 0;
     if (guard.buildId && guard.buildId === targetBuildId) {
       return true;
     }
-    if (typeof guard.timestamp === 'number' && currentTime - guard.timestamp < reloadGuardWindowMs) {
+    if (typeof guard.timestamp === 'number' && elapsed >= 0 && elapsed < reloadGuardWindowMs) {
       return true;
     }
     return false;
+  }
+
+  function compareRemoteBuild(remoteMetadata) {
+    if (!remoteMetadata?.buildId || !currentBuildInfo?.buildId) {
+      return 'unknown';
+    }
+    return remoteMetadata.buildId === currentBuildInfo.buildId ? 'same' : 'mismatch';
+  }
+
+  function resetToUpToDate() {
+    stateEpoch += 1;
+    swUpdateDetected = false;
+    versionMismatchDetected = false;
+    lastLoggedDetectedKey = null;
+    dismissedBuildId = null;
+    setState({
+      status: 'up-to-date',
+      updateAvailable: false,
+      deferred: false,
+      reloadBlocked: false,
+      dismissed: false,
+      source: null,
+      availableVersion: null,
+      lastCheckedAt: nowFn(),
+      error: null,
+    });
+  }
+
+  async function resolveWaitingServiceWorker() {
+    if (swRegistration?.waiting) {
+      return swRegistration.waiting;
+    }
+    const swContainer = windowObj?.navigator?.serviceWorker;
+    if (swContainer && typeof swContainer.getRegistration === 'function') {
+      try {
+        const reg = await swContainer.getRegistration();
+        if (reg) {
+          swRegistration = reg;
+          return reg.waiting || null;
+        }
+      } catch {
+        // SW 등록 조회 실패 시 무시
+      }
+    }
+    return null;
+  }
+
+  function createControllerChangeWaiter(timeoutMs) {
+    const swContainer = windowObj?.navigator?.serviceWorker;
+    if (!swContainer || typeof swContainer.addEventListener !== 'function') {
+      return { promise: Promise.resolve(false), cancel: () => {} };
+    }
+    let cancelFn = () => {};
+    const promise = new Promise((resolve) => {
+      let settled = false;
+      let timerId = null;
+
+      const finish = (changed) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        swContainer.removeEventListener?.('controllerchange', onControllerChange);
+        activeWaiterCleanups.delete(cancelFn);
+        resolve(changed);
+      };
+
+      const onControllerChange = () => finish(true);
+      cancelFn = () => finish(false);
+
+      activeWaiterCleanups.add(cancelFn);
+      swContainer.addEventListener('controllerchange', onControllerChange);
+      timerId = setTimeout(() => finish(false), timeoutMs);
+    });
+    return { promise, cancel: cancelFn };
+  }
+
+  async function sendSkipWaitingAndWait(waitingSw, reloadPage) {
+    const waiter = createControllerChangeWaiter(swActivationTimeoutMs);
+    try {
+      if (typeof updateServiceWorkerFn === 'function') {
+        await updateServiceWorkerFn(reloadPage);
+      }
+      if (typeof waitingSw?.postMessage === 'function') {
+        waitingSw.postMessage({ type: 'SKIP_WAITING' });
+      }
+    } catch (err) {
+      waiter.cancel();
+      throw err;
+    }
+    return waiter.promise;
+  }
+
+  async function activateWaitingServiceWorker(reloadPage) {
+    if (swRegisterPromise) {
+      await swRegisterPromise;
+    }
+    const waitingSw = await resolveWaitingServiceWorker();
+    let controllerChanged = false;
+    if (waitingSw) {
+      controllerChanged = await sendSkipWaitingAndWait(waitingSw, reloadPage);
+    } else if (typeof updateServiceWorkerFn === 'function') {
+      await updateServiceWorkerFn(reloadPage);
+    }
+    return { waitingSw, controllerChanged };
+  }
+
+  async function performSilentSwSync() {
+    if (isSilentSyncing || isApplying || destroyed) {
+      return silentSyncPromise || { waitingSw: null, controllerChanged: false };
+    }
+    isSilentSyncing = true;
+    logger?.info?.(
+      'pwa_update',
+      'silent_sw_sync',
+      `buildId=${currentBuildInfo?.buildId || 'unknown'}`,
+    );
+
+    const runSync = async () => {
+      try {
+        return await activateWaitingServiceWorker(false);
+      } catch (err) {
+        logger?.warn?.('pwa_update', 'silent_sw_sync_failed', err?.message || String(err));
+        return { waitingSw: null, controllerChanged: false };
+      } finally {
+        isSilentSyncing = false;
+        silentSyncPromise = null;
+      }
+    };
+
+    silentSyncPromise = runSync();
+    return silentSyncPromise;
   }
 
   async function clearRuntimeCachesIfNeeded() {
@@ -202,7 +385,7 @@ export function createPwaUpdateController(options = {}) {
     }
   }
 
-  async function applyUpdate({ manual = true } = {}) {
+  async function applyUpdate({ manual = true, forceClearCaches = false } = {}) {
     if (isDev || isApplying) {
       return;
     }
@@ -215,23 +398,51 @@ export function createPwaUpdateController(options = {}) {
     });
 
     if (manual) {
-      logger?.info?.('pwa_update', 'manual_update_applied', `buildId=${targetBuildId}`);
+      clearReloadGuard();
+      const detail = forceClearCaches
+        ? `buildId=${targetBuildId}, forceClearCaches=true`
+        : `buildId=${targetBuildId}`;
+      logger?.info?.('pwa_update', 'manual_update_applied', detail);
     }
 
     try {
-      if (swRegisterPromise) {
-        await swRegisterPromise;
+      let syncedResult = null;
+      if (silentSyncPromise) {
+        syncedResult = await silentSyncPromise;
       }
-      if (typeof updateServiceWorkerFn === 'function') {
-        await updateServiceWorkerFn(true);
+      if (destroyed) {
+        return;
       }
-      if (!swUpdateDetected) {
-        await clearRuntimeCachesIfNeeded();
+
+      if (syncedResult?.controllerChanged) {
+        if (forceClearCaches) {
+          await clearRuntimeCachesIfNeeded();
+        }
+      } else {
+        const { waitingSw, controllerChanged } = await activateWaitingServiceWorker(true);
+        if (destroyed) {
+          return;
+        }
+        if (forceClearCaches || !waitingSw || !controllerChanged) {
+          await clearRuntimeCachesIfNeeded();
+        }
       }
     } catch (err) {
+      if (destroyed) {
+        return;
+      }
       logger?.error?.('pwa_update', '서비스 워커 업데이트 적용 실패', err);
+      // 예외 발생 시 controllerchange 전환을 보장할 수 없으므로 캐시 정리 폴백을 수행
+      await clearRuntimeCachesIfNeeded();
     } finally {
-      windowObj?.location?.reload?.();
+      if (!destroyed) {
+        try {
+          void logger?.flush?.({ keepalive: true });
+        } catch {
+          // 로그 플러시 실패가 리로드를 막지 않도록 무시
+        }
+        windowObj?.location?.reload?.();
+      }
     }
   }
 
@@ -273,18 +484,23 @@ export function createPwaUpdateController(options = {}) {
 
   function markUpdateAvailable({
     sourceKind,
+    hasVersionMismatch = false,
     remoteMetadata = null,
     shouldAutoEvaluate = true,
     resetDismissed = false,
   }) {
+    stateEpoch += 1;
     if (sourceKind === 'sw') {
       swUpdateDetected = true;
-    } else if (sourceKind === 'version') {
+    }
+    if (sourceKind === 'version' || hasVersionMismatch) {
       versionMismatchDetected = true;
     }
 
+    const prevBuildId = resolveTargetBuildId(state.availableVersion);
     const nextAvailableVersion = remoteMetadata || state.availableVersion;
     const targetBuildId = resolveTargetBuildId(nextAvailableVersion);
+    const isNewBuild = prevBuildId !== targetBuildId;
     const source = resolveUpdateSource();
     if (resetDismissed) {
       dismissedBuildId = null;
@@ -307,6 +523,7 @@ export function createPwaUpdateController(options = {}) {
       source,
       availableVersion: nextAvailableVersion,
       dismissed: isDismissedSameBuild,
+      reloadBlocked: isNewBuild ? false : state.reloadBlocked,
       lastCheckedAt: nowFn(),
     });
 
@@ -330,8 +547,75 @@ export function createPwaUpdateController(options = {}) {
     return response.json();
   }
 
+  async function verifySwEventAgainstVersion(eventKind) {
+    const isNeedRefresh = eventKind === 'need-refresh';
+    const requestEpoch = stateEpoch;
+    let remoteMetadata = null;
+    try {
+      remoteMetadata = await fetchVersionMetadata();
+    } catch {
+      remoteMetadata = null;
+    }
+
+    if (destroyed || isApplying || (!isNeedRefresh && isSilentSyncing)) {
+      return;
+    }
+
+    const comparison = compareRemoteBuild(remoteMetadata);
+    // 새 빌드 불일치는 단방향 최신 팩트이므로 이전 요청의 stateEpoch 증가로 폐기하지 않음
+    if (comparison === 'mismatch') {
+      await markUpdateAvailable({
+        sourceKind: 'sw',
+        hasVersionMismatch: true,
+        remoteMetadata,
+        shouldAutoEvaluate: true,
+      });
+      return;
+    }
+
+    // same 또는 오프라인 폴백은 대기 중 다른 확인이 상태를 갱신했다면 폐기
+    if (requestEpoch !== stateEpoch) {
+      return;
+    }
+
+    if (comparison === 'same') {
+      resetToUpToDate();
+      if (isNeedRefresh) {
+        await performSilentSwSync();
+      }
+      return;
+    }
+
+    if (isNeedRefresh) {
+      // 오프라인/일시 오류 시에는 대기 SW 전환을 위해 보수적으로 기존 SW 알림 유지
+      await markUpdateAvailable({
+        sourceKind: 'sw',
+        remoteMetadata: state.availableVersion,
+        shouldAutoEvaluate: true,
+      });
+    }
+  }
+
+  async function handleSwNeedRefresh() {
+    if (destroyed || isApplying) {
+      return;
+    }
+    await verifySwEventAgainstVersion('need-refresh');
+  }
+
+  async function handleControllerChange() {
+    if (!hadSwController) {
+      hadSwController = true;
+      return;
+    }
+    if (destroyed || isApplying || isSilentSyncing) {
+      return;
+    }
+    await verifySwEventAgainstVersion('controllerchange');
+  }
+
   async function checkForUpdate({ manual = false, reason = 'auto' } = {}) {
-    if (isDev) {
+    if (isDev || isApplying) {
       return state;
     }
     if (activeCheckPromise) {
@@ -345,6 +629,7 @@ export function createPwaUpdateController(options = {}) {
     lastCheckAttemptAt = currentTime;
 
     const runCheck = async () => {
+      const requestEpoch = stateEpoch;
       setState({ status: 'checking', error: null });
       try {
         if (windowObj?.navigator?.onLine === false) {
@@ -356,32 +641,43 @@ export function createPwaUpdateController(options = {}) {
           fetchVersionMetadata(),
         ]);
 
-        const hasBuildMismatch = Boolean(
-          remoteMetadata?.buildId &&
-            currentBuildInfo?.buildId &&
-            remoteMetadata.buildId !== currentBuildInfo.buildId,
-        );
+        if (destroyed || isApplying) {
+          return state;
+        }
 
-        if (hasBuildMismatch || swUpdateDetected) {
-          if (hasBuildMismatch) {
-            versionMismatchDetected = true;
-          }
+        const comparison = compareRemoteBuild(remoteMetadata);
+        // 새 빌드 불일치는 단방향 최신 팩트이므로 이전 stateEpoch 증가로 폐기하지 않음
+        if (comparison === 'mismatch') {
           await markUpdateAvailable({
-            sourceKind: hasBuildMismatch ? 'version' : 'sw',
-            remoteMetadata: hasBuildMismatch ? remoteMetadata : state.availableVersion,
+            sourceKind: 'version',
+            remoteMetadata,
+            shouldAutoEvaluate: !manual,
+            resetDismissed: manual,
+          });
+        } else if (requestEpoch !== stateEpoch) {
+          return state;
+        } else if (comparison === 'same') {
+          resetToUpToDate();
+          const syncedEpoch = stateEpoch;
+          const waitingSw = await resolveWaitingServiceWorker();
+          if (waitingSw && !destroyed && !isApplying && syncedEpoch === stateEpoch) {
+            void performSilentSwSync();
+          }
+        } else if (swUpdateDetected) {
+          await markUpdateAvailable({
+            sourceKind: 'sw',
+            remoteMetadata: state.availableVersion,
             shouldAutoEvaluate: !manual,
             resetDismissed: manual,
           });
         } else {
-          setState({
-            status: 'up-to-date',
-            updateAvailable: false,
-            deferred: false,
-            lastCheckedAt: nowFn(),
-          });
+          resetToUpToDate();
         }
       } catch (err) {
         logger?.error?.('pwa_update', `업데이트 확인 실패(${reason})`, err);
+        if (destroyed || isApplying || requestEpoch !== stateEpoch) {
+          return state;
+        }
         setState({
           status: manual ? 'error' : (state.updateAvailable ? 'update-available' : 'idle'),
           error: manual ? (err?.message || '업데이트 확인 중 오류가 발생했습니다.') : null,
@@ -416,6 +712,8 @@ export function createPwaUpdateController(options = {}) {
       return () => {};
     }
     started = true;
+    destroyed = false;
+    reconcileReloadGuardOnStartup();
 
     if (typeof registerSWFn === 'function') {
       const registerResult = registerSWFn({
@@ -424,10 +722,7 @@ export function createPwaUpdateController(options = {}) {
           swRegistration = registration || null;
         },
         onNeedRefresh() {
-          void markUpdateAvailable({
-            sourceKind: 'sw',
-            shouldAutoEvaluate: true,
-          });
+          void handleSwNeedRefresh();
         },
         onNeedReload() {
           // 리로드는 applyUpdate()에서 가드 및 상태 전이와 함께 제어합니다.
@@ -450,17 +745,7 @@ export function createPwaUpdateController(options = {}) {
 
     const swContainer = windowObj?.navigator?.serviceWorker;
     addManagedListener(swContainer, 'controllerchange', () => {
-      if (!hadSwController) {
-        hadSwController = true;
-        return;
-      }
-      if (isApplying) {
-        return;
-      }
-      void markUpdateAvailable({
-        sourceKind: 'sw',
-        shouldAutoEvaluate: true,
-      });
+      void handleControllerChange();
     });
 
     addManagedListener(documentObj, 'visibilitychange', () => {
@@ -480,6 +765,11 @@ export function createPwaUpdateController(options = {}) {
 
   function destroy() {
     started = false;
+    destroyed = true;
+    for (const cleanup of Array.from(activeWaiterCleanups)) {
+      cleanup();
+    }
+    activeWaiterCleanups.clear();
     while (cleanupCallbacks.length > 0) {
       const fn = cleanupCallbacks.pop();
       fn();
