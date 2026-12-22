@@ -1,6 +1,6 @@
 # ADR-0001: 스킬 정책·포맷의 마크다운 유지 및 서버 로컬 배치 CLI 유지
 
-- **상태**: 채택됨 (Accepted)
+- **상태**: 대체됨 (Superseded by [ADR-0003](0003-migrate-investment-docs-and-skills-to-google-drive-docs.md))
 - **일자**: 2026-11-28
 
 ## 컨텍스트 (Context)
