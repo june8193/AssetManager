@@ -5,6 +5,23 @@
 
 ---
 
+## [2.19.2] - 2026-12-22
+
+### Fixed
+- **원격 Streamable HTTP `/mcp` 인프로세스 어댑터 계약 불일치 및 연쇄 지표 누락 수정** ([상세 스펙](.backlog/done/fix-inprocess-mcp-adapter/spec.md))
+  - `InProcessAssetQueryAdapter`의 `check_market_holiday`·`get_market_history`·`get_stock_prices`(`get_stock_history`)·`get_portfolio_volatility`·`get_benchmark_attribution` 호출을 실제 백엔드 서비스·캘린더·프로바이더 계약과 일치시켜 5건의 `AttributeError`를 해소하고, 종목 과거 시세 조회 공통 로직(`src/backend/services/stock_price_service.py`)을 라우터와 공유하도록 정리
+  - `get_asset_ratios`·`get_portfolio_status`에서 변동성 요약 지표(`portfolio_volatility`, `daily_volatility_pct`, `sp500_volatility_ratio`)가 조용히 누락되던 연쇄 오류를 수정하고, `RatioService`에 세션 스코프 `provider`를 명시적으로 전달하도록 보완
+  - `refresh_market_prices`가 시장 지수·보유 자산·관심 종목 전체를 갱신(`refresh_all_market_prices(is_manual=True)`)하도록 일치시키고, `get_expenses` 응답을 `model_dump(mode="json")`으로 직렬화해 HTTP 경로와 ISO 문자열 타입 계약을 통일
+  - Streamable HTTP `/mcp` 등록 22개 전체 도구 회귀 테스트 및 `InProcessAssetQueryAdapter`·`HttpAssetQueryAdapter` 양대 어댑터 계약 대조 테스트 스위트를 구축
+
+### Changed
+- **투자 지식 문서 및 리포트 산출물 Google Drive/Docs 이관 및 AI 스킬 8종 워크플로우 정리** ([ADR-0003](docs/adr/0003-migrate-investment-docs-and-skills-to-google-drive-docs.md))
+  - 투자 원칙(`docs/references/`), 종목 가설(`docs/theses/`), 감사 저널·리포트(`docs/audits/`), 월간 리포트(`docs/reports/monthly/`)를 Google Drive(`AssetManager_storage/`) Google Docs로 이관하고 레포 내 중복 문서를 제거, `docs/reports/README.md`를 마스터 인덱스 안내서로 갱신
+  - 8종 AI 스킬 지침(`.agents/skills/*/SKILL.md`)은 에이전트 툴 호출 안정성을 위해 출력 템플릿과 함께 레포 마크다운 본문에 직접 유지하되, 리포트 생성 경로를 `gdocs mutate import-md` 기반 Google Docs 직접 생성으로 전환하고 로컬 스토리지 쓰기·텔레그램 발송·월간 리포트 Git 자동 커밋 단계를 제거
+  - 스킬 계약 테스트(`tests/test_monthly_auditor_advisor_integration.py`, `tests/test_stock_weekly_report_skill.py`)를 Google Drive/Docs 참조 및 ADR-0003 기준으로 갱신
+
+---
+
 ## [2.19.1] - 2026-12-22
 
 ### Fixed
