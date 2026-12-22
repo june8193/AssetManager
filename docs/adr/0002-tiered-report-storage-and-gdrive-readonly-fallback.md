@@ -1,6 +1,6 @@
 # ADR-0002: 리포트 계층 분리(월간 레포 통합) 및 Google Drive 읽기 전용 폴백
 
-- **상태**: 채택됨 (Accepted)
+- **상태**: 대체됨 (Superseded by [ADR-0003](0003-migrate-investment-docs-and-skills-to-google-drive-docs.md))
 - **일자**: 2026-12-06
 
 ## 컨텍스트 (Context)

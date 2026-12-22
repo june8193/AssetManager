@@ -1,11 +1,16 @@
 ---
 name: us-daily-index-report
-description: 미국(S&P500/NASDAQ/DOW/VIX) 일일 지수 마감 보고서 작성 및 텔레그램 발송 스킬. Use when executing scheduled US daily market report task or requested to generate US daily briefing.
+description: 미국(S&P500/NASDAQ/DOW/VIX) 일일 지수 마감 보고서 작성 스킬. Use when executing scheduled US daily market report task or requested to generate US daily briefing.
 ---
 
 # 미국 시장 일일 지수 현황 보고서 작성 (US Daily Index Report)
 
-미국 3대 주가지수(S&P 500, NASDAQ, DOW JONES) 및 CBOE 변동성 지수(VIX) 데이터를 수집하여 당일 등락률과 VIX 4단계 리스크 상태를 진단하고, 최신 뉴스 요약을 결합한 일일 보고서를 생성한 뒤 텔레그램으로 발송하는 스킬입니다.
+미국 3대 주가지수(S&P 500, NASDAQ, DOW JONES) 및 CBOE 변동성 지수(VIX) 데이터를 수집하여 당일 등락률과 VIX 4단계 리스크 상태를 진단하고, 최신 뉴스 요약을 결합한 일일 보고서를 Google Drive에 Google Docs로 생성하는 스킬입니다.
+
+> [!IMPORTANT]
+> **저장 위치 (SSOT)**:
+> - 대상 폴더(`us_market/daily`): `1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24` (https://drive.google.com/drive/folders/1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24)
+> - 마스터 인덱스: `AssetManager_storage/00_AssetManager_Master_Index`
 
 ⚠️ **계획 모드 및 승인 생략**: 구현 계획서 작성 없이 즉시 워크플로우를 실행합니다.
 
@@ -24,7 +29,7 @@ description: 미국(S&P500/NASDAQ/DOW/VIX) 일일 지수 마감 보고서 작성
 - **분기 처리**:
   - **휴장일(`is_holiday == True`)인 경우**:
     - **지수/VIX/뉴스 수집(1단계)을 일절 수행하지 않고**, 직전 거래일 데이터를 재사용하지 않습니다.
-    - [2단계 - 휴장일 보고서 양식]으로 마크다운 파일을 생성한 후 3단계(텔레그램 전송)로 바로 이동합니다.
+    - [2단계 - 휴장일 보고서 양식]으로 Google Docs를 생성하고 종료합니다.
 - **완료 검증 조건 (Completion Criterion)**:
   - [ ] 휴장일 여부 판정이 정상 완료되었는가?
 
@@ -35,14 +40,14 @@ description: 미국(S&P500/NASDAQ/DOW/VIX) 일일 지수 마감 보고서 작성
      - 인자: `tickers="^GSPC,^IXIC,^DJI,^VIX"`, `start_date="YYYY-MM-DD"`(조회일 기준 5~7일 전)
   2. **마감 수치 및 등락률 계산 로직**:
      - 각 티커별 시계열 데이터에서 날짜순으로 정렬된 가장 최근 2개 거래일 종가를 추출합니다:
-       - 전 거래일 종가: C_prev
-       - 당일(최근 거래일) 종가: C_today
+       - 전 거래일 종가: `C_prev`
+       - 당일(최근 거래일) 종가: `C_today`
      - **3대 지수(`^GSPC`, `^IXIC`, `^DJI`) 변동폭 및 등락률 계산**:
-       - 변동폭(Change) = C_today - C_prev
-       - 등락률(%) = ((C_today - C_prev) / C_prev) * 100
+       - 변동폭(Change) = `C_today - C_prev`
+       - 등락률(%) = `((C_today - C_prev) / C_prev) * 100`
        - 부호 표기 원칙: 상승 시 `+` 부호 필수 기재 (예: `+1.23%`, `+50.25pt`), 하락 시 `-` 부호 (예: `-0.45%`, `-12.30pt`), 보합 시 `0.00%`, `0.00pt`
      - **VIX 지수(`^VIX`) 변동폭 계산**:
-       - VIX는 변동률(%)의 의미가 없으므로 **전일대비 % 등락률은 따지지 않으며**, 당일 마감 수치(레벨)와 전일 대비 변동폭(pt = C_today - C_prev)만 산출합니다.
+       - VIX는 변동률(%)의 의미가 없으므로 **전일대비 % 등락률은 따지지 않으며**, 당일 마감 수치(레벨)와 전일 대비 변동폭(pt = `C_today - C_prev`)만 산출합니다.
   3. **VIX 4단계 리스크 등급 분류**:
      - 당일 VIX 마감 수치를 기준으로 아래 4단계 리스크 영역으로 분류하고 시장 심리를 진단합니다:
        - 🟢 **안정**: VIX < 20 (시장 심리 안정)
@@ -57,11 +62,13 @@ description: 미국(S&P500/NASDAQ/DOW/VIX) 일일 지수 마감 보고서 작성
   - [ ] (영업일인 경우) VIX 4단계 리스크 등급 판정이 정상적으로 도출되었는가?
   - [ ] (영업일인 경우) 한글 번역 뉴스 요약이 확보되었는가?
 
-### 2단계: 마크다운 파일 생성 및 저장
-- `uv run python scripts/get_storage_dir.py` 실행 ➔ `STORAGE_DIR` 획득
-- `STORAGE_DIR/reports/us_market/daily/US_market_daily_report_YYYYMMDD.md` 파일 생성
-- **공통 서식 규칙**:
-  - 모바일 텔레그램 화면 줄바꿈 깨짐을 방지하기 위해 **표(Table) 서식은 절대 사용하지 않으며**, 불릿 리스트와 이모지를 활용합니다.
+### 2단계: Google Docs 보고서 생성 및 저장
+1. 임시 마크다운 파일(예: `scratch/US_market_daily_report_YYYYMMDD.md`)에 상태별 보고서를 작성합니다. (Google Docs 네이티브 표·리스트·이모지 활용 가능)
+2. `gdocs mutate import-md`로 `us_market/daily` 폴더(`1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24`)에 Google Docs를 직접 생성합니다:
+   ```powershell
+   gdocs mutate import-md "scratch/US_market_daily_report_YYYYMMDD.md" --folder 1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24 --title "US_market_daily_report_YYYYMMDD" --render-math=false
+   ```
+3. 생성 완료 후 임시 마크다운 파일을 삭제하고, 생성된 Google Docs 링크를 출력합니다.
 
 #### Case A. 휴장일 보고서 양식 (`is_holiday == True`)
 ```markdown
@@ -101,11 +108,5 @@ description: 미국(S&P500/NASDAQ/DOW/VIX) 일일 지수 마감 보고서 작성
 ```
 
 - **완료 검증 조건 (Completion Criterion)**:
-  - [ ] 지정된 경로에 상태별(휴장일 안내 또는 영업일 현황) 마크다운 파일 생성이 완료되었는가?
-
-### 3단계: 텔레그램 알림 전송 (Telegram Notification)
-- 멀티라인 문자열 인자 전달 시 PowerShell 특수문자·줄바꿈 깨짐이 발생할 수 있으므로, 2단계에서 생성한 마크다운 보고서 파일 경로를 첫 번째 인자로 전달합니다 (`send_telegram.py`가 파일을 UTF-8로 읽어 발송함).
-- `uv run python scripts/send_telegram.py "STORAGE_DIR/reports/us_market/daily/US_market_daily_report_YYYYMMDD.md"` 실행 (`STORAGE_DIR`은 2단계에서 획득한 실제 경로로 치환)
-- 로그 `"Telegram message sent successfully..."` 검증 후 종료
-- **완료 검증 조건 (Completion Criterion)**:
-  - [ ] 텔레그램 전송 성공 로그가 확인되었는가?
+  - [ ] `us_market/daily` 폴더(`1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24`)에 상태별(휴장일 안내 또는 영업일 현황) Google Docs 생성이 완료되었는가?
+  - [ ] 생성된 Google Docs URL이 확인되었는가?
