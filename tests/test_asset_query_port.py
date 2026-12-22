@@ -231,3 +231,84 @@ async def test_in_process_check_market_holiday_uses_country_timezone_when_date_o
             await adapter.check_market_holiday(date_str="2026-09-10", country="JP")
     finally:
         await adapter.aclose()
+
+
+@pytest.mark.asyncio
+async def test_in_process_get_asset_ratios_uses_provider_factory(
+    db_session, portfolio_builder, fake_market_adapter
+):
+    """InProcessAssetQueryAdapter.get_asset_ratios가 RatioService에 세션 스코프 provider를 주입하는지 검증합니다."""
+    from src.backend.adapters.asset_query import InProcessAssetQueryAdapter
+
+    portfolio_builder.with_user("비중테스터")
+    acc = portfolio_builder.with_account(name="1234", provider="키움증권", account_type="BROKERAGE")
+    krw = portfolio_builder.with_cash_asset("KRW")
+    samsung = portfolio_builder.with_asset("005930", "삼성전자", major_category="주식", sub_category="코어(지수)", country="KR")
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=krw,
+        transaction_date=datetime.date(2026, 9, 1),
+        tx_type="DEPOSIT",
+        quantity=1_000_000.0,
+        price=1.0,
+        currency="KRW",
+    )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=samsung,
+        transaction_date=datetime.date(2026, 9, 2),
+        tx_type="BUY",
+        quantity=10.0,
+        price=70_000.0,
+        currency="KRW",
+    )
+    db_session.commit()
+
+    fake_market_adapter.set_current_price("005930", 75_000.0, 1.5)
+    provider_calls = 0
+
+    def counting_provider_factory(db):
+        nonlocal provider_calls
+        provider_calls += 1
+        return MarketDataProvider(
+            db=db, kr_adapter=fake_market_adapter, us_adapter=fake_market_adapter
+        )
+
+    adapter = InProcessAssetQueryAdapter(
+        session_factory=SessionLocal,
+        provider_factory=counting_provider_factory,
+    )
+    try:
+        ratios = await adapter.get_asset_ratios(additional_cash=0.0)
+        assert provider_calls == 1
+        assert ratios.total_valuation == 1_050_000.0
+    finally:
+        await adapter.aclose()
+
+
+@pytest.mark.asyncio
+async def test_in_process_get_expenses_serializes_dates_as_iso_strings(seeded_app):
+    """InProcessAssetQueryAdapter.get_expenses가 HttpAssetQueryAdapter와 동일하게 날짜·시각을 ISO 문자열로 직렬화하는지 검증합니다."""
+    from src.backend.adapters.asset_query import InProcessAssetQueryAdapter
+
+    http_adapter = HttpAssetQueryAdapter(
+        base_url="http://testserver",
+        transport=httpx.ASGITransport(app=seeded_app),
+    )
+    in_process_adapter = InProcessAssetQueryAdapter(session_factory=SessionLocal)
+    try:
+        http_res = await http_adapter.get_expenses(year_month="2026-09", limit=10, offset=0)
+        in_proc_res = await in_process_adapter.get_expenses(year_month="2026-09", limit=10, offset=0)
+
+        assert in_proc_res["total_count"] == http_res["total_count"] == 4
+        assert len(in_proc_res["expenses"]) == len(http_res["expenses"]) == 4
+
+        first_in_proc = in_proc_res["expenses"][0]
+        first_http = http_res["expenses"][0]
+        assert isinstance(first_in_proc["transaction_date"], str)
+        assert isinstance(first_in_proc["created_at"], str)
+        assert first_in_proc["transaction_date"] == first_http["transaction_date"]
+        assert first_in_proc["created_at"] == first_http["created_at"]
+    finally:
+        await http_adapter.aclose()
+        await in_process_adapter.aclose()

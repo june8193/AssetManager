@@ -125,7 +125,8 @@ class InProcessAssetQueryAdapter:
 
     async def get_asset_ratios(self, additional_cash: float = 0.0) -> AssetRatiosResponse:
         with self._session_scope() as db:
-            data = await RatioService(db).calculate_rebalancing(additional_cash)
+            provider = self._create_provider(db)
+            data = await RatioService(db, provider=provider).calculate_rebalancing(additional_cash)
             return normalize_asset_ratios(data)
 
     async def get_portfolio_status(self, date: str | None = None) -> PortfolioStatusResponse:
@@ -368,7 +369,7 @@ class InProcessAssetQueryAdapter:
     ) -> dict[str, Any]:
         with self._session_scope() as db:
             provider = self._create_provider(db)
-            raw = await RiskService(db, provider=provider).get_portfolio_volatility(period=period)
+            raw = await RiskService(db=db, provider=provider).get_volatility_diagnosis(period=period)
             return normalize_portfolio_volatility(raw, period=period, top_n=top_n)
 
     async def get_benchmark_attribution(
@@ -377,7 +378,7 @@ class InProcessAssetQueryAdapter:
     ) -> dict[str, Any]:
         with self._session_scope() as db:
             provider = self._create_provider(db)
-            return await BenchmarkService(db, provider=provider).get_benchmark_attribution(
+            return await BenchmarkService(db, provider=provider).get_attribution_summary(
                 as_of_date=_parse_iso_date(as_of_date)
             )
 
@@ -436,7 +437,7 @@ class InProcessAssetQueryAdapter:
                 limit=limit,
                 offset=offset,
             )
-            return result.model_dump()
+            return result.model_dump(mode="json")
 
     @staticmethod
     def _call_system_endpoint(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:

@@ -59,14 +59,20 @@ def _build_auth_config(*, mcp_api_key: str = "test-mcp-bearer-key") -> AuthConfi
 
 @contextmanager
 def _mcp_client(auth_config: AuthConfig | None = None):
-    """lifespan이 활성화된 TestClient와 AuthConfig 오버라이드를 제공합니다."""
+    """lifespan이 활성화된 TestClient와 AuthConfig·격리된 RateLimiter 오버라이드를 제공합니다."""
     cfg = auth_config or _build_auth_config()
     app.dependency_overrides[get_auth_settings] = lambda: cfg
+    added_rate_limiter = get_mcp_rate_limiter not in app.dependency_overrides
+    if added_rate_limiter:
+        isolated_limiter = SlidingWindowRateLimiter(max_requests=1000, window_seconds=60.0)
+        app.dependency_overrides[get_mcp_rate_limiter] = lambda: isolated_limiter
     try:
         with TestClient(app) as client:
             yield client
     finally:
         app.dependency_overrides.pop(get_auth_settings, None)
+        if added_rate_limiter:
+            app.dependency_overrides.pop(get_mcp_rate_limiter, None)
 
 
 def _parse_mcp_response(resp) -> dict[str, Any]:
@@ -524,3 +530,173 @@ def test_mcp_refresh_market_prices_in_process(
         )
         assert res["status"] == "success"
         assert refresh_calls == [True]
+
+
+def _seed_volatility_portfolio_and_prices(
+    db_session, portfolio_builder, fake_market_adapter, *, user_name: str
+) -> None:
+    """변동성 산출 테스트용 계좌·보유자산(KRW, 005930)·10거래일 시세를 시드합니다."""
+    import datetime
+
+    today = datetime.date.today()
+    portfolio_builder.with_user(user_name)
+    acc = portfolio_builder.with_account(name="Main", provider="키움증권", account_type="BROKERAGE")
+    krw = portfolio_builder.with_cash_asset("KRW")
+    samsung = portfolio_builder.with_asset(
+        "005930", "삼성전자", major_category="주식", sub_category="코어(지수)", country="KR"
+    )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=krw,
+        transaction_date=today - datetime.timedelta(days=20),
+        tx_type="DEPOSIT",
+        quantity=1_000_000.0,
+        price=1.0,
+        currency="KRW",
+    )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=samsung,
+        transaction_date=today - datetime.timedelta(days=15),
+        tx_type="BUY",
+        quantity=10.0,
+        price=70_000.0,
+        currency="KRW",
+    )
+    db_session.commit()
+
+    prices = [70000.0, 70700.0, 70350.0, 71050.0, 71400.0, 71000.0, 71800.0, 72100.0, 71900.0, 72500.0]
+    dates: list[datetime.date] = []
+    cur = today
+    while len(dates) < len(prices):
+        if cur.weekday() < 5:
+            dates.append(cur)
+        cur -= datetime.timedelta(days=1)
+    dates.reverse()
+
+    fake_market_adapter.set_historical_prices("005930", dict(zip(dates, prices)))
+    fake_market_adapter.set_historical_prices("^GSPC", {d: 5500.0 + idx * 10.0 for idx, d in enumerate(dates)})
+    fake_market_adapter.set_historical_prices("^KS11", {d: 2600.0 + idx * 5.0 for idx, d in enumerate(dates)})
+    fake_market_adapter.set_current_price("005930", 72500.0, 0.8)
+
+
+def test_mcp_get_portfolio_volatility_in_process(
+    db_session, portfolio_builder, fake_market_adapter, mcp_fake_provider
+):
+    """/mcp get_portfolio_volatility가 RiskService.get_volatility_diagnosis를 호출해 정규화된 진단을 반환하는지 검증합니다."""
+    _seed_volatility_portfolio_and_prices(
+        db_session, portfolio_builder, fake_market_adapter, user_name="리스크테스터"
+    )
+
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+        res = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "get_portfolio_volatility",
+            {"period": "1M", "top_n": 3},
+            req_id=28,
+        )
+        assert "error" not in res
+        assert res["period"] == "1M"
+        assert "portfolio" in res
+        assert "annualized_volatility" in res["portfolio"]
+        assert "benchmarks" in res
+        assert "top_risk_contributors" in res
+
+
+def test_mcp_get_benchmark_attribution_in_process(
+    db_session, portfolio_builder, fake_market_adapter, mcp_fake_provider
+):
+    """/mcp get_benchmark_attribution이 BenchmarkService.get_attribution_summary(as_of_date=...)를 호출하는지 검증합니다."""
+    import datetime
+
+    as_of = datetime.date(2026, 9, 10)
+    d_start = datetime.date(2026, 1, 2)
+
+    portfolio_builder.with_user("벤치테스터")
+    acc = portfolio_builder.with_account(name="Main", provider="키움증권", account_type="BROKERAGE")
+    krw = portfolio_builder.with_asset("KRW", "원화", major_category="현금", sub_category="원화예수금", country="KR")
+    samsung = portfolio_builder.with_asset("005930", "삼성전자", major_category="주식", sub_category="코어(지수)", country="KR")
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=krw,
+        transaction_date=datetime.date(2025, 12, 20),
+        tx_type="DEPOSIT",
+        quantity=1_000_000.0,
+        price=1.0,
+        currency="KRW",
+    )
+    portfolio_builder.with_transaction(
+        account=acc,
+        asset=samsung,
+        transaction_date=d_start,
+        tx_type="BUY",
+        quantity=10.0,
+        price=70_000.0,
+        currency="KRW",
+    )
+    db_session.commit()
+
+    for ticker, p_start, p_end in [
+        ("005930", 70000.0, 77000.0),
+        ("^GSPC", 5000.0, 5500.0),
+        ("^IXIC", 16000.0, 17600.0),
+        ("^KS11", 2500.0, 2650.0),
+    ]:
+        fake_market_adapter.set_historical_prices(
+            ticker,
+            {
+                datetime.date(2025, 9, 10): p_start,
+                datetime.date(2026, 1, 1): p_start,
+                d_start: p_start,
+                datetime.date(2026, 6, 12): p_start,
+                datetime.date(2026, 8, 11): p_start,
+                as_of: p_end,
+            },
+        )
+        fake_market_adapter.set_current_price(ticker, p_end, 1.0)
+
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+        res = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "get_benchmark_attribution",
+            {"as_of_date": as_of.isoformat()},
+            req_id=29,
+        )
+        assert "error" not in res
+        assert res["as_of_date"] == as_of.isoformat()
+        assert "benchmarks" in res
+        assert "holdings_attribution" in res
+
+
+def test_mcp_asset_ratios_and_portfolio_status_append_volatility_metrics(
+    db_session, portfolio_builder, fake_market_adapter, mcp_fake_provider
+):
+    """/mcp get_asset_ratios 및 get_portfolio_status가 _append_volatility_metrics로 변동성 요약 지표를 병합하는지 검증합니다."""
+    _seed_volatility_portfolio_and_prices(
+        db_session, portfolio_builder, fake_market_adapter, user_name="연쇄지표테스터"
+    )
+
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+
+        ratios = _call_mcp_tool(
+            client, session_id, "test-mcp-bearer-key", "get_asset_ratios", {}, req_id=30
+        )
+        assert "error" not in ratios
+        for key in ("portfolio_volatility", "daily_volatility_pct", "sp500_volatility_ratio"):
+            assert key in ratios
+            assert isinstance(ratios[key], (int, float))
+
+        status = _call_mcp_tool(
+            client, session_id, "test-mcp-bearer-key", "get_portfolio_status", {}, req_id=31
+        )
+        assert "error" not in status
+        for key in ("portfolio_volatility", "daily_volatility_pct", "sp500_volatility_ratio"):
+            assert key in status
+            assert isinstance(status[key], (int, float))
