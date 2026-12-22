@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from fastapi.testclient import TestClient
+import pytest
 
 from src.backend.config import AuthConfig
 from src.backend.main import app
@@ -331,3 +332,195 @@ def test_mcp_does_not_interfere_with_spa_fallback_and_excludes_mcp_subpaths(tmp_
         assert unknown_mcp_subpath.status_code == 404
         assert unknown_mcp_subpath.headers.get("content-type", "").startswith("application/json")
         assert unknown_mcp_subpath.json()["detail"] == "Not Found"
+
+
+def test_mcp_check_market_holiday_in_process():
+    """/mcp check_market_holiday 도구가 KR/US 휴장일, 영업일, 미지원 국가 오류를 정상 처리하는지 검증합니다."""
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+
+        kr_holiday = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "check_market_holiday",
+            {"date": "2026-01-01", "country": "kr"},
+            req_id=20,
+        )
+        assert kr_holiday == {
+            "date": "2026-01-01",
+            "country": "KR",
+            "is_holiday": True,
+            "description": "신정연휴",
+        }
+
+        kr_open = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "check_market_holiday",
+            {"date": "2026-09-10", "country": "KR"},
+            req_id=21,
+        )
+        assert kr_open == {
+            "date": "2026-09-10",
+            "country": "KR",
+            "is_holiday": False,
+            "description": "영업일",
+        }
+
+        invalid_country = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "check_market_holiday",
+            {"date": "2026-09-10", "country": "JP"},
+            req_id=22,
+        )
+        assert "error" in invalid_country
+        assert "KR" in invalid_country["error"] and "US" in invalid_country["error"]
+
+
+@pytest.fixture
+def mcp_fake_provider(fake_market_provider):
+    """테스트 동안 FastAPI get_market_provider 의존성을 fake_market_provider로 오버라이드합니다."""
+    app.dependency_overrides[get_market_provider] = lambda: fake_market_provider
+    try:
+        yield fake_market_provider
+    finally:
+        app.dependency_overrides.pop(get_market_provider, None)
+
+
+def test_mcp_get_market_history_in_process(fake_market_adapter, mcp_fake_provider):
+    """/mcp get_market_history가 유효 종가 필터링(>0)과 당일 실시간 시세 병합을 수행하는지 검증합니다."""
+    import datetime
+
+    today = datetime.date.today()
+    d_zero = today - datetime.timedelta(days=1)
+    while d_zero.weekday() >= 5:
+        d_zero -= datetime.timedelta(days=1)
+    d_valid = d_zero - datetime.timedelta(days=1)
+    while d_valid.weekday() >= 5:
+        d_valid -= datetime.timedelta(days=1)
+
+    fake_market_adapter.set_historical_prices(
+        "^KS11",
+        {d_valid: 2500.0, d_zero: 0.0},
+    )
+    fake_market_adapter.set_current_price("^KS11", 2550.0, 1.2)
+
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+        res = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "get_market_history",
+            {
+                "tickers": "^KS11",
+                "start_date": d_valid.isoformat(),
+                "end_date": today.isoformat(),
+            },
+            req_id=23,
+        )
+        assert "^KS11" in res
+        assert res["^KS11"] == [
+            {"date": d_valid.isoformat(), "close_price": 2500.0},
+            {"date": today.isoformat(), "close_price": 2550.0},
+        ]
+
+
+def test_mcp_get_stock_history_in_process(db_session, fake_market_adapter, mcp_fake_provider):
+    """/mcp get_stock_history가 KR/US 종목 판별, 이력 조회 및 역전된 기간 오류를 검증합니다."""
+    import datetime
+    from src.backend.models import Stock
+
+    db_session.add(Stock(stock_code="005930", stock_name="삼성전자", market="KOSPI"))
+    db_session.commit()
+
+    d1 = datetime.date(2026, 9, 8)
+    d2 = datetime.date(2026, 9, 9)
+    fake_market_adapter.set_historical_prices("005930", {d1: 71000.0, d2: 72000.0})
+    fake_market_adapter.set_stock_name("AAPL", "Apple Inc.")
+    fake_market_adapter.set_historical_prices("AAPL", {d1: 220.5, d2: 225.0})
+
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+
+        kr_res = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "get_stock_history",
+            {"ticker": "005930", "start_date": "2026-09-08", "end_date": "2026-09-09"},
+            req_id=24,
+        )
+        assert kr_res == {
+            "ticker": "005930",
+            "name": "삼성전자",
+            "market": "KOSPI",
+            "prices": [
+                {"date": "2026-09-08", "close_price": 71000.0},
+                {"date": "2026-09-09", "close_price": 72000.0},
+            ],
+        }
+
+        us_res = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "get_stock_history",
+            {"ticker": "AAPL", "start_date": "2026-09-08", "end_date": "2026-09-09"},
+            req_id=25,
+        )
+        assert us_res == {
+            "ticker": "AAPL",
+            "name": "Apple Inc.",
+            "market": "US",
+            "prices": [
+                {"date": "2026-09-08", "close_price": 220.5},
+                {"date": "2026-09-09", "close_price": 225.0},
+            ],
+        }
+
+        invalid_range = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "get_stock_history",
+            {"ticker": "005930", "start_date": "2026-09-10", "end_date": "2026-09-08"},
+            req_id=26,
+        )
+        assert "error" in invalid_range
+
+
+def test_mcp_refresh_market_prices_in_process(
+    db_session, fake_market_adapter, mcp_fake_provider, monkeypatch
+):
+    """/mcp refresh_market_prices가 provider.refresh_all_market_prices(is_manual=True)를 호출하는지 검증합니다."""
+    from src.backend.models import Watchlist
+
+    db_session.add(Watchlist(stock_code="005930", stock_name="삼성전자", country="KR"))
+    db_session.commit()
+    fake_market_adapter.set_current_price("005930", 78500.0, 2.1)
+
+    refresh_calls: list[bool] = []
+    orig_refresh = mcp_fake_provider.refresh_all_market_prices
+
+    async def spy_refresh(*, is_manual: bool = False, **kwargs):
+        refresh_calls.append(is_manual)
+        return await orig_refresh(is_manual=is_manual, **kwargs)
+
+    monkeypatch.setattr(mcp_fake_provider, "refresh_all_market_prices", spy_refresh)
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+        res = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "refresh_market_prices",
+            {},
+            req_id=27,
+        )
+        assert res["status"] == "success"
+        assert refresh_calls == [True]

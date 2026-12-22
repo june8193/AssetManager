@@ -1,13 +1,12 @@
 import datetime
-import re
 from typing import Dict, List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..market import MarketDataProvider, get_market_provider
-from ..models import Stock
 from ..services.kiwoom_service import KiwoomStockService
+from ..services.stock_price_service import fetch_stock_prices_with_metadata
 
 router = APIRouter(
     prefix="/api/stocks",
@@ -65,54 +64,10 @@ async def get_stock_prices(
     if start_dt > end_dt:
         raise HTTPException(status_code=400, detail="start_date가 end_date보다 늦을 수 없습니다.")
 
-    # 국가 자동 판별 (6자리 숫자 또는 DB Stock 마스터에 존재 시 KR)
-    db_stock = db.query(Stock).filter(Stock.stock_code == ticker).first()
-    if re.match(r"^\d{6}$", ticker) or db_stock is not None:
-        country = "KR"
-    else:
-        country = provider.resolve_country(ticker)
-
-    # 종목 정보 획득
-    stock_name = ticker
-    market = "US" if country == "US" else "KR"
-
-    if country == "KR":
-        if db_stock:
-            stock_name = db_stock.stock_name
-            market = db_stock.market
-        else:
-            fetched_name = await provider.get_stock_name(ticker, "KR")
-            if fetched_name:
-                stock_name = fetched_name
-                db.add(Stock(stock_code=ticker, stock_name=fetched_name, market="KOSPI"))
-                db.commit()
-                market = "KOSPI"
-    else:
-        fetched_name = await provider.get_stock_name(ticker, "US")
-        if fetched_name:
-            stock_name = fetched_name
-            market = "US"
-
-    # 주가 조회 (캐싱 포함)
-    prices_list = await provider.get_historical_prices(
+    return await fetch_stock_prices_with_metadata(
+        db=db,
+        provider=provider,
         ticker=ticker,
         start_date=start_dt,
         end_date=end_dt,
-        country=country,
-        fill_missing=False,
     )
-
-    formatted_prices = [
-        {
-            "date": p["price_date"].strftime("%Y-%m-%d"),
-            "close_price": p["close_price"]
-        }
-        for p in prices_list
-    ]
-
-    return {
-        "ticker": ticker,
-        "name": stock_name,
-        "market": market,
-        "prices": formatted_prices
-    }

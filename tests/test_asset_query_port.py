@@ -184,3 +184,50 @@ async def test_in_process_adapter_no_http_loopback(
         assert isinstance(daily.stats, list)
     finally:
         await adapter.aclose()
+
+
+@pytest.mark.asyncio
+async def test_in_process_check_market_holiday_uses_country_timezone_when_date_omitted(monkeypatch):
+    """date 생략 시 KR은 Asia/Seoul, US는 America/New_York 현지 날짜를 기준으로 판정합니다."""
+    import zoneinfo
+    import src.backend.adapters.asset_query as asset_query_mod
+    from src.backend.adapters.asset_query import InProcessAssetQueryAdapter
+
+    # KST 2026-09-11 08:00 (금) == EDT 2026-09-10 19:00 (목)
+    fixed_utc = datetime.datetime(2026, 9, 10, 23, 0, tzinfo=zoneinfo.ZoneInfo("UTC"))
+
+    class _FixedDatetime(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is not None:
+                return fixed_utc.astimezone(tz)
+            return fixed_utc.replace(tzinfo=None)
+
+    class _FixedDate(datetime.date):
+        @classmethod
+        def today(cls):
+            return datetime.date(2026, 9, 11)
+
+    _orig_timedelta = datetime.timedelta
+
+    class _FakeDatetimeModule:
+        date = _FixedDate
+        datetime = _FixedDatetime
+        timedelta = _orig_timedelta
+
+    monkeypatch.setattr(asset_query_mod, "datetime", _FakeDatetimeModule)
+
+    adapter = InProcessAssetQueryAdapter(session_factory=SessionLocal)
+    try:
+        kr_res = await adapter.check_market_holiday(date_str="", country="KR")
+        us_res = await adapter.check_market_holiday(date_str="", country="US")
+        assert kr_res.date == "2026-09-11"
+        assert us_res.date == "2026-09-10"
+        assert us_res.country == "US"
+        assert us_res.is_holiday is False
+        assert us_res.description == "영업일"
+
+        with pytest.raises(AssetQueryError):
+            await adapter.check_market_holiday(date_str="2026-09-10", country="JP")
+    finally:
+        await adapter.aclose()

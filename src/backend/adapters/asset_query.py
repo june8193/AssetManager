@@ -7,7 +7,9 @@ SQLAlchemy 세션과 백엔드 도메인 서비스를 직접 호출합니다.
 
 from contextlib import contextmanager
 import datetime
+import logging
 from typing import Any, Callable, Iterator
+import zoneinfo
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -49,14 +51,32 @@ from ..services.portfolio_service import get_portfolio_status as domain_get_port
 from ..services.ratio_service import RatioService
 from ..services.risk_service import RiskService
 from ..services.snapshot_engine import SnapshotEngine
+from ..services.stock_price_service import fetch_stock_prices_with_metadata
 from ..services.transaction_service import TransactionService
 
 
-def _parse_iso_date(value: str | None) -> datetime.date | None:
-    """ISO 날짜 문자열(YYYY-MM-DD)을 date 객체로 변환합니다."""
+logger = logging.getLogger(__name__)
+
+
+def _parse_iso_date(
+    value: str | None,
+    *,
+    field_name: str | None = None,
+    required: bool = False,
+) -> datetime.date | None:
+    """ISO 날짜 문자열(YYYY-MM-DD)을 date 객체로 변환하고, 형식이 잘못되면 AssetQueryError를 발생시킵니다."""
     if not value:
+        if required:
+            if field_name:
+                raise AssetQueryError(f"{field_name} 형식이 올바르지 않습니다 (YYYY-MM-DD).")
+            raise AssetQueryError("날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요.")
         return None
-    return datetime.date.fromisoformat(value)
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError as exc:
+        if field_name:
+            raise AssetQueryError(f"{field_name} 형식이 올바르지 않습니다 (YYYY-MM-DD).") from exc
+        raise AssetQueryError("날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요.") from exc
 
 
 class InProcessAssetQueryAdapter:
@@ -239,22 +259,49 @@ class InProcessAssetQueryAdapter:
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> dict[str, list[MarketHistoryItem]]:
-        ticker_list = [t.strip() for t in tickers.split(",") if t.strip()] if isinstance(tickers, str) else tickers
-        end_dt = _parse_iso_date(end_date) or datetime.date.today()
-        start_dt = _parse_iso_date(start_date) or (end_dt - datetime.timedelta(days=30))
+        raw_tickers = tickers.split(",") if isinstance(tickers, str) else tickers
+        ticker_list = [t.strip() for t in raw_tickers if t.strip()]
+        if not ticker_list:
+            raise AssetQueryError("유효한 티커가 입력되지 않았습니다.")
+
+        today = datetime.date.today()
+        end_dt = _parse_iso_date(end_date) or today
+        start_dt = _parse_iso_date(start_date) or (today - datetime.timedelta(days=30))
+
         with self._session_scope() as db:
             provider = self._create_provider(db)
-            raw = await provider.get_market_history_bulk(ticker_list, start_dt, end_dt)
-            return {
-                ticker: [
+            benchmark_service = BenchmarkService(db, provider=provider)
+            results: dict[str, list[MarketHistoryItem]] = {}
+
+            for ticker in ticker_list:
+                db_prices = await benchmark_service.get_historical_prices(ticker, start_dt, end_dt)
+                valid_prices = [p for p in db_prices if p.close_price > 0.0]
+                history_items = [
                     MarketHistoryItem(
-                        date=str(item.get("date", "")),
-                        close_price=float(item.get("close_price", 0.0) or 0.0),
+                        date=p.price_date.strftime("%Y-%m-%d"),
+                        close_price=float(p.close_price),
                     )
-                    for item in items
+                    for p in valid_prices
                 ]
-                for ticker, items in raw.items()
-            }
+
+                has_today_data = any(p.price_date == today for p in valid_prices)
+                if start_dt <= today <= end_dt and not has_today_data:
+                    try:
+                        live_price_data = await provider.get_current_price(ticker, force_update=True)
+                        last_price = float(live_price_data.get("current_price", 0.0))
+                        if last_price > 0.0:
+                            history_items.append(
+                                MarketHistoryItem(
+                                    date=today.strftime("%Y-%m-%d"),
+                                    close_price=last_price,
+                                )
+                            )
+                    except Exception as exc:
+                        logger.warning("%s 실시간 가격 조회 실패: %s", ticker, exc)
+
+                results[ticker] = history_items
+
+            return results
 
     async def get_stock_prices(
         self,
@@ -262,34 +309,56 @@ class InProcessAssetQueryAdapter:
         start_date: str,
         end_date: str | None = None,
     ) -> StockPricesResponse:
+        start_dt = _parse_iso_date(start_date, field_name="start_date", required=True)
+        assert start_dt is not None
+        end_dt = _parse_iso_date(end_date, field_name="end_date") or datetime.date.today()
+
+        if start_dt > end_dt:
+            raise AssetQueryError("start_date가 end_date보다 늦을 수 없습니다.")
+
         with self._session_scope() as db:
             provider = self._create_provider(db)
-            raw = await provider.get_stock_prices(
+            data = await fetch_stock_prices_with_metadata(
+                db=db,
+                provider=provider,
                 ticker=ticker,
-                start_date=_parse_iso_date(start_date) or datetime.date.today(),
-                end_date=_parse_iso_date(end_date),
+                start_date=start_dt,
+                end_date=end_dt,
             )
-            return StockPricesResponse.model_validate(raw)
+            return StockPricesResponse.model_validate(data)
 
     async def refresh_market_prices(self) -> dict[str, Any]:
         with self._session_scope() as db:
             provider = self._create_provider(db)
-            await DashboardService(db, provider=provider).get_dashboard_summary(force_update=True)
-            return {"status": "success", "message": "시세 데이터가 최신화되었습니다."}
+            await provider.refresh_all_market_prices(is_manual=True)
+            return {
+                "status": "success",
+                "message": "모든 지수, 보유 자산, 관심 종목의 시세가 최신화되었습니다.",
+            }
 
     async def check_market_holiday(
         self,
         date_str: str = "",
         country: str = "KR",
     ) -> MarketHolidayResponse:
-        target_date = _parse_iso_date(date_str) or datetime.date.today()
         upper_country = country.upper()
-        is_hol, desc = MarketCalendar.is_holiday(target_date, country=upper_country)
+        if upper_country not in MarketCalendar.COUNTRY_TIMEZONES:
+            raise AssetQueryError("지원하지 않는 국가 코드입니다. KR 또는 US를 입력해 주세요.")
+
+        if date_str:
+            target_date = _parse_iso_date(date_str, required=True)
+            if target_date is None:
+                raise AssetQueryError("날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요.")
+        else:
+            tz_name = MarketCalendar.COUNTRY_TIMEZONES[upper_country]
+            target_date = datetime.datetime.now(zoneinfo.ZoneInfo(tz_name)).date()
+
+        holiday_reason = MarketCalendar.get_market_holiday_info(target_date, country=upper_country)
         return MarketHolidayResponse(
             date=target_date.isoformat(),
             country=upper_country,
-            is_holiday=is_hol,
-            description=desc,
+            is_holiday=bool(holiday_reason),
+            description=holiday_reason or "영업일",
         )
 
     async def get_portfolio_volatility(
