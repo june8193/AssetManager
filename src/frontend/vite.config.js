@@ -57,6 +57,11 @@ const sharedProxy = {
   },
 };
 
+// 백엔드 전용 경로(api, oauth, mcp, .well-known)는 SPA fallback에서 제외
+export const navigateFallbackDenylist = [
+  /^\/(?:api|oauth|mcp|\.well-known)(?:\/|\?|$)/,
+];
+
 export default defineConfig(() => {
   const buildMetadata = {
     version: resolveAppVersion(),
@@ -130,7 +135,7 @@ export default defineConfig(() => {
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist,
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
