@@ -28,6 +28,30 @@ function snapshotFileState(filePath) {
   };
 }
 
+// src/frontend/src/services/pwaUpdateController.js의 RELOAD_GUARD_STORAGE_KEY와 동일해야 합니다.
+// (config.js의 import.meta.env 참조 때문에 Playwright Node 환경에서 직접 import 불가)
+const RELOAD_GUARD_KEY = 'assetmanager_pwa_reload_guard';
+
+async function seedReloadGuardOnce(page, { seedFlag, payload }) {
+  await page.addInitScript(
+    ({ flag, key, value }) => {
+      if (!sessionStorage.getItem(flag)) {
+        sessionStorage.setItem(flag, '1');
+        sessionStorage.setItem(key, JSON.stringify(value));
+      }
+    },
+    { flag: seedFlag, key: RELOAD_GUARD_KEY, value: payload },
+  );
+}
+
+async function expectReloadGuardCleared(page) {
+  const remainingGuard = await page.evaluate(
+    (key) => sessionStorage.getItem(key),
+    RELOAD_GUARD_KEY,
+  );
+  expect(remainingGuard).toBeNull();
+}
+
 test.describe('단일 포트(FastAPI + dist) 서빙 E2E 검증', () => {
   let beforeDevDb;
 
@@ -98,5 +122,93 @@ test.describe('단일 포트(FastAPI + dist) 서빙 E2E 검증', () => {
     await versionRequestPromise;
 
     await expect(page.getByText('최신 버전입니다')).toBeVisible();
+  });
+
+  test('PC에서 업데이트 완료 후 잔류 리로드 가드가 정리되어 팝업이 노출되지 않는다', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await seedReloadGuardOnce(page, {
+      seedFlag: '__e2e_guard_seeded_1',
+      payload: {
+        buildId: 'sw-update',
+        fromBuildId: 'old-build-id',
+        timestamp: Date.now(),
+      },
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: '자산 대시보드' })).toBeVisible();
+    await expectReloadGuardCleared(page);
+
+    await page.goto('/expenses');
+    await expect(page.getByRole('heading', { name: '지출 관리' })).toBeVisible();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect(page.getByTestId('pwa-update-banner')).toHaveCount(0);
+    await context.close();
+  });
+
+  test('PC에서 리로드 가드 차단 시 폴백 배너가 표시되고 [다시 시도] 후 정상 복구된다', async ({
+    browser,
+    request,
+  }) => {
+    const versionResponse = await request.get('/version.json');
+    expect(versionResponse.status()).toBe(200);
+    const { buildId: currentBuildId } = await versionResponse.json();
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await seedReloadGuardOnce(page, {
+      seedFlag: '__e2e_guard_seeded_2',
+      payload: {
+        buildId: 'e2e-next-build',
+        fromBuildId: currentBuildId,
+        timestamp: Date.now(),
+      },
+    });
+
+    const versionRouteHandler = async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate' },
+        body: JSON.stringify({
+          version: '9.9.9',
+          buildId: 'e2e-next-build',
+          builtAt: new Date().toISOString(),
+        }),
+      });
+    };
+    await page.route('**/version.json*', versionRouteHandler);
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: '자산 대시보드' })).toBeVisible();
+    const mockedVersionResp = page.waitForResponse(
+      (res) => res.url().includes('/version.json') && res.status() === 200,
+    );
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await mockedVersionResp;
+
+    const banner = page.getByTestId('pwa-update-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('업데이트 적용이 지연되었습니다');
+    await expect(banner).toContainText('v9.9.9');
+    await expect(banner.getByRole('button', { name: '다시 시도' })).toBeVisible();
+    await expect(banner.getByRole('button', { name: '닫기' })).toBeVisible();
+
+    await page.unroute('**/version.json*', versionRouteHandler);
+    await Promise.all([
+      page.waitForEvent('load'),
+      banner.getByRole('button', { name: '다시 시도' }).click(),
+    ]);
+    await expect(page.getByRole('heading', { name: '자산 대시보드' })).toBeVisible();
+    await expectReloadGuardCleared(page);
+    await expect(page.getByTestId('pwa-update-banner')).toHaveCount(0);
+    await context.close();
   });
 });
