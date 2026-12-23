@@ -39,6 +39,8 @@ EXPECTED_22_TOOLS: set[str] = {
     "get_expenses",
     "get_benchmark_attribution",
     "get_portfolio_volatility",
+    "search_kr_news",
+    "search_us_news",
 }
 
 
@@ -759,6 +761,17 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
     monkeypatch.setattr(httpx.AsyncClient, "get", fail_if_http_loopback)
     monkeypatch.setattr(httpx.AsyncClient, "post", fail_if_http_loopback)
 
+    from src.mcp.tools import news as news_tools
+
+    async def fake_kr_news(**kwargs):
+        return {"query": kwargs["query"], "date_range": {"start_date": None, "end_date": None}, "count": 0, "items": []}
+
+    async def fake_us_news(**kwargs):
+        return {"ticker": kwargs["ticker"], "count": 0, "items": []}
+
+    monkeypatch.setattr(news_tools, "svc_search_kr_news", fake_kr_news)
+    monkeypatch.setattr(news_tools, "svc_search_us_news", fake_us_news)
+
     start_str = (today - datetime.timedelta(days=14)).isoformat()
     end_str = today.isoformat()
     ym_str = today.strftime("%Y-%m")
@@ -786,6 +799,8 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
         ("get_expenses", {"year_month": ym_str, "limit": 10, "offset": 0}),
         ("get_benchmark_attribution", {"as_of_date": end_str}),
         ("get_portfolio_volatility", {"period": "1M", "top_n": 3}),
+        ("search_kr_news", {"query": "코스피", "fetch_body": False}),
+        ("search_us_news", {"ticker": "^GSPC", "fetch_body": False}),
     ]
 
     called_tools: set[str] = set()
@@ -816,6 +831,8 @@ async def test_mcp_server_instructions_and_tool_annotations():
     assert "get_db_tables" in mcp.instructions
     assert "get_db_schema" in mcp.instructions
     assert "refresh_market_prices" in mcp.instructions
+    assert "search_kr_news" in mcp.instructions
+    assert "search_us_news" in mcp.instructions
 
     tools = await mcp.list_tools()
     assert {t.name for t in tools} == EXPECTED_22_TOOLS
