@@ -805,3 +805,26 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
             called_tools.add(tool_name)
 
     assert called_tools == EXPECTED_22_TOOLS
+
+
+@pytest.mark.asyncio
+async def test_mcp_server_instructions_and_tool_annotations():
+    """AssetManager MCP 서버의 instructions와 22개 도구의 annotations 메타데이터를 검증합니다."""
+    from src.mcp.main import mcp
+
+    assert mcp.instructions
+    assert "get_db_tables" in mcp.instructions
+    assert "get_db_schema" in mcp.instructions
+    assert "refresh_market_prices" in mcp.instructions
+
+    tools = await mcp.list_tools()
+    assert {t.name for t in tools} == EXPECTED_22_TOOLS
+
+    for tool in tools:
+        assert tool.annotations is not None, f"{tool.name}에 annotations가 누락되었습니다."
+        if tool.name == "refresh_market_prices":
+            assert tool.annotations.readOnlyHint is False
+            assert tool.annotations.destructiveHint is False
+            assert tool.annotations.idempotentHint is True
+        else:
+            assert tool.annotations.readOnlyHint is True, f"{tool.name} readOnlyHint != True"

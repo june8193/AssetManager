@@ -8,6 +8,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import Middleware
+from mcp.types import ToolAnnotations
 
 # 기능별 도구 함수 가져오기
 from src.mcp.tools.assets import get_asset_summary, get_asset_ratios, get_portfolio_status
@@ -34,40 +35,58 @@ from src.mcp.tools.expenses import (
 from src.mcp.tools.benchmark import get_benchmark_attribution
 from src.mcp.tools.risk import get_portfolio_volatility
 
+MCP_SERVER_INSTRUCTIONS = (
+    "AssetManager 개인 자산·포트폴리오·지출·시세 분석 MCP 서버입니다. "
+    "refresh_market_prices를 제외한 모든 도구는 읽기 전용이며, 기본 기준은 KST·KRW입니다. "
+    "자산 현황은 get_asset_summary/get_asset_ratios/get_portfolio_status, "
+    "기간 통계는 get_yearly_stats/get_monthly_stats/get_daily_stats/get_snapshots, "
+    "지출은 get_expense_categories/get_expense_summary/get_expenses, "
+    "성과·리스크는 get_benchmark_attribution/get_portfolio_volatility를 사용하세요. "
+    "execute_db_query를 실행하기 전에는 반드시 get_db_tables와 get_db_schema로 테이블·컬럼 구조를 먼저 확인하세요. "
+    "viewer 권한에서는 시스템 DB·로그 4종(get_db_tables, get_db_schema, execute_db_query, get_system_logs)을 호출할 수 없습니다."
+)
+
+READ_ONLY_TOOL_ANNOTATIONS = ToolAnnotations(readOnlyHint=True)
+REFRESH_MARKET_TOOL_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=False,
+    idempotentHint=True,
+)
+
 # MCP 서버 객체 선언
-mcp = FastMCP("AssetManager")
+mcp = FastMCP("AssetManager", instructions=MCP_SERVER_INSTRUCTIONS)
 
 # 도구들을 명시적으로 등록
-mcp.tool()(get_asset_summary)
-mcp.tool()(get_asset_ratios)
-mcp.tool()(get_portfolio_status)
-mcp.tool()(get_yearly_stats)
-mcp.tool()(get_monthly_stats)
-mcp.tool()(get_daily_stats)
-mcp.tool()(get_snapshots)
-mcp.tool()(get_watchlist_prices)
-mcp.tool()(get_market_history)
-mcp.tool()(get_stock_history)
-mcp.tool()(refresh_market_prices)
-mcp.tool()(get_transactions)
-mcp.tool()(check_market_holiday)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_asset_summary)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_asset_ratios)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_portfolio_status)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_yearly_stats)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_monthly_stats)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_daily_stats)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_snapshots)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_watchlist_prices)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_market_history)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_stock_history)
+mcp.tool(annotations=REFRESH_MARKET_TOOL_ANNOTATIONS)(refresh_market_prices)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_transactions)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(check_market_holiday)
 
 # 시스템 DB 탐색 및 로그 조회를 위한 신규 MCP 도구 등록
-mcp.tool()(get_db_tables)
-mcp.tool()(get_db_schema)
-mcp.tool()(execute_db_query)
-mcp.tool()(get_system_logs)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_db_tables)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_db_schema)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(execute_db_query)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_system_logs)
 
 # 지출(Expense) 관리를 위한 신규 MCP 도구 등록
-mcp.tool()(get_expense_categories)
-mcp.tool()(get_expense_summary)
-mcp.tool()(get_expenses)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_expense_categories)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_expense_summary)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_expenses)
 
 # 벤치마크 다기간 성과 및 종목별 기여도 조회를 위한 신규 MCP 도구 등록
-mcp.tool()(get_benchmark_attribution)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_benchmark_attribution)
 
 # 포트폴리오 내재 변동성 및 위험 기여도 조회를 위한 신규 MCP 도구 등록
-mcp.tool()(get_portfolio_volatility)
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_portfolio_volatility)
 
 SYSTEM_ADMIN_ONLY_TOOLS: frozenset[str] = frozenset({
     "get_db_tables",
