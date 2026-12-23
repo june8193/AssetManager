@@ -1,6 +1,6 @@
 # ADR-0001: 스킬 정책·포맷의 마크다운 유지 및 서버 로컬 배치 CLI 유지
 
-- **상태**: 부분 대체됨 (Partially Superseded by [ADR-0003](0003-migrate-investment-docs-and-skills-to-google-drive-docs.md): 스킬 지침의 마크다운 유지 및 뉴스·실적 로컬 CLI 유지는 유효)
+- **상태**: 부분 대체됨 (Partially Superseded by [ADR-0003](0003-migrate-investment-docs-and-skills-to-google-drive-docs.md), [ADR-0005](0005-migrate-report-skills-and-news-mcp.md): 뉴스·실적 로컬 CLI는 ADR-0005로 원격 MCP 이관 완료)
 - **일자**: 2026-11-28
 
 ## 컨텍스트 (Context)

@@ -1,6 +1,6 @@
 # ADR-0004: 인터랙티브 상담·감사 스킬 2종(`asset-advisor`, `asset-auditor`)의 글로벌 플러그인(`jun-agy-plugins`) 이관
 
-- **상태**: 채택됨 (Accepted)
+- **상태**: 대체됨 (Superseded by [ADR-0005](0005-migrate-report-skills-and-news-mcp.md))
 - **일자**: 2026-12-23
 - **대체함 (Supersedes)**: [ADR-0003](0003-migrate-investment-docs-and-skills-to-google-drive-docs.md) *(부분 대체)*
 

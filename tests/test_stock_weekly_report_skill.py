@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""보유 알파 종목 주간 모니터링 스킬 본문 및 Google Docs 워크플로우 검증 테스트입니다."""
+"""종목 주간 모니터링 리포트 인덱스 및 Google Docs 워크플로우 계약 검증 테스트입니다."""
 
 from tests.test_monthly_auditor_advisor_integration import (
     GDRIVE_FOLDERS,
@@ -8,22 +8,9 @@ from tests.test_monthly_auditor_advisor_integration import (
 )
 
 
-def test_stock_weekly_report_skill_contains_core_workflow_and_guardrails():
-    """stock-weekly-report SKILL.md가 직전 7일, 알파 필터링, 읽기 전용 가드레일 및 출력 템플릿을 포함하는지 검증합니다."""
-    content = (SKILLS_DIR / "stock-weekly-report" / "SKILL.md").read_text(encoding="utf-8")
-
-    for required in (
-        "직전 7일",
-        "알파(성장)",
-        "get_portfolio_status",
-        "읽기 전용",
-        "포지션 트리거",
-        "⚠️ 가설 미등록 종목",
-        "gdocs mutate import-md",
-        GDRIVE_FOLDERS["reports/stocks"],
-        GDRIVE_FOLDERS["theses"],
-    ):
-        assert required in content, f"stock-weekly-report SKILL.md에 필수 항목이 누락되었습니다: {required}"
+def test_stock_weekly_report_skill_removed_from_local_repo():
+    """글로벌 플러그인으로 이관된 stock-weekly-report 스킬이 로컬 레포에서 제거되었는지 검증합니다."""
+    assert not (SKILLS_DIR / "stock-weekly-report").exists()
 
 
 def test_report_index_documents_gdocs_workflow_for_stocks():

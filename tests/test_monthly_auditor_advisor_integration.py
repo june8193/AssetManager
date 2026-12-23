@@ -1,19 +1,16 @@
 # -*- coding: utf-8 -*-
-"""스킬 마크다운 본문 유지 및 Google Drive / Google Docs 이관 정합성 검증 테스트입니다."""
+"""스킬 글로벌 이관, ADR 상태 및 Google Drive / Google Docs 인덱스 정합성 검증 테스트입니다."""
 
 from pathlib import Path
-import re
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 SKILLS_DIR = ROOT_DIR / ".agents" / "skills"
+SCRIPTS_DIR = ROOT_DIR / "scripts"
 REPORT_INDEX_PATH = ROOT_DIR / "docs" / "reports" / "README.md"
 ADR_DIR = ROOT_DIR / "docs" / "adr"
 
 MASTER_INDEX_DOC_ID = "1GBz-_UIYBVzP6-Du22zF4fXKVr6IQFGxuU42JN_bMyc"
-PRINCIPLES_DOC_ID = "1N40Fhd0S0r2z0dDknzzf1lv1w_gwO49b_pZy9IO_sY4"
-TRADE_CASES_INDEX_DOC_ID = "1TMjkABqhEXjVyEdvczubEqQxNu8jGgTSNHGdKquahIU"
-AUDIT_JOURNAL_DOC_ID = "1F9T67a7iHq-BIaMcHnAy3LAHYG1aNumGE3F3SLRwBUI"
 
 GDRIVE_FOLDERS = {
     "AssetManager_storage": "1tOuca2Fta2TEqUI4c7TA7Pv6MlwoCxOg",
@@ -28,80 +25,94 @@ GDRIVE_FOLDERS = {
     "reports/us_market": "1aY2l727Phih_sPuS6_i2aHfRm4xojOVL",
 }
 
-SKILL_REQUIRED_REFS = {
-    "korea-daily-index-report": ("1Yh8VVcpvJtPTLcX3yaqRCylTDZJ7B_P4", "gdocs mutate import-md"),
-    "korea-weekly-index-report": ("1Yh8VVcpvJtPTLcX3yaqRCylTDZJ7B_P4", "18yZtRC6BY4QDA8ccdw8aL5Uos8V2JyXz", "gdocs mutate import-md"),
-    "us-daily-index-report": ("1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24", "gdocs mutate import-md"),
-    "us-weekly-index-report": ("1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24", "1BDgHxsJXNhGTpXntWL3mNmOkmnNbKatg", "gdocs mutate import-md"),
-    "stock-weekly-report": (GDRIVE_FOLDERS["reports/stocks"], GDRIVE_FOLDERS["theses"], AUDIT_JOURNAL_DOC_ID, "gdocs mutate import-md"),
-    "asset-monthly-report": (GDRIVE_FOLDERS["reports/asset_monthly"], GDRIVE_FOLDERS["reports/stocks"], PRINCIPLES_DOC_ID, "gdocs mutate import-md"),
-}
+MIGRATED_SKILLS = (
+    "korea-daily-index-report",
+    "korea-weekly-index-report",
+    "us-daily-index-report",
+    "us-weekly-index-report",
+    "stock-weekly-report",
+    "asset-monthly-report",
+    "asset-advisor",
+    "asset-auditor",
+)
+
+RETIRED_CLI_SCRIPTS = (
+    "query_news.py",
+    "query_us_news.py",
+    "query_stock_fundamentals.py",
+    "article_extractor.py",
+)
 
 
-def test_all_six_report_skills_keep_inline_instructions_and_gdrive_refs():
-    """6종 리포트 스킬 SKILL.md가 Google Docs 포인터가 아닌 전체 실행 지침 본문과 Drive 참조를 직접 포함하는지 검증합니다."""
-    for skill_name, required_refs in SKILL_REQUIRED_REFS.items():
-        skill_path = SKILLS_DIR / skill_name / "SKILL.md"
-        assert skill_path.exists(), f"스킬 파일이 존재하지 않습니다: {skill_path}"
-        content = skill_path.read_text(encoding="utf-8")
+def test_only_release_skill_remains_in_repo():
+    """이관 완료된 자산·리포트 스킬 8종이 제거되고 release-assetmanager만 로컬에 유지되는지 검증합니다."""
+    skill_dirs = {p.name for p in SKILLS_DIR.iterdir() if p.is_dir()}
+    assert skill_dirs == {"release-assetmanager"}, (
+        f".agents/skills/에는 release-assetmanager만 남아야 합니다: {sorted(skill_dirs)}"
+    )
+    assert (SKILLS_DIR / "release-assetmanager" / "SKILL.md").exists()
 
-        assert content.startswith("---\n"), f"{skill_name}: YAML 프론트매터로 시작해야 합니다."
-        frontmatter_match = re.match(r"^---\n(.*?)\n---\n", content, flags=re.DOTALL)
-        assert frontmatter_match, f"{skill_name}: 유효한 YAML 프론트매터 블록이 있어야 합니다."
-
-        frontmatter = frontmatter_match.group(1)
-        assert f"name: {skill_name}" in frontmatter
-        assert "description:" in frontmatter
-        assert "disable-model-invocation" not in frontmatter
-
-        assert "이 스킬의 실제 지침" not in content, f"{skill_name}: 포인터 문구가 제거되어야 합니다."
-        assert "send_telegram.py" not in content, f"{skill_name}: 텔레그램 발송이 제거되어야 합니다."
-        assert "get_storage_dir.py" not in content, f"{skill_name}: STORAGE_DIR 로컬 쓰기가 제거되어야 합니다."
-
-        for ref in required_refs:
-            assert ref in content, f"{skill_name}: 필수 Drive/Docs 참조({ref})가 누락되었습니다."
+    for skill_name in MIGRATED_SKILLS:
+        assert not (SKILLS_DIR / skill_name).exists(), (
+            f"글로벌 플러그인으로 이관된 스킬이 로컬에 남아 있습니다: {skill_name}"
+        )
 
 
-def test_legacy_repo_investment_docs_and_split_templates_removed():
-    """SSOT 충돌 방지를 위해 레포 내 이관 완료 문서 및 분리 템플릿 3종이 제거되었는지 검증합니다."""
-    removed_paths = (
+def test_legacy_repo_investment_docs_and_retired_clis_removed():
+    """SSOT 충돌 방지를 위해 레포 내 이관 완료 문서 및 제거된 레거시 CLI 4종이 없는지 검증합니다."""
+    removed_paths = [
         ROOT_DIR / "docs" / "references",
         ROOT_DIR / "docs" / "theses",
         ROOT_DIR / "docs" / "audits",
         ROOT_DIR / "docs" / "reports" / "monthly",
-        SKILLS_DIR / "asset-monthly-report" / "references" / "report-template.md",
-        SKILLS_DIR / "stock-weekly-report" / "references" / "report-template.md",
-        SKILLS_DIR / "asset-auditor" / "OUTPUT-TEMPLATES.md",
-        SKILLS_DIR / "asset-advisor",
-        SKILLS_DIR / "asset-auditor",
-    )
+        *(SCRIPTS_DIR / script for script in RETIRED_CLI_SCRIPTS),
+    ]
     for path in removed_paths:
-        assert not path.exists(), f"이관 완료 후 제거되어야 할 경로가 남아 있습니다: {path}"
+        assert not path.exists(), f"제거되어야 할 경로가 남아 있습니다: {path}"
 
 
-def test_report_index_contains_master_index_and_folders():
-    """docs/reports/README.md가 마스터 인덱스, 전체 Drive 폴더 ID 및 스킬 레포 유지 안내를 포함하는지 검증합니다."""
+def test_report_index_contains_master_index_folders_and_global_plugin_notice():
+    """docs/reports/README.md가 마스터 인덱스, 전체 Drive 폴더 ID 및 8종 스킬 글로벌 플러그인 관리를 안내하는지 검증합니다."""
     assert REPORT_INDEX_PATH.exists()
     content = REPORT_INDEX_PATH.read_text(encoding="utf-8")
 
     assert MASTER_INDEX_DOC_ID in content
-    assert ".agents/skills/" in content
-    assert "jun-agy-plugins" in content
+    assert "jun-agy-plugins/plugins/asset-manager/skills/" in content
+    assert "0005-migrate-report-skills-and-news-mcp.md" in content
+    for skill_name in MIGRATED_SKILLS:
+        assert skill_name in content, f"리포트 인덱스에 스킬명({skill_name})이 누락되었습니다."
+    for script_name in RETIRED_CLI_SCRIPTS:
+        assert script_name not in content, (
+            f"리포트 인덱스에 제거된 레거시 CLI({script_name}) 참조가 남아 있습니다."
+        )
     for folder_name, folder_id in GDRIVE_FOLDERS.items():
         assert folder_id in content, (
             f"리포트 인덱스에 {folder_name} 폴더 ID({folder_id})가 누락되었습니다."
         )
 
 
-def test_adr_0004_exists_and_updates_adr_0001_0002_0003():
-    """ADR-0004가 존재하고 ADR-0001~0003 상태가 올바른지 검증합니다."""
+def test_adr_0005_exists_and_updates_adr_0001_to_0004():
+    """ADR-0005가 존재하고 ADR-0001~0004 상태가 올바른지 검증합니다."""
+    adr_0005 = ADR_DIR / "0005-migrate-report-skills-and-news-mcp.md"
     adr_0004 = ADR_DIR / "0004-migrate-interactive-skills-to-jun-agy-plugins.md"
     adr_0003 = ADR_DIR / "0003-migrate-investment-docs-and-skills-to-google-drive-docs.md"
-    adr_0001 = ADR_DIR / "0001-keep-skill-policies-in-markdown-and-local-batch-cli.md"
     adr_0002 = ADR_DIR / "0002-tiered-report-storage-and-gdrive-readonly-fallback.md"
+    adr_0001 = ADR_DIR / "0001-keep-skill-policies-in-markdown-and-local-batch-cli.md"
 
-    assert adr_0004.exists()
-    assert "Accepted" in adr_0004.read_text(encoding="utf-8")
+    assert adr_0005.exists()
+    adr_0005_text = adr_0005.read_text(encoding="utf-8")
+    assert "Accepted" in adr_0005_text
+    assert "search_kr_news" in adr_0005_text
+    assert "search_us_news" in adr_0005_text
+    assert "get_stock_fundamentals" in adr_0005_text
+
+    adr_0004_text = adr_0004.read_text(encoding="utf-8")
+    assert "Superseded by" in adr_0004_text
+    assert "0005-migrate-report-skills-and-news-mcp.md" in adr_0004_text
+
     assert "Partially Superseded by" in adr_0003.read_text(encoding="utf-8")
-    assert "Partially Superseded by" in adr_0001.read_text(encoding="utf-8")
     assert "Superseded by" in adr_0002.read_text(encoding="utf-8")
+
+    adr_0001_text = adr_0001.read_text(encoding="utf-8")
+    assert "Partially Superseded by" in adr_0001_text
+    assert "0005-migrate-report-skills-and-news-mcp.md" in adr_0001_text
