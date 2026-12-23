@@ -102,3 +102,27 @@ async def test_fetch_articles_bodies_preserves_order_and_handles_failures() -> N
     assert bodies[1] == ""
     assert bodies[2] == ""
     assert bodies[3] == ""
+
+
+def test_extract_article_body_yahoo_finance_and_external_kr_selectors() -> None:
+    """Yahoo Finance(article .body) 및 외부 언론사(#article-view-content-div) 셀렉터 본문 추출을 검증합니다."""
+    long_en = "The S&P 500 closed lower as technology shares retreated amid Fed concerns. " * 4
+    yahoo_html = f"""
+    <html><body>
+      <header>Yahoo Header</header>
+      <article>
+        <div class="body yf-123">{long_en}<figure>Chart caption</figure></div>
+      </article>
+      <footer>Footer</footer>
+    </body></html>
+    """
+    extracted_yahoo = extract_article_body(yahoo_html)
+    assert "S&P 500 closed lower" in extracted_yahoo
+    assert "Yahoo Header" not in extracted_yahoo
+    assert "Chart caption" not in extracted_yahoo
+    assert "Footer" not in extracted_yahoo
+
+    long_kr = "코스피가 외국인 순매도 영향으로 하락 마감했습니다. " * 6
+    ext_html = f'<html><body><div id="article-view-content-div">{long_kr}</div></body></html>'
+    extracted_ext = extract_article_body(ext_html)
+    assert "코스피가 외국인 순매도" in extracted_ext
