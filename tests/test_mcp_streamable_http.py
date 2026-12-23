@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""원격 Streamable HTTP /mcp 엔드포인트 및 인프로세스 22개 도구 통합 테스트 모듈입니다."""
+"""원격 Streamable HTTP /mcp 엔드포인트 및 인프로세스 전체 도구 통합 테스트 모듈입니다."""
 
 from contextlib import contextmanager
 import json
@@ -16,7 +16,7 @@ from src.backend.services.auth_service import get_auth_settings
 from src.backend.services.rate_limiter import SlidingWindowRateLimiter, get_mcp_rate_limiter
 
 
-EXPECTED_22_TOOLS: set[str] = {
+EXPECTED_MCP_TOOLS: set[str] = {
     "get_asset_summary",
     "get_asset_ratios",
     "get_portfolio_status",
@@ -41,6 +41,7 @@ EXPECTED_22_TOOLS: set[str] = {
     "get_portfolio_volatility",
     "search_kr_news",
     "search_us_news",
+    "get_stock_fundamentals",
 }
 
 
@@ -128,8 +129,8 @@ def _initialize_mcp_session(client: TestClient, token: str) -> str:
     return session_id
 
 
-def test_mcp_streamable_http_initialize_and_list_all_22_tools():
-    """/mcp Streamable HTTP 엔드포인트가 초기화되고 22개 도구를 모두 반환하는지 검증합니다."""
+def test_mcp_streamable_http_initialize_and_list_all_tools():
+    """/mcp Streamable HTTP 엔드포인트가 초기화되고 등록된 전체 도구를 모두 반환하는지 검증합니다."""
     with _mcp_client() as client:
         session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
         list_resp = client.post(
@@ -145,7 +146,7 @@ def test_mcp_streamable_http_initialize_and_list_all_22_tools():
         assert list_resp.status_code == 200, list_resp.text
         payload = _parse_mcp_response(list_resp)
         tool_names = {tool["name"] for tool in payload["result"]["tools"]}
-        assert tool_names == EXPECTED_22_TOOLS
+        assert tool_names == EXPECTED_MCP_TOOLS
 
 
 def _call_mcp_tool(
@@ -704,7 +705,7 @@ def test_mcp_asset_ratios_and_portfolio_status_append_volatility_metrics(
             assert isinstance(status[key], (int, float))
 
 
-def test_mcp_streamable_http_calls_all_22_tools_in_process(
+def test_mcp_streamable_http_calls_all_tools_in_process(
     db_session,
     portfolio_builder,
     expense_builder,
@@ -714,7 +715,7 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
     tmp_path,
     monkeypatch,
 ):
-    """Streamable HTTP /mcp에 등록된 전체 22개 MCP 도구를 모두 호출해 오류 없이 유효한 응답을 반환하는지 검증합니다."""
+    """Streamable HTTP /mcp에 등록된 전체 MCP 도구를 모두 호출해 오류 없이 유효한 응답을 반환하는지 검증합니다."""
     import datetime
     import httpx
     from src.backend.models import ExpenseCategory, Stock, Watchlist
@@ -761,6 +762,7 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
     monkeypatch.setattr(httpx.AsyncClient, "get", fail_if_http_loopback)
     monkeypatch.setattr(httpx.AsyncClient, "post", fail_if_http_loopback)
 
+    from src.mcp.tools import fundamentals as fundamentals_tools
     from src.mcp.tools import news as news_tools
 
     async def fake_kr_news(**kwargs):
@@ -769,8 +771,12 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
     async def fake_us_news(**kwargs):
         return {"ticker": kwargs["ticker"], "count": 0, "items": []}
 
+    async def fake_stock_fundamentals(**kwargs):
+        return {"symbol": kwargs["ticker"], "name": "Test Corp", "quote_type": "EQUITY", "currency": "USD", "next_earnings_date": "미정", "latest_quarter": "", "metrics": {}}
+
     monkeypatch.setattr(news_tools, "svc_search_kr_news", fake_kr_news)
     monkeypatch.setattr(news_tools, "svc_search_us_news", fake_us_news)
+    monkeypatch.setattr(fundamentals_tools, "svc_get_stock_fundamentals", fake_stock_fundamentals)
 
     start_str = (today - datetime.timedelta(days=14)).isoformat()
     end_str = today.isoformat()
@@ -801,6 +807,7 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
         ("get_portfolio_volatility", {"period": "1M", "top_n": 3}),
         ("search_kr_news", {"query": "코스피", "fetch_body": False}),
         ("search_us_news", {"ticker": "^GSPC", "fetch_body": False}),
+        ("get_stock_fundamentals", {"ticker": "GOOGL"}),
     ]
 
     called_tools: set[str] = set()
@@ -819,12 +826,12 @@ def test_mcp_streamable_http_calls_all_22_tools_in_process(
                 assert "error" not in res, f"{tool_name} 반환 오류: {res}"
             called_tools.add(tool_name)
 
-    assert called_tools == EXPECTED_22_TOOLS
+    assert called_tools == EXPECTED_MCP_TOOLS
 
 
 @pytest.mark.asyncio
 async def test_mcp_server_instructions_and_tool_annotations():
-    """AssetManager MCP 서버의 instructions와 22개 도구의 annotations 메타데이터를 검증합니다."""
+    """AssetManager MCP 서버의 instructions와 전체 도구의 annotations 메타데이터를 검증합니다."""
     from src.mcp.main import mcp
 
     assert mcp.instructions
@@ -833,9 +840,10 @@ async def test_mcp_server_instructions_and_tool_annotations():
     assert "refresh_market_prices" in mcp.instructions
     assert "search_kr_news" in mcp.instructions
     assert "search_us_news" in mcp.instructions
+    assert "get_stock_fundamentals" in mcp.instructions
 
     tools = await mcp.list_tools()
-    assert {t.name for t in tools} == EXPECTED_22_TOOLS
+    assert {t.name for t in tools} == EXPECTED_MCP_TOOLS
 
     for tool in tools:
         assert tool.annotations is not None, f"{tool.name}에 annotations가 누락되었습니다."

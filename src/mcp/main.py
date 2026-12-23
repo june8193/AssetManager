@@ -33,6 +33,7 @@ from src.mcp.tools.expenses import (
     get_expenses,
 )
 from src.mcp.tools.benchmark import get_benchmark_attribution
+from src.mcp.tools.fundamentals import get_stock_fundamentals
 from src.mcp.tools.news import search_kr_news, search_us_news
 from src.mcp.tools.risk import get_portfolio_volatility
 
@@ -43,7 +44,8 @@ MCP_SERVER_INSTRUCTIONS = (
     "기간 통계는 get_yearly_stats/get_monthly_stats/get_daily_stats/get_snapshots, "
     "지출은 get_expense_categories/get_expense_summary/get_expenses, "
     "성과·리스크는 get_benchmark_attribution/get_portfolio_volatility, "
-    "국내·미국 뉴스는 search_kr_news/search_us_news를 사용하세요. "
+    "국내·미국 뉴스는 search_kr_news/search_us_news, "
+    "종목 실적·재무·ETF 메타는 get_stock_fundamentals를 사용하세요. "
     "execute_db_query를 실행하기 전에는 반드시 get_db_tables와 get_db_schema로 테이블·컬럼 구조를 먼저 확인하세요. "
     "viewer 권한에서는 시스템 DB·로그 4종(get_db_tables, get_db_schema, execute_db_query, get_system_logs)을 호출할 수 없습니다."
 )
@@ -93,6 +95,9 @@ mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_portfolio_volatility)
 # 국내·미국 뉴스 검색을 위한 신규 MCP 도구 등록
 mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(search_kr_news)
 mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(search_us_news)
+
+# 종목 실적·재무·ETF 메타 조회를 위한 신규 MCP 도구 등록
+mcp.tool(annotations=READ_ONLY_TOOL_ANNOTATIONS)(get_stock_fundamentals)
 
 SYSTEM_ADMIN_ONLY_TOOLS: frozenset[str] = frozenset({
     "get_db_tables",
