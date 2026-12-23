@@ -5,6 +5,25 @@
 
 ---
 
+## [2.20.0] - 2026-12-23
+
+### Added
+- **원격 MCP 뉴스 검색 및 종목 실적·재무 조회 읽기 전용 도구 3종 추가** ([상세 스펙](.backlog/done/migrate-report-skills-and-news-mcp/spec.md))
+  - 공용 기사 원문 추출 서비스(`src/backend/services/article_extractor_service.py`) 및 국내·미국 뉴스 검색 서비스(`src/backend/services/news_service.py`)를 구축하고, 네이버 API 429 백오프·날짜 필터와 `yfinance` 워커 스레드(`asyncio.to_thread`) 격리를 지원하는 읽기 전용 MCP 도구 `search_kr_news`, `search_us_news`를 등록
+  - 한·미 개별 주식의 차기 실적발표 예정일·최근 분기 4대 핵심 재무 지표(매출·영업이익·순이익·FCF)·YoY/QoQ 증감률 및 ETF 메타 정보를 조회하는 서비스(`src/backend/services/fundamentals_service.py`)와 읽기 전용 MCP 도구 `get_stock_fundamentals`를 등록 (국내 6자리 코드 `.KS`→`.KQ` 자동 폴백 지원)
+  - Streamable HTTP `/mcp` 서버에 `MCP_SERVER_INSTRUCTIONS` 안내 지침과 전체 25개 도구 `readOnlyHint` 어노테이션을 추가하고, 신규 3종을 포함한 25개 전체 도구 인프로세스 통합 테스트를 완성
+
+### Changed
+- **자산 상담·감사 및 정기 리포트 AI 스킬 8종 글로벌 플러그인(`jun-agy-plugins`) 이관 완료** ([ADR-0004](docs/adr/0004-migrate-interactive-skills-to-jun-agy-plugins.md), [ADR-0005](docs/adr/0005-migrate-report-skills-and-news-mcp.md))
+  - `asset-advisor`·`asset-auditor` 및 정기 리포트 스킬 6종을 글로벌 `asset-manager` 플러그인 단일 SSOT로 이관하고, `AssetManager` 로컬 `.agents/skills/`에는 릴리즈 전용 `release-assetmanager`만 유지하도록 정리
+  - `docs/reports/README.md`, `ADR-0001`·`ADR-0004` 상태 및 레포·스킬 계약 테스트를 최신 아키텍처에 맞게 갱신
+
+### Removed
+- **레거시 뉴스·펀더멘털·원문 추출 로컬 CLI 스크립트 4종 제거** ([상세 스펙](.backlog/done/migrate-report-skills-and-news-mcp/spec.md))
+  - 원격 MCP 도구 3종으로 대체된 `scripts/article_extractor.py`, `scripts/query_news.py`, `scripts/query_us_news.py`, `scripts/query_stock_fundamentals.py` 및 구 CLI 전용 테스트를 삭제
+
+---
+
 ## [2.19.2] - 2026-12-22
 
 ### Fixed
