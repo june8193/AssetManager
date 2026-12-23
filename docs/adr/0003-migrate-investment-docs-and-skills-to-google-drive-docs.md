@@ -1,6 +1,6 @@
 # ADR-0003: 투자 지식 문서 및 리포트 산출물의 Google Drive / Google Docs 이관 (스킬 지침은 레포 마크다운 유지)
 
-- **상태**: 채택됨 (Accepted)
+- **상태**: 부분 대체됨 (Partially Superseded by [ADR-0004](0004-migrate-interactive-skills-to-jun-agy-plugins.md): 투자 지식·리포트의 Google Drive/Docs 이관 및 리포트 6종 스킬의 레포 마크다운 유지는 유효)
 - **일자**: 2026-12-22
 - **대체함 (Supersedes)**: [ADR-0002](0002-tiered-report-storage-and-gdrive-readonly-fallback.md), [ADR-0001](0001-keep-skill-policies-in-markdown-and-local-batch-cli.md) *(부분 대체)*
 

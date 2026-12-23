@@ -3,7 +3,8 @@
 AssetManager의 투자 원칙, 매매 사례, 종목별 가설, 감사 저널/리포트 및 일·주·월간 리포트는 모두 **Google Drive(`AssetManager_storage`)**와 **Google Docs**로 관리됩니다 ([ADR-0003](../adr/0003-migrate-investment-docs-and-skills-to-google-drive-docs.md)).
 
 - **Google Drive 마스터 인덱스 (SSOT)**: [00_AssetManager_Master_Index](https://docs.google.com/document/d/1GBz-_UIYBVzP6-Du22zF4fXKVr6IQFGxuU42JN_bMyc/edit) (`1GBz-_UIYBVzP6-Du22zF4fXKVr6IQFGxuU42JN_bMyc`)
-- **AI 스킬 지침**: `.agents/skills/` 마크다운에서 직접 관리합니다 (`korea-daily-index-report`, `korea-weekly-index-report`, `us-daily-index-report`, `us-weekly-index-report`, `stock-weekly-report`, `asset-monthly-report`, `asset-advisor`, `asset-auditor`).
+- **정기 리포트 AI 스킬 지침 (6종)**: `.agents/skills/` 마크다운에서 직접 관리합니다 (`korea-daily-index-report`, `korea-weekly-index-report`, `us-daily-index-report`, `us-weekly-index-report`, `stock-weekly-report`, `asset-monthly-report`).
+- **인터랙티브 상담·감사 AI 스킬 (2종)**: 글로벌 플러그인 레포 `jun-agy-plugins/plugins/asset-manager/skills/`에서 관리합니다 (`asset-advisor`, `asset-auditor`, [ADR-0004](../adr/0004-migrate-interactive-skills-to-jun-agy-plugins.md)).
 
 ---
 

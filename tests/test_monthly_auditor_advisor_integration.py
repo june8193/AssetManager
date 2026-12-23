@@ -35,13 +35,11 @@ SKILL_REQUIRED_REFS = {
     "us-weekly-index-report": ("1bmPiFQtnSeKSRS-mKQ6uP8XxApmsRL24", "1BDgHxsJXNhGTpXntWL3mNmOkmnNbKatg", "gdocs mutate import-md"),
     "stock-weekly-report": (GDRIVE_FOLDERS["reports/stocks"], GDRIVE_FOLDERS["theses"], AUDIT_JOURNAL_DOC_ID, "gdocs mutate import-md"),
     "asset-monthly-report": (GDRIVE_FOLDERS["reports/asset_monthly"], GDRIVE_FOLDERS["reports/stocks"], PRINCIPLES_DOC_ID, "gdocs mutate import-md"),
-    "asset-advisor": (PRINCIPLES_DOC_ID, TRADE_CASES_INDEX_DOC_ID, GDRIVE_FOLDERS["theses"], GDRIVE_FOLDERS["reports/stocks"]),
-    "asset-auditor": (PRINCIPLES_DOC_ID, TRADE_CASES_INDEX_DOC_ID, AUDIT_JOURNAL_DOC_ID, GDRIVE_FOLDERS["audits/reports"], GDRIVE_FOLDERS["theses"]),
 }
 
 
-def test_all_eight_skills_keep_inline_instructions_and_gdrive_refs():
-    """8종 스킬 SKILL.md가 Google Docs 포인터가 아닌 전체 실행 지침 본문과 Drive 참조를 직접 포함하는지 검증합니다."""
+def test_all_six_report_skills_keep_inline_instructions_and_gdrive_refs():
+    """6종 리포트 스킬 SKILL.md가 Google Docs 포인터가 아닌 전체 실행 지침 본문과 Drive 참조를 직접 포함하는지 검증합니다."""
     for skill_name, required_refs in SKILL_REQUIRED_REFS.items():
         skill_path = SKILLS_DIR / skill_name / "SKILL.md"
         assert skill_path.exists(), f"스킬 파일이 존재하지 않습니다: {skill_path}"
@@ -74,6 +72,8 @@ def test_legacy_repo_investment_docs_and_split_templates_removed():
         SKILLS_DIR / "asset-monthly-report" / "references" / "report-template.md",
         SKILLS_DIR / "stock-weekly-report" / "references" / "report-template.md",
         SKILLS_DIR / "asset-auditor" / "OUTPUT-TEMPLATES.md",
+        SKILLS_DIR / "asset-advisor",
+        SKILLS_DIR / "asset-auditor",
     )
     for path in removed_paths:
         assert not path.exists(), f"이관 완료 후 제거되어야 할 경로가 남아 있습니다: {path}"
@@ -86,19 +86,22 @@ def test_report_index_contains_master_index_and_folders():
 
     assert MASTER_INDEX_DOC_ID in content
     assert ".agents/skills/" in content
+    assert "jun-agy-plugins" in content
     for folder_name, folder_id in GDRIVE_FOLDERS.items():
         assert folder_id in content, (
             f"리포트 인덱스에 {folder_name} 폴더 ID({folder_id})가 누락되었습니다."
         )
 
 
-def test_adr_0003_exists_and_updates_adr_0001_0002():
-    """ADR-0003이 존재하고 ADR-0001(부분 대체) 및 ADR-0002(대체) 상태가 올바른지 검증합니다."""
+def test_adr_0004_exists_and_updates_adr_0001_0002_0003():
+    """ADR-0004가 존재하고 ADR-0001~0003 상태가 올바른지 검증합니다."""
+    adr_0004 = ADR_DIR / "0004-migrate-interactive-skills-to-jun-agy-plugins.md"
     adr_0003 = ADR_DIR / "0003-migrate-investment-docs-and-skills-to-google-drive-docs.md"
     adr_0001 = ADR_DIR / "0001-keep-skill-policies-in-markdown-and-local-batch-cli.md"
     adr_0002 = ADR_DIR / "0002-tiered-report-storage-and-gdrive-readonly-fallback.md"
 
-    assert adr_0003.exists()
-    assert "Accepted" in adr_0003.read_text(encoding="utf-8")
+    assert adr_0004.exists()
+    assert "Accepted" in adr_0004.read_text(encoding="utf-8")
+    assert "Partially Superseded by" in adr_0003.read_text(encoding="utf-8")
     assert "Partially Superseded by" in adr_0001.read_text(encoding="utf-8")
     assert "Superseded by" in adr_0002.read_text(encoding="utf-8")
