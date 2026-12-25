@@ -21,12 +21,12 @@ jobs:
           CI: "true"
         run: |
           export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-          cd /Users/seongeunhong/Desktop/local_repo/AssetManager
+          cd /Users/jun/Desktop/localrepo/AssetManager
           git fetch origin main
           git reset --hard origin/main
           mkdir -p backups/logs
           uv sync
           cd src/frontend
           pnpm install --config.confirmModulesPurge=false --config.minimum-release-age=0
-          cd /Users/seongeunhong/Desktop/local_repo/AssetManager
+          cd /Users/jun/Desktop/localrepo/AssetManager
           pm2 startOrReload ecosystem.config.js --only asset-manager-prod
