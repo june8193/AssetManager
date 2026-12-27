@@ -633,6 +633,48 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
     });
     expect(tfRow.asset_id).toBe(10);
     expect(tfRow.target_account_id).toBe(2);
+
+    // USD 현금 거래에서 TRANSFER로 전환해도 KRW 자산·통화로 강제 초기화된다
+    const usdDeposit = {
+      ...base,
+      type: 'DEPOSIT',
+      asset_id: 11,
+      currency: 'USD',
+      amount: '100',
+    };
+    const usdToTransfer = applyBrokerageTxFieldChange(usdDeposit, 'type', 'TRANSFER', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(usdToTransfer.asset_id).toBe(10);
+    expect(usdToTransfer.currency).toBe('KRW');
+    expect(usdToTransfer.target_account_id).toBe(2);
+
+    // USD -> KRW 환전은 도착수량(₩) ÷ 환율 = 지불총액($, 소수점 2자리 반올림)으로 계산한다
+    const usdToKrw = applyBrokerageTxFieldChange(
+      {
+        ...base,
+        type: 'EXCHANGE',
+        asset_id: 11,
+        target_asset_id: 10,
+        currency: 'USD',
+        quantity: '135000',
+        price: '1350',
+        amount: '0',
+      },
+      'quantity',
+      '135000',
+      { accId: 1, accounts: mockAccounts, assets: mockAssets }
+    );
+    expect(usdToKrw.amount).toBe('100');
+
+    const usdToKrwOdd = applyBrokerageTxFieldChange(usdToKrw, 'quantity', '100000', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(usdToKrwOdd.amount).toBe('74.07');
   });
 
   it('calculateExpectedBrokerageCash: assets 맵으로 asset_id/target_asset_id를 해석해 해외 종목 및 EXCHANGE를 정확히 반영한다', () => {

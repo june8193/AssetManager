@@ -10,6 +10,7 @@ import {
   buildBrokerageCalculatePayload,
   buildBankCalculatePayload,
   buildSnapshotPayload,
+  createDefaultBrokerageTx,
   evaluateWizardIntegrity,
   getIncomingTransferDeposits,
   validateAccountTransferTargets,
@@ -20,7 +21,6 @@ import {
   validateStep4,
   validateStep5,
 } from '../utils/snapshotCalculator';
-import { getAssetCurrency, isCashAsset } from '../utils/ledgerTransactionEngine';
 
 // --- 액션 타입 상수 ---
 export const WIZARD_ACTIONS = {
@@ -84,22 +84,7 @@ const invalidateAccountsForm = (accountsFormData, targetIds, { clearCalcResult =
 
 const createDefaultNewTx = (acc, assets, inputDate) => {
   if (acc?.account_type === 'BROKERAGE' && Array.isArray(assets) && assets.length > 0) {
-    const defaultCash =
-      assets.find((a) => isCashAsset(a) && a.ticker === 'KRW') ||
-      assets.find(isCashAsset) ||
-      null;
-    return {
-      type: 'DEPOSIT',
-      asset_id: defaultCash ? defaultCash.id : '',
-      target_asset_id: '',
-      target_account_id: null,
-      currency: defaultCash ? getAssetCurrency(defaultCash) : 'KRW',
-      quantity: '',
-      price: '',
-      amount: '',
-      date: inputDate,
-      memo: '',
-    };
+    return createDefaultBrokerageTx(assets, inputDate);
   }
   return { type: 'DEPOSIT', amount: '', currency: 'KRW', date: inputDate, memo: '' };
 };

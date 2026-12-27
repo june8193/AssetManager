@@ -3,6 +3,7 @@ import { ListChecks, Plus, Trash2, ArrowRight } from 'lucide-react';
 import { formatWithCommas, formatKoreanAmount } from '../../../utils/formatters';
 import {
   BROKERAGE_TX_TYPE_OPTIONS,
+  findAssetById,
   getAccountDisplayName,
 } from '../../../utils/snapshotCalculator';
 import {
@@ -32,6 +33,33 @@ const KoreanAmountHint = ({ amount, currency }) => {
 };
 
 /**
+ * 통화 기호를 우측에 배치한 숫자 입력 필드 공용 헬퍼 컴포넌트입니다.
+ */
+const UnitInput = ({
+  ariaLabel,
+  placeholder,
+  value,
+  onChange,
+  symbol,
+  className = '',
+  symbolClassName = 'text-slate-400',
+}) => (
+  <div className="relative">
+    <input
+      type="text"
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      value={value}
+      onChange={onChange}
+      className={`pl-2 pr-5 py-1.5 text-xs text-right border rounded font-mono bg-white ${className}`}
+    />
+    <span className={`absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold ${symbolClassName}`}>
+      {symbol}
+    </span>
+  </div>
+);
+
+/**
  * 증권계좌 4단계 전용 전 거래 유형 인라인 입력 테이블 컴포넌트 (프로토타입 확정 안 A)
  * 열 순서: 날짜 | 유형 | 종목/대상 | 수량·단가 / 금액 | 메모 | 동작
  */
@@ -52,11 +80,6 @@ export const BrokerageTransactionTable = ({
     (a) => a.is_active && String(a.id) !== String(accId)
   );
   const cashAssets = assets.filter(isCashAsset);
-
-  const resolveAsset = (assetId) =>
-    assetId !== undefined && assetId !== null && assetId !== ''
-      ? assets.find((a) => isSameId(a.id, assetId)) || null
-      : null;
 
   return (
     <div className="space-y-4" data-testid={`transaction-table-${accId}`}>
@@ -102,7 +125,7 @@ export const BrokerageTransactionTable = ({
                   tx.currency === 'USD'
                     ? `$${Number(tx.total_amount || 0).toLocaleString()}`
                     : `${Number(tx.total_amount || 0).toLocaleString()}원`;
-                const isStock = tx.asset_ticker && tx.asset_ticker !== 'KRW' && tx.asset_ticker !== 'USD';
+                const isStock = tx.asset_ticker && !isCashAsset({ ticker: tx.asset_ticker });
                 const displayValue = isStock && tx.quantity > 0
                   ? `${Number(tx.quantity || 0).toLocaleString()}주 / ${displayAmount}`
                   : displayAmount;
@@ -174,12 +197,13 @@ export const BrokerageTransactionTable = ({
               const isExchange = tx.type === 'EXCHANGE';
               const isTrade = tx.type === 'BUY' || tx.type === 'SELL';
               const allowedAssets = getAllowedAssetsForType(tx.type, assets);
-              const srcAsset = resolveAsset(tx.asset_id);
-              const targetAsset = resolveAsset(tx.target_asset_id);
+              const srcAsset = findAssetById(assets, tx.asset_id);
+              const targetAsset = findAssetById(assets, tx.target_asset_id);
               const srcCurrency = srcAsset ? getAssetCurrency(srcAsset) : (tx.currency || 'KRW');
               const targetCurrency = targetAsset ? getAssetCurrency(targetAsset) : (srcCurrency === 'KRW' ? 'USD' : 'KRW');
               const srcSymbol = getCurrencySymbol(srcCurrency);
               const targetSymbol = getCurrencySymbol(targetCurrency);
+              const exchangeOperator = srcCurrency === 'USD' && targetCurrency === 'KRW' ? '÷' : '×';
               const eligibleExchangeTargets = cashAssets.filter((a) => !isSameId(a.id, tx.asset_id));
 
               return (
@@ -270,53 +294,39 @@ export const BrokerageTransactionTable = ({
                               className="w-16 px-2 py-1.5 text-xs text-right border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 font-mono bg-white"
                             />
                             <span className="text-slate-400 font-bold">×</span>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                aria-label="단가"
-                                placeholder="단가"
-                                value={formatWithCommas(tx.price ?? '')}
-                                onChange={(e) => onUpdateTx?.(accId, idx, 'price', sanitizeNumericInput(e.target.value))}
-                                className="w-24 pl-2 pr-5 py-1.5 text-xs text-right border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 font-mono bg-white"
-                              />
-                              <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">
-                                {srcSymbol}
-                              </span>
-                            </div>
+                            <UnitInput
+                              ariaLabel="단가"
+                              placeholder="단가"
+                              value={formatWithCommas(tx.price ?? '')}
+                              onChange={(e) => onUpdateTx?.(accId, idx, 'price', sanitizeNumericInput(e.target.value))}
+                              symbol={srcSymbol}
+                              className="w-24 border-slate-200 focus:ring-1 focus:ring-blue-500"
+                            />
                             <span className="text-slate-400 font-bold">=</span>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                aria-label="총액"
-                                placeholder="총액"
-                                value={formatWithCommas(tx.amount ?? '')}
-                                onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
-                                className="w-28 pl-2 pr-5 py-1.5 text-xs text-right border border-blue-200 rounded focus:ring-1 focus:ring-blue-500 font-mono font-semibold bg-white"
-                              />
-                              <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">
-                                {srcSymbol}
-                              </span>
-                            </div>
+                            <UnitInput
+                              ariaLabel="총액"
+                              placeholder="총액"
+                              value={formatWithCommas(tx.amount ?? '')}
+                              onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
+                              symbol={srcSymbol}
+                              className="w-28 border-blue-200 focus:ring-1 focus:ring-blue-500 font-semibold"
+                            />
                           </div>
                           <KoreanAmountHint amount={tx.amount} currency={srcCurrency} />
                         </div>
                       ) : isExchange ? (
                         <div>
                           <div className="flex items-center gap-1 justify-end">
-                            <div className="relative">
-                              <input
-                                type="text"
-                                aria-label="도착 수량"
-                                placeholder="도착 수량"
-                                value={formatWithCommas(tx.quantity ?? '')}
-                                onChange={(e) => onUpdateTx?.(accId, idx, 'quantity', sanitizeNumericInput(e.target.value))}
-                                className="w-20 pl-2 pr-5 py-1.5 text-xs text-right border border-teal-200 rounded focus:ring-1 focus:ring-teal-500 font-mono bg-white"
-                              />
-                              <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-teal-600 font-bold">
-                                {targetSymbol}
-                              </span>
-                            </div>
-                            <span className="text-slate-400 font-bold">×</span>
+                            <UnitInput
+                              ariaLabel="도착 수량"
+                              placeholder="도착 수량"
+                              value={formatWithCommas(tx.quantity ?? '')}
+                              onChange={(e) => onUpdateTx?.(accId, idx, 'quantity', sanitizeNumericInput(e.target.value))}
+                              symbol={targetSymbol}
+                              symbolClassName="text-teal-600"
+                              className="w-20 border-teal-200 focus:ring-1 focus:ring-teal-500"
+                            />
+                            <span className="text-slate-400 font-bold">{exchangeOperator}</span>
                             <input
                               type="text"
                               aria-label="환율"
@@ -326,37 +336,27 @@ export const BrokerageTransactionTable = ({
                               className="w-20 px-2 py-1.5 text-xs text-right border border-teal-200 rounded focus:ring-1 focus:ring-teal-500 font-mono bg-white"
                             />
                             <span className="text-slate-400 font-bold">=</span>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                aria-label="지불 총액"
-                                placeholder="지불 총액"
-                                value={formatWithCommas(tx.amount ?? '')}
-                                onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
-                                className="w-28 pl-2 pr-5 py-1.5 text-xs text-right border border-teal-300 rounded focus:ring-1 focus:ring-teal-500 font-mono font-semibold bg-white"
-                              />
-                              <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">
-                                {srcSymbol}
-                              </span>
-                            </div>
+                            <UnitInput
+                              ariaLabel="지불 총액"
+                              placeholder="지불 총액"
+                              value={formatWithCommas(tx.amount ?? '')}
+                              onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
+                              symbol={srcSymbol}
+                              className="w-28 border-teal-300 focus:ring-1 focus:ring-teal-500 font-semibold"
+                            />
                           </div>
                           <KoreanAmountHint amount={tx.amount} currency={srcCurrency} />
                         </div>
                       ) : (
                         <div>
-                          <div className="relative">
-                            <input
-                              type="text"
-                              aria-label="금액"
-                              placeholder="금액"
-                              value={formatWithCommas(tx.amount ?? '')}
-                              onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
-                              className="w-full pl-2 pr-6 py-1.5 text-xs text-right border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 font-mono font-medium bg-white"
-                            />
-                            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">
-                              {isTransfer ? '₩' : srcSymbol}
-                            </span>
-                          </div>
+                          <UnitInput
+                            ariaLabel="금액"
+                            placeholder="금액"
+                            value={formatWithCommas(tx.amount ?? '')}
+                            onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
+                            symbol={isTransfer ? '₩' : srcSymbol}
+                            className="w-full pr-6 border-slate-200 focus:ring-1 focus:ring-blue-500 font-medium"
+                          />
                           <KoreanAmountHint amount={tx.amount} currency={isTransfer ? 'KRW' : srcCurrency} />
                         </div>
                       )}

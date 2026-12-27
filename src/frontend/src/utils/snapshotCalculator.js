@@ -48,7 +48,7 @@ export const BROKERAGE_TX_TYPE_OPTIONS = Object.freeze([
 
 export const INTEGRITY_DIFF_THRESHOLD = 0.01;
 
-const findAssetById = (assets, assetId) => {
+export const findAssetById = (assets, assetId) => {
   if (!Array.isArray(assets) || assetId === undefined || assetId === null || assetId === '') {
     return null;
   }
@@ -56,8 +56,41 @@ const findAssetById = (assets, assetId) => {
 };
 
 /**
+ * 증권계좌 신규 거래 행의 기본 객체를 생성합니다 (KRW 현금 자산 우선 선택).
+ * @param {Array<object>} [assets=[]] - 자산 마스터 목록
+ * @param {string} [inputDate=''] - 기본 거래 일자
+ * @returns {object}
+ */
+export const createDefaultBrokerageTx = (assets = [], inputDate = '') => {
+  const defaultCash =
+    assets.find((a) => isCashAsset(a) && a.ticker === 'KRW') ||
+    assets.find(isCashAsset) ||
+    null;
+  return {
+    type: TRANSACTION_TYPES.DEPOSIT,
+    asset_id: defaultCash ? defaultCash.id : '',
+    target_asset_id: '',
+    target_account_id: null,
+    currency: defaultCash ? getAssetCurrency(defaultCash) : 'KRW',
+    quantity: '',
+    price: '',
+    amount: '',
+    date: inputDate,
+    memo: '',
+  };
+};
+
+const ASSET_REQUIRED_TYPES = [
+  TRANSACTION_TYPES.BUY,
+  TRANSACTION_TYPES.SELL,
+  TRANSACTION_TYPES.EXCHANGE,
+];
+
+/**
  * 증권계좌 신규 거래 행의 필드 변경을 원장 거래 도메인 엔진 규칙에 따라 적용합니다.
- * 위저드 내부 필드명(`date`, `amount`)과 원장 엔진 필드명(`transaction_date`, `total_amount`)을 양방향 매핑합니다.
+ * - 위저드 필드명(`date`, `amount`)과 원장 엔진 필드명(`transaction_date`, `total_amount`)을 매핑합니다.
+ * - `TRANSFER` 전환 시 외화 직접 이체 불가 불변식에 따라 원화(`KRW`) 자산·통화로 고정합니다.
+ * - `USD → KRW` 환전(`EXCHANGE`)은 한국 고시환율 관행에 따라 `도착 수량(₩) ÷ 환율`로 지불 총액(`$`)을 산출합니다.
  *
  * @param {object} tx - 현재 위저드 거래 행
  * @param {string} field - 변경된 필드명
@@ -79,6 +112,32 @@ export const applyBrokerageTxFieldChange = (
     total_amount: tx.amount ?? tx.total_amount ?? '',
   };
   const next = applyTransactionFieldChange(adapted, engineField, value, { accounts, assets });
+
+  if (field === 'type' && value === TRANSACTION_TYPES.TRANSFER) {
+    const krwCash = assets.find((a) => isCashAsset(a) && a.ticker === 'KRW');
+    if (krwCash) {
+      next.asset_id = krwCash.id;
+    }
+    next.currency = 'KRW';
+  }
+
+  if (
+    next.type === TRANSACTION_TYPES.EXCHANGE &&
+    ['quantity', 'price', 'asset_id', 'target_asset_id', 'type'].includes(field)
+  ) {
+    const srcAsset = findAssetById(assets, next.asset_id);
+    const targetAsset = findAssetById(assets, next.target_asset_id);
+    const srcCurrency = srcAsset ? getAssetCurrency(srcAsset) : next.currency;
+    const targetCurrency = targetAsset ? getAssetCurrency(targetAsset) : '';
+
+    if (srcCurrency === 'USD' && targetCurrency === 'KRW') {
+      const targetKrwQty = parseCommas(next.quantity);
+      const rate = parseCommas(next.price);
+      const paidUsd = rate > 0 ? Math.round((targetKrwQty / rate) * 100) / 100 : 0;
+      next.total_amount = paidUsd.toString();
+    }
+  }
+
   return {
     ...next,
     date: next.transaction_date,
@@ -114,7 +173,7 @@ export const validateBrokerageTransactions = (newTransactions = [], assets = [],
   for (let i = 0; i < (newTransactions || []).length; i += 1) {
     const tx = newTransactions[i];
     const rowLabel = `${i + 1}번째 신규 거래: `;
-    const requiresAsset = hasAssets || ['BUY', 'SELL', 'EXCHANGE'].includes(tx.type);
+    const requiresAsset = hasAssets || ASSET_REQUIRED_TYPES.includes(tx.type);
 
     if (requiresAsset && !tx.asset_id) {
       return { isValid: false, message: `${rowLabel}종목/자산을 선택해주세요.` };
