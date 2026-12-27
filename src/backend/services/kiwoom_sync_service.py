@@ -5,6 +5,7 @@ import asyncio
 import logging
 import datetime
 import re
+from typing import NamedTuple
 import httpx
 from sqlalchemy.orm import Session
 from ..models import Account, Asset, Transaction
@@ -137,6 +138,144 @@ def _get_candidate_external_ids(ext_id: str | None, tx_date: datetime.date) -> s
     else:
         candidates.add(f"{dt_prefix}_{ext_id}")
     return candidates
+
+
+def _is_ledger_external_id(ext_id: str | None) -> bool:
+    """external_id가 종합원장(kt00015) 규격({YYYYMMDD}_...)인지 판별합니다.
+
+    Args:
+        ext_id (str | None): 판별할 외부 식별자 문자열.
+
+    Returns:
+        bool: 8자리 날짜와 밑줄 접두사(예: "20261221_000000001")로 시작하면 True, 주문번호나 None이면 False.
+    """
+    return bool(ext_id and re.match(r"^\d{8}_", ext_id))
+
+
+class _LedgerTradeGroupKey(NamedTuple):
+    """소급 국내 매매 교차 중복 판별 그룹 키."""
+
+    asset_id: int
+    tx_date: datetime.date
+    tx_type: str
+
+
+class _LedgerTradeCandidate(NamedTuple):
+    """교차 중복 판별 대상 소급 국내 매매 후보."""
+
+    index: int
+    quantity: float
+    total_amount: float
+
+
+def _find_cross_source_duplicate_indices(
+    db: Session,
+    account_id: int,
+    raw_transactions: list[dict],
+) -> set[int]:
+    """소급 국내 매매(kt00015) 중 기존 당일 체결(ka10076)과 교차 중복되는 항목의 인덱스를 반환합니다.
+
+    1단계로 배치 내 중복 및 DB에 이미 존재하는 원장 external_id 항목을 선제외하고,
+    2단계로 미매칭 소급 국내 매매(BUY/SELL, KRW)를 (계좌, 자산, 체결일, 거래유형) 단위로 그룹화해
+    기존 AUTO_KIWOOM 비원장 체결 수량과 비교합니다.
+
+    Args:
+        db (Session): SQLAlchemy 데이터베이스 세션.
+        account_id (int): 동기화 대상 계좌 ID.
+        raw_transactions (list[dict]): 파싱된 거래 후보 목록.
+
+    Returns:
+        set[int]: 선필터링 또는 교차 중복으로 스킵할 raw_transactions 인덱스 집합.
+    """
+    skip_indices: set[int] = set()
+    seen_ext_ids: set[str] = set()
+    asset_cache: dict[str, Asset | None] = {}
+    grouped_candidates: dict[_LedgerTradeGroupKey, list[_LedgerTradeCandidate]] = {}
+
+    for idx, tx_data in enumerate(raw_transactions):
+        ext_id = tx_data.get("external_id")
+        if ext_id:
+            if ext_id in seen_ext_ids:
+                continue
+            seen_ext_ids.add(ext_id)
+
+        if not tx_data.get("is_retroactive_domestic_ledger"):
+            continue
+        if tx_data.get("type") not in ("BUY", "SELL"):
+            continue
+        if tx_data.get("currency", "KRW") != "KRW":
+            continue
+
+        ticker = normalize_ticker(tx_data.get("ticker"))
+        if not ticker:
+            continue
+
+        if ticker not in asset_cache:
+            asset_cache[ticker] = db.query(Asset).filter(Asset.ticker == ticker).first()
+        asset = asset_cache[ticker]
+        if not asset or asset.country == "US":
+            continue
+
+        tx_date = tx_data["date"]
+        if ext_id and _find_existing_by_external_id(db, account_id, asset.id, tx_date, ext_id):
+            skip_indices.add(idx)
+            continue
+
+        qty = tx_data["quantity"]
+        total_amt = tx_data.get("total_amount")
+        if total_amt is None:
+            total_amt = qty * tx_data["price"]
+        group_key = _LedgerTradeGroupKey(asset.id, tx_date, tx_data["type"])
+        grouped_candidates.setdefault(group_key, []).append(
+            _LedgerTradeCandidate(idx, qty, total_amt)
+        )
+
+    for group_key, items in grouped_candidates.items():
+        db_auto_txs = db.query(Transaction).filter(
+            Transaction.account_id == account_id,
+            Transaction.asset_id == group_key.asset_id,
+            Transaction.transaction_date == group_key.tx_date,
+            Transaction.type == group_key.tx_type,
+            Transaction.currency == "KRW",
+            Transaction.source == "AUTO_KIWOOM",
+        ).all()
+        existing_exec_txs = [
+            tx for tx in db_auto_txs if not _is_ledger_external_id(tx.external_id)
+        ]
+        existing_exec_qty = sum(tx.quantity for tx in existing_exec_txs)
+        if existing_exec_qty <= 0:
+            continue
+
+        remaining_ledger_qty = sum(item.quantity for item in items)
+        if existing_exec_qty >= remaining_ledger_qty:
+            for item in items:
+                skip_indices.add(item.index)
+            logger.info(
+                f"소급 국내 매매 교차 중복 차단(그룹 일괄 스킵): asset_id={group_key.asset_id}, "
+                f"date={group_key.tx_date}, type={group_key.tx_type}, existing_exec_qty={existing_exec_qty}, "
+                f"remaining_ledger_qty={remaining_ledger_qty}"
+            )
+            continue
+
+        exec_pool = list(existing_exec_txs)
+        for item in items:
+            match_idx = next(
+                (
+                    pool_idx for pool_idx, ex in enumerate(exec_pool)
+                    if ex.quantity == item.quantity and ex.total_amount == item.total_amount
+                ),
+                None,
+            )
+            if match_idx is not None:
+                exec_pool.pop(match_idx)
+                skip_indices.add(item.index)
+                logger.info(
+                    f"소급 국내 매매 교차 중복 차단(부분 반영 1:1 소비): asset_id={group_key.asset_id}, "
+                    f"date={group_key.tx_date}, type={group_key.tx_type}, qty={item.quantity}, "
+                    f"total_amount={item.total_amount}"
+                )
+
+    return skip_indices
 
 
 def _find_existing_by_external_id(
@@ -379,6 +518,11 @@ class KiwoomTransactionService:
                                     "memo": f"키움 자동저장 (해외체결 소급)"
                                 })
 
+                    # 소급 국내 매매 교차 중복 사전 판별 (1단계 external_id 선필터링 + 2단계 그룹 합계/1:1 소비 가드)
+                    cross_source_skip_indices = _find_cross_source_duplicate_indices(
+                        db, account.id, raw_transactions
+                    )
+
                     # DB 적재 및 검증 처리
                     success_count = 0
                     seen_ext_ids = set()
@@ -386,13 +530,16 @@ class KiwoomTransactionService:
                     # 과거 배당 소급 조회 시 파생 TAX 이중 차감을 방지합니다.
                     skipped_parent_ext_ids = set()
                     handled_parent_ext_ids = set()
-                    for tx_data in raw_transactions:
+                    for idx, tx_data in enumerate(raw_transactions):
                         ext_id = tx_data.get("external_id")
                         if ext_id:
                             if ext_id in seen_ext_ids:
                                 logger.info(f"배치 내 중복 체결번호 스킵: {ext_id}")
                                 continue
                             seen_ext_ids.add(ext_id)
+
+                        if idx in cross_source_skip_indices:
+                            continue
 
                         if tx_data["type"] == "EXCHANGE":
                             if self._sync_exchange_transaction(db, account, tx_data, unregistered_list, synced_list):
@@ -858,7 +1005,8 @@ class KiwoomTransactionService:
                     "total_amount": trde_amt,
                     "currency": "KRW",
                     "external_id": str(ext_id) if ext_id else None,
-                    "memo": "키움 자동저장 (소급 매매)"
+                    "memo": "키움 자동저장 (소급 매매)",
+                    "is_retroactive_domestic_ledger": True,
                 })
 
         return raw_txs

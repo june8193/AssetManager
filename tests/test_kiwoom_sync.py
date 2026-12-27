@@ -2362,3 +2362,492 @@ async def test_sync_overseas_dividend_ignores_incm_resi_tax_and_keeps_separate_t
         ("INTEREST", "20261202_000000006", 12.50, "USD", "키움 자동저장 (소급 배당금)"),
     ]
 
+
+def _seed_kodex_etfs(db_session: Session) -> dict[str, Asset]:
+    """교차 중복 방지 테스트용 국내 상장 ETF 자산들을 DB에 추가합니다."""
+    etfs = {
+        "360750": Asset(
+            ticker="360750",
+            name="KODEX 미국S&P500",
+            major_category="주식",
+            sub_category="코어(지수)",
+            country="KR",
+        ),
+        "379810": Asset(
+            ticker="379810",
+            name="KODEX 미국나스닥100TR",
+            major_category="주식",
+            sub_category="코어(지수)",
+            country="KR",
+        ),
+        "237350": Asset(
+            ticker="237350",
+            name="KODEX 코스피100",
+            major_category="주식",
+            sub_category="코어(지수)",
+            country="KR",
+        ),
+    }
+    db_session.add_all(etfs.values())
+    db_session.commit()
+    return etfs
+
+
+def _make_kt00015_domestic_trade_item(
+    trde_dt: str,
+    cntr_dt: str,
+    trde_no: str,
+    stk_cd: str,
+    stk_nm: str,
+    rmrk_nm: str,
+    qty: str,
+    trde_amt: str,
+    proc_tm: str = "01:57:03",
+) -> dict:
+    """테스트용 kt00015 소급 국내 주식 매매 항목을 생성합니다."""
+    return {
+        "trde_dt": trde_dt,
+        "cntr_dt": cntr_dt,
+        "trde_no": trde_no,
+        "rmrk_nm": rmrk_nm,
+        "stk_cd": stk_cd,
+        "stk_nm": stk_nm,
+        "stex_nm": "KRX",
+        "crnc_cd": "KRW",
+        "trde_qty_jwa_cnt": qty,
+        "trde_amt": trde_amt,
+        "fc_trde_amt": "0.00",
+        "proc_tm": proc_tm,
+    }
+
+
+def _make_split_kodex_kospi100_ledger_items() -> list[dict]:
+    """KODEX 코스피100(237350) 호가별 분할 체결 3행(19+22+24주=65주) 원장 항목을 생성합니다."""
+    return [
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20260624",
+            cntr_dt="20260622",
+            trde_no="000000011",
+            stk_cd="A237350",
+            stk_nm="KODEX 코스피100",
+            rmrk_nm="장내매수",
+            qty="19",
+            trde_amt="292296",
+        ),
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20260624",
+            cntr_dt="20260622",
+            trde_no="000000012",
+            stk_cd="A237350",
+            stk_nm="KODEX 코스피100",
+            rmrk_nm="장내매수",
+            qty="22",
+            trde_amt="338470",
+        ),
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20260624",
+            cntr_dt="20260622",
+            trde_no="000000013",
+            stk_cd="A237350",
+            stk_nm="KODEX 코스피100",
+            rmrk_nm="장내매수",
+            qty="24",
+            trde_amt="369249",
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_single_order_cross_source_dedup(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """당일 체결(ka10076)로 저장된 국내 단일 주문이 소급 원장(kt00015) 재수신 시 중복 적재되지 않고 원본이 보존되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etfs = _seed_kodex_etfs(db_session)
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    # 12/17 사례: 당일 체결(ka10076) 주문번호 external_id로 이미 저장된 2건
+    existing_sp500 = Transaction(
+        account_id=account.id,
+        asset_id=etfs["360750"].id,
+        transaction_date=datetime.date(2026, 12, 17),
+        type="BUY",
+        quantity=106.0,
+        price=20000.0,
+        total_amount=2120000.0,
+        currency="KRW",
+        source="AUTO_KIWOOM",
+        external_id="0198060",
+        memo="키움 자동저장 (체결)",
+    )
+    existing_nasdaq = Transaction(
+        account_id=account.id,
+        asset_id=etfs["379810"].id,
+        transaction_date=datetime.date(2026, 12, 17),
+        type="BUY",
+        quantity=95.0,
+        price=21000.0,
+        total_amount=1995000.0,
+        currency="KRW",
+        source="AUTO_KIWOOM",
+        external_id="0198061",
+        memo="키움 자동저장 (체결)",
+    )
+    db_session.add_all([existing_sp500, existing_nasdaq])
+    db_session.commit()
+
+    # 소급 원장(kt00015) 응답: T+2 결제일(20261221) + trde_no 포맷, 체결일은 20261217
+    mock_post.side_effect = _make_kt00015_mock_post([
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20261221",
+            cntr_dt="20261217",
+            trde_no="000000001",
+            stk_cd="A360750",
+            stk_nm="KODEX 미국S&P500",
+            rmrk_nm="장내매수",
+            qty="106",
+            trde_amt="2120000",
+        ),
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20261221",
+            cntr_dt="20261217",
+            trde_no="000000002",
+            stk_cd="A379810",
+            stk_nm="KODEX 미국나스닥100TR",
+            rmrk_nm="장내매수",
+            qty="95",
+            trde_amt="1995000",
+        ),
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 0
+    assert result["synced_transactions"] == []
+
+    # DB 총 2건 유지, 기존 ka10076 행의 external_id와 memo 보존
+    saved = (
+        db_session.query(Transaction)
+        .filter(Transaction.account_id == account.id)
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [(tx.external_id, tx.memo, tx.quantity) for tx in saved] == [
+        ("0198060", "키움 자동저장 (체결)", 106.0),
+        ("0198061", "키움 자동저장 (체결)", 95.0),
+    ]
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_split_execution_cross_source_dedup(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """당일 체결 1행(65주)과 소급 원장 호가별 분할 체결 3행(19+22+24주, 평균단가 반올림 오차 포함)이 교차 중복으로 차단되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etfs = _seed_kodex_etfs(db_session)
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    # ka10076: 주문 단위 1행 (65주, 평균단가 반올림으로 합산 총액과 10원 차이)
+    db_session.add(
+        Transaction(
+            account_id=account.id,
+            asset_id=etfs["237350"].id,
+            transaction_date=datetime.date(2026, 6, 22),
+            type="BUY",
+            quantity=65.0,
+            price=15385.0,
+            total_amount=1000025.0,
+            currency="KRW",
+            source="AUTO_KIWOOM",
+            external_id="0123456",
+            memo="키움 자동저장 (체결)",
+        )
+    )
+    db_session.commit()
+
+    # kt00015: 호가별 3행 (19주 + 22주 + 24주 = 65주, 실제 총액 1,000,015원)
+    mock_post.side_effect = _make_kt00015_mock_post(_make_split_kodex_kospi100_ledger_items())
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 0
+    assert result["synced_transactions"] == []
+
+    saved = db_session.query(Transaction).filter(Transaction.account_id == account.id).all()
+    assert len(saved) == 1
+    assert (saved[0].external_id, saved[0].memo, saved[0].quantity) == (
+        "0123456",
+        "키움 자동저장 (체결)",
+        65.0,
+    )
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_partial_match_consumes_one_to_one_and_is_idempotent(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """부분 반영 시 기존 체결 풀에서 (quantity, total_amount) 일치 건을 1:1 소비해 스킵하고 미반영분만 적재하며 재동기화 시 완전 멱등한지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etfs = _seed_kodex_etfs(db_session)
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    # 장중 수동 동기화로 10주(200,000원) 1건만 먼저 반영된 상태
+    db_session.add(
+        Transaction(
+            account_id=account.id,
+            asset_id=etfs["360750"].id,
+            transaction_date=datetime.date(2026, 12, 17),
+            type="BUY",
+            quantity=10.0,
+            price=20000.0,
+            total_amount=200000.0,
+            currency="KRW",
+            source="AUTO_KIWOOM",
+            external_id="0100001",
+            memo="키움 자동저장 (체결)",
+        )
+    )
+    db_session.commit()
+
+    # 소급 원장: 동일 (10주, 200,000원) 2건 + 추가 (5주, 100,000원) 1건 = 총 25주
+    # 기존 10주 1건만 1:1 소비(pop)되어 스킵되고 나머지 10주 1건 + 5주 1건만 신규 적재되어야 함
+    mock_post.side_effect = _make_kt00015_mock_post([
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20261221",
+            cntr_dt="20261217",
+            trde_no="000000001",
+            stk_cd="A360750",
+            stk_nm="KODEX 미국S&P500",
+            rmrk_nm="장내매수",
+            qty="10",
+            trde_amt="200000",
+        ),
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20261221",
+            cntr_dt="20261217",
+            trde_no="000000002",
+            stk_cd="A360750",
+            stk_nm="KODEX 미국S&P500",
+            rmrk_nm="장내매수",
+            qty="10",
+            trde_amt="200000",
+        ),
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20261221",
+            cntr_dt="20261217",
+            trde_no="000000003",
+            stk_cd="A360750",
+            stk_nm="KODEX 미국S&P500",
+            rmrk_nm="장내매수",
+            qty="5",
+            trde_amt="100000",
+        ),
+    ])
+
+    service = KiwoomTransactionService()
+    first = await service.sync_transactions(db_session, days=30)
+
+    assert first["status"] == "success"
+    assert first["success_count"] == 2
+    assert [(tx["quantity"], tx["total_amount"]) for tx in first["synced_transactions"]] == [
+        (10.0, 200000.0),
+        (5.0, 100000.0),
+    ]
+
+    saved = (
+        db_session.query(Transaction)
+        .filter(Transaction.account_id == account.id)
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [(tx.external_id, tx.quantity, tx.total_amount, tx.memo) for tx in saved] == [
+        ("0100001", 10.0, 200000.0, "키움 자동저장 (체결)"),
+        ("20261221_000000002", 10.0, 200000.0, "키움 자동저장 (소급 매매)"),
+        ("20261221_000000003", 5.0, 100000.0, "키움 자동저장 (소급 매매)"),
+    ]
+
+    # 재동기화: 000000002, 000000003은 1단계 external_id 선필터링으로 제외되고
+    # 남은 000000001(10주)은 기존 체결 0100001(10주)과 그룹 합계 일치(10 >= 10)로 스킵되어야 함
+    second = await service.sync_transactions(db_session, days=30)
+    assert second["status"] == "success"
+    assert second["success_count"] == 0
+    assert second["synced_transactions"] == []
+    assert db_session.query(Transaction).filter(Transaction.account_id == account.id).count() == 3
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_legacy_null_external_id_cross_source_dedup(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """레거시 ka10076(AUTO_KIWOOM, external_id=None) 거래가 소급 원장(kt00015) 재수신 시 교차 중복으로 차단되고 원본이 보존되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etfs = _seed_kodex_etfs(db_session)
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    db_session.add(
+        Transaction(
+            account_id=account.id,
+            asset_id=etfs["360750"].id,
+            transaction_date=datetime.date(2026, 12, 17),
+            type="BUY",
+            quantity=106.0,
+            price=20000.0,
+            total_amount=2120000.0,
+            currency="KRW",
+            source="AUTO_KIWOOM",
+            external_id=None,
+            memo="키움 자동저장 (체결)",
+        )
+    )
+    db_session.commit()
+
+    mock_post.side_effect = _make_kt00015_mock_post([
+        _make_kt00015_domestic_trade_item(
+            trde_dt="20261221",
+            cntr_dt="20261217",
+            trde_no="000000001",
+            stk_cd="A360750",
+            stk_nm="KODEX 미국S&P500",
+            rmrk_nm="장내매수",
+            qty="106",
+            trde_amt="2120000",
+        ),
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 0
+    assert result["synced_transactions"] == []
+
+    saved = db_session.query(Transaction).filter(Transaction.account_id == account.id).all()
+    assert len(saved) == 1
+    assert (saved[0].external_id, saved[0].memo, saved[0].quantity) == (
+        None,
+        "키움 자동저장 (체결)",
+        106.0,
+    )
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_split_execution_inserts_when_no_prior_exec_and_is_idempotent(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """기존 당일 체결이 없을 때 소급 원장 분할 체결 3행이 모두 정상 적재되고 원장 external_id 기반 재동기화가 멱등한지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etfs = _seed_kodex_etfs(db_session)
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    mock_post.side_effect = _make_kt00015_mock_post(_make_split_kodex_kospi100_ledger_items())
+
+    service = KiwoomTransactionService()
+    first = await service.sync_transactions(db_session, days=30)
+
+    assert first["status"] == "success"
+    assert first["success_count"] == 3
+    assert len(first["synced_transactions"]) == 3
+
+    saved = (
+        db_session.query(Transaction)
+        .filter(
+            Transaction.account_id == account.id,
+            Transaction.asset_id == etfs["237350"].id,
+        )
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [(tx.external_id, tx.quantity, tx.total_amount) for tx in saved] == [
+        ("20260624_000000011", 19.0, 292296.0),
+        ("20260624_000000012", 22.0, 338470.0),
+        ("20260624_000000013", 24.0, 369249.0),
+    ]
+
+    # 재동기화 시 원장 external_id 선필터링으로 0건 적재 (완전 멱등성)
+    second = await service.sync_transactions(db_session, days=30)
+    assert second["status"] == "success"
+    assert second["success_count"] == 0
+    assert second["synced_transactions"] == []
+    assert db_session.query(Transaction).filter(Transaction.account_id == account.id).count() == 3
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_duplicate_ext_id_in_batch_still_blocked(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """동일 배치 내 중복된 원장 external_id가 기존 ka10076 체결 건과 교차 중복일 때 모두 스킵되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etfs = _seed_kodex_etfs(db_session)
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    db_session.add(
+        Transaction(
+            account_id=account.id,
+            asset_id=etfs["360750"].id,
+            transaction_date=datetime.date(2026, 12, 17),
+            type="BUY",
+            quantity=106.0,
+            price=20000.0,
+            total_amount=2120000.0,
+            currency="KRW",
+            source="AUTO_KIWOOM",
+            external_id="0198060",
+            memo="키움 자동저장 (체결)",
+        )
+    )
+    db_session.commit()
+
+    dup_item = _make_kt00015_domestic_trade_item(
+        trde_dt="20261221",
+        cntr_dt="20261217",
+        trde_no="000000001",
+        stk_cd="A360750",
+        stk_nm="KODEX 미국S&P500",
+        rmrk_nm="장내매수",
+        qty="106",
+        trde_amt="2120000",
+    )
+    mock_post.side_effect = _make_kt00015_mock_post([dup_item, dict(dup_item)])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 0
+    assert result["synced_transactions"] == []
+    assert db_session.query(Transaction).filter(Transaction.account_id == account.id).count() == 1
+
