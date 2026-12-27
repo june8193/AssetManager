@@ -67,6 +67,25 @@ def _parse_traded_at(
                     return f"{formatted_date} {hour_str}:{minute_str}"
     return formatted_date
 
+
+def _select_ledger_time(tx: dict) -> str | None:
+    """종합원장(kt00015) 항목에서 trde_tm → cntr_tm → proc_tm 순으로 유효한 시각 문자열을 선택합니다.
+
+    공백 문자열이나 자정 더미값("000000", "00:00:00" 등)은 무효로 간주해 다음 후보로 폴백합니다.
+
+    Args:
+        tx (dict): kt00015 응답 단일 항목 딕셔너리.
+
+    Returns:
+        str | None: 첫 번째 유효 시각 문자열. 없으면 None.
+    """
+    probe_date = datetime.date(2000, 1, 1)
+    for field in ("trde_tm", "cntr_tm", "proc_tm"):
+        candidate = tx.get(field)
+        if candidate and " " in _parse_traded_at(probe_date, candidate):
+            return str(candidate)
+    return None
+
 def normalize_ticker(ticker: str | None) -> str | None:
     """국내 주식 종목코드에 붙은 'A' 접두사(예: A000660)를 제거하여 정제합니다.
 
@@ -655,14 +674,15 @@ class KiwoomTransactionService:
                 continue
             trde_dt = datetime.datetime.strptime(dt_str, "%Y%m%d").date()
             ext_id = _format_ledger_external_id(tx.get("seq") or tx.get("trde_no"), dt_str)
-            tm_str = tx.get("trde_tm") or tx.get("cntr_tm")
+            tm_str = _select_ledger_time(tx)
             stk_cd = tx.get("stk_cd")
 
-            # A. 배당금 (환전/정산 키워드 제외)
-            if "배당금" in rmrk and not any(k in rmrk for k in ["환전", "정산"]):
+            # A. 배당금·분배금 (환전/정산 키워드 제외)
+            if any(k in rmrk for k in ("배당금", "분배금")) and not any(k in rmrk for k in ["환전", "정산"]):
                 fc_amt = _safe_float(tx.get("fc_exct_amt") or tx.get("fc_trde_amt"))
                 div_amt = fc_amt if fc_amt > 0 else _safe_float(tx.get("trde_amt"))
-                memo_str = "키움 자동저장 (소급 배당금)" if is_retroactive else "키움 자동저장 (배당금)"
+                label = "분배금" if "분배금" in rmrk else "배당금"
+                memo_str = f"키움 자동저장 (소급 {label})" if is_retroactive else f"키움 자동저장 ({label})"
                 raw_txs.append({
                     "date": trde_dt,
                     "traded_at": _parse_traded_at(trde_dt, tm_str),
@@ -694,10 +714,10 @@ class KiwoomTransactionService:
                     "memo": "키움 자동저장 (해외배당세)"
                 })
 
-            # C. 환전 거래 (정산 거래 및 배당 제외)
+            # C. 환전 거래 (정산 거래 및 배당·분배금 제외)
             elif (
                 trde_kind == "환전" or any(w in rmrk for w in ["외화매수", "외화매도", "환전", "원화주문"])
-            ) and not any(w in rmrk for w in ["환전정산", "정산입금", "정산출금", "배당"]):
+            ) and not any(w in rmrk for w in ["환전정산", "정산입금", "정산출금", "배당", "분배금"]):
                 raw_krw_amt = _safe_float(tx.get("trde_amt") or tx.get("exct_amt"))
                 fc_amt = _safe_float(tx.get("fc_trde_amt") or tx.get("fc_exct_amt"))
                 unit_rate_str = str(tx.get("trde_unit", "0")).replace(",", "").strip()

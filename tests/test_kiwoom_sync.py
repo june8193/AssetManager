@@ -1829,7 +1829,243 @@ async def test_sync_transactions_kt00015_pagination_stops_on_error_code_and_blan
     assert res_blank["success_count"] == 1
 
 
+def _seed_tiger_usd_bond_etf(db_session: Session) -> Asset:
+    """국내 상장 ETF 테스트 자산(TIGER 미국달러단기채권액티브, 329750)을 DB에 추가합니다."""
+    etf = Asset(
+        ticker="329750",
+        name="TIGER 미국달러단기채권액티브",
+        major_category="주식",
+        sub_category="알파(성장)",
+        country="KR",
+    )
+    db_session.add(etf)
+    db_session.commit()
+    return etf
 
 
+def _make_kt00015_mock_post(items: list[dict]):
+    """지정된 kt00015 원장 항목만 반환하는 httpx POST 목 함수를 생성합니다."""
+    def mock_api_responses(url, *args, **kwargs):
+        if kwargs.get("headers", {}).get("api-id") == "kt00015":
+            return _make_httpx_json_response(
+                url,
+                {
+                    "return_code": 0,
+                    "trst_ovrl_trde_prps_array": items,
+                },
+            )
+        return _make_httpx_json_response(url, {"return_code": 0, "cntr": [], "result_list": []})
 
+    return mock_api_responses
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_domestic_etf_distribution_realtime_and_idempotency(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """당일 동기화 시 국내 ETF 수익분배금입금이 INTEREST로 적재되고 proc_tm/메모/external_id 및 멱등성이 보장되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etf = _seed_tiger_usd_bond_etf(db_session)
+
+    mock_post.side_effect = _make_kt00015_mock_post([
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000007",
+            "rmrk_nm": "수익분배금입금",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "425200",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "0",
+            "trde_tm": "   ",
+            "cntr_tm": "00:00:00",
+            "proc_tm": "11:50:26",
+        },
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000008",
+            "rmrk_nm": "배당금입금",
+            "stk_cd": "001230",
+            "stk_nm": "맥쿼리인프라",
+            "crnc_cd": "KRW",
+            "trde_amt": "15000",
+            "fc_trde_amt": "0.00",
+            "proc_tm": "09:15:42",
+        },
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=1)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 2
+    assert result["pending_count"] == 0
+    assert result["synced_transactions"][0]["traded_at"] == "2026-12-02 11:50"
+    assert result["synced_transactions"][0]["total_amount"] == 425200.0
+    assert result["synced_transactions"][0]["type"] == "INTEREST"
+    assert result["synced_transactions"][1]["traded_at"] == "2026-12-02 09:15"
+
+    account = setup_test_data["accounts"]["5526-9093"]
+    saved_txs = db_session.query(Transaction).filter(
+        Transaction.account_id == account.id,
+        Transaction.asset_id == etf.id,
+    ).all()
+    assert len(saved_txs) == 1
+    tx = saved_txs[0]
+    assert tx.type == "INTEREST"
+    assert tx.quantity == 0.0
+    assert tx.price == 0.0
+    assert tx.total_amount == 425200.0
+    assert tx.currency == "KRW"
+    assert tx.external_id == "20261202_000000007"
+    assert tx.memo == "키움 자동저장 (분배금)"
+    assert tx.source == "AUTO_KIWOOM"
+
+    div_tx = db_session.query(Transaction).filter(
+        Transaction.account_id == account.id,
+        Transaction.asset_id == setup_test_data["assets"]["001230"].id,
+    ).one()
+    assert div_tx.external_id == "20261202_000000008"
+    assert div_tx.memo == "키움 자동저장 (배당금)"
+
+    # 재동기화 시 중복 적재되지 않아야 함
+    result_dup = await service.sync_transactions(db_session, days=1)
+    assert result_dup["status"] == "success"
+    assert result_dup["success_count"] == 0
+    assert db_session.query(Transaction).filter(
+        Transaction.account_id == account.id,
+        Transaction.asset_id == etf.id,
+    ).count() == 1
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_domestic_etf_distribution_retroactive_and_exclusions(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """소급 동기화 시 분배금 메모/시각/중복 방지, 환전·정산 제외, 기존 배당금 메모 유지 및 시각 우선순위를 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    _seed_tiger_usd_bond_etf(db_session)
+
+    mock_post.side_effect = _make_kt00015_mock_post([
+        # 1) 소급 분배금 (proc_tm 폴백)
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000007",
+            "rmrk_nm": "수익분배금입금",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "425200",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "0",
+            "proc_tm": "11:50:26",
+        },
+        # 2) 환전/정산 키워드 포함 분배금 -> INTEREST/EXCHANGE 제외 대상
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000008",
+            "rmrk_nm": "분배금환전",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "10000",
+            "fc_trde_amt": "0.00",
+        },
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000009",
+            "rmrk_nm": "분배금정산입금",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "20000",
+            "fc_trde_amt": "0.00",
+        },
+        # 3) 기존 배당금 (trde_tm 최우선)
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000010",
+            "rmrk_nm": "배당금입금",
+            "stk_cd": "001230",
+            "stk_nm": "맥쿼리인프라",
+            "crnc_cd": "KRW",
+            "trde_amt": "15000",
+            "trde_tm": "09:10:00",
+            "cntr_tm": "10:20:00",
+            "proc_tm": "11:30:00",
+        },
+        # 4) 기존 배당금 (cntr_tm 차순위)
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000011",
+            "rmrk_nm": "배당금입금",
+            "stk_cd": "001230",
+            "stk_nm": "맥쿼리인프라",
+            "crnc_cd": "KRW",
+            "trde_amt": "16000",
+            "cntr_tm": "10:20:00",
+            "proc_tm": "11:30:00",
+        },
+        # 5) 기존 배당금 (시각 필드 모두 없음 -> 날짜만 반환)
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000012",
+            "rmrk_nm": "배당금입금",
+            "stk_cd": "001230",
+            "stk_nm": "맥쿼리인프라",
+            "crnc_cd": "KRW",
+            "trde_amt": "17000",
+        },
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=7)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 4
+    interest_synced = [t for t in result["synced_transactions"] if t["type"] == "INTEREST"]
+    assert len(interest_synced) == 4
+    assert [t["traded_at"] for t in interest_synced] == [
+        "2026-12-02 11:50",
+        "2026-12-02 09:10",
+        "2026-12-02 10:20",
+        "2026-12-02",
+    ]
+
+    account = setup_test_data["accounts"]["5526-9093"]
+    interest_txs = (
+        db_session.query(Transaction)
+        .filter(
+            Transaction.account_id == account.id,
+            Transaction.type == "INTEREST",
+        )
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [(tx.external_id, tx.total_amount, tx.memo) for tx in interest_txs] == [
+        ("20261202_000000007", 425200.0, "키움 자동저장 (소급 분배금)"),
+        ("20261202_000000010", 15000.0, "키움 자동저장 (소급 배당금)"),
+        ("20261202_000000011", 16000.0, "키움 자동저장 (소급 배당금)"),
+        ("20261202_000000012", 17000.0, "키움 자동저장 (소급 배당금)"),
+    ]
+
+    # 재동기화 시 중복 적재되지 않아야 함
+    result_dup = await service.sync_transactions(db_session, days=7)
+    assert result_dup["status"] == "success"
+    assert result_dup["success_count"] == 0
+    assert db_session.query(Transaction).filter(
+        Transaction.account_id == account.id,
+        Transaction.type == "INTEREST",
+    ).count() == 4
 
