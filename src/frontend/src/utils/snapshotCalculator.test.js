@@ -6,6 +6,9 @@ import {
   calculateExpectedBrokerageCash,
   getIncomingTransferDeposits,
   validateAccountTransferTargets,
+  validateBrokerageTransactions,
+  applyBrokerageTxFieldChange,
+  BROKERAGE_TX_TYPE_OPTIONS,
   TRANSACTION_TYPES,
   buildBrokerageCalculatePayload,
   buildBankCalculatePayload,
@@ -513,5 +516,287 @@ describe('snapshotCalculator - 정합성 경고 단일 판정 (evaluateAccountIn
     expect(res.hasStep5Warnings).toBe(true);
     expect(res.step5Warnings).toHaveLength(1);
     expect(res.step5Warnings[0]).toContain('[미래에셋]');
+  });
+});
+
+describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)', () => {
+  const mockAccounts = [
+    { id: 1, name: '미래에셋증권', account_type: 'BROKERAGE', is_active: true },
+    { id: 2, name: 'KB국민은행', account_type: 'BANK', is_active: true },
+  ];
+  const mockAssets = [
+    { id: 10, ticker: 'KRW', name: '원화 예수금', category: 'CASH', country: 'KR' },
+    { id: 11, ticker: 'USD', name: '달러 예수금', category: 'CASH', country: 'US' },
+    { id: 20, ticker: '005930', name: '삼성전자', category: 'EQUITY', country: 'KR' },
+    { id: 21, ticker: 'AAPL', name: '애플', category: 'EQUITY', country: 'US' },
+  ];
+
+  it('BROKERAGE_TX_TYPE_OPTIONS는 8종(매수, 매도, 배당/이자, 세금, 입금, 출금, 이체, 환전)만 포함한다', () => {
+    expect(BROKERAGE_TX_TYPE_OPTIONS.map((o) => o.value)).toEqual([
+      'BUY',
+      'SELL',
+      'INTEREST',
+      'TAX',
+      'DEPOSIT',
+      'WITHDRAW',
+      'TRANSFER',
+      'EXCHANGE',
+    ]);
+    expect(BROKERAGE_TX_TYPE_OPTIONS.map((o) => o.value)).not.toContain('DIVIDEND');
+    expect(BROKERAGE_TX_TYPE_OPTIONS.map((o) => o.value)).not.toContain('FEE');
+    expect(BROKERAGE_TX_TYPE_OPTIONS.map((o) => o.value)).not.toContain('CASH_ADJUSTMENT');
+  });
+
+  it('applyBrokerageTxFieldChange: 유형 전환 시 허용 자산 자동 매핑 및 통화/수량·단가 연동 규칙을 원장 엔진과 공유한다', () => {
+    const base = {
+      date: '2026-08-17',
+      type: 'DEPOSIT',
+      asset_id: 10,
+      target_asset_id: '',
+      target_account_id: null,
+      currency: 'KRW',
+      quantity: '',
+      price: '',
+      amount: '100000',
+      memo: '',
+    };
+
+    // BUY 전환 시 비현금 종목으로 자동 변경
+    const buyRow = applyBrokerageTxFieldChange(base, 'type', 'BUY', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(buyRow.asset_id).toBe(20);
+    expect(buyRow.currency).toBe('KRW');
+
+    // 해외 주식(AAPL)으로 변경 후 USD 소수점 2자리 반올림 계산
+    const usBuy = applyBrokerageTxFieldChange(buyRow, 'asset_id', '21', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(usBuy.currency).toBe('USD');
+    const withQty = applyBrokerageTxFieldChange(usBuy, 'quantity', '3', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    const withPrice = applyBrokerageTxFieldChange(withQty, 'price', '10.125', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(withPrice.amount).toBe('30.38');
+
+    // INTEREST 전환 시 비현금 자산 유지 및 금액 전용 규칙 적용
+    const divRow = applyBrokerageTxFieldChange(withPrice, 'type', 'INTEREST', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(String(divRow.asset_id)).toBe('21');
+    const divWithAmt = applyBrokerageTxFieldChange(divRow, 'amount', '25.5', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(divWithAmt.amount).toBe('25.5');
+    expect(divWithAmt.quantity).toBe('0');
+    expect(divWithAmt.price).toBe('0');
+
+    // EXCHANGE 전환 시 현금 출발/도착 통화 자동 매핑 및 도착수량×환율=지불총액
+    const exRow = applyBrokerageTxFieldChange(divWithAmt, 'type', 'EXCHANGE', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(exRow.asset_id).toBe(10);
+    expect(exRow.target_asset_id).toBe(11);
+    const exQty = applyBrokerageTxFieldChange(exRow, 'quantity', '100', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    const exRate = applyBrokerageTxFieldChange(exQty, 'price', '1350.4', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(exRate.amount).toBe('135040');
+
+    // TRANSFER 전환 시 현금 자산 및 타 계좌 자동 선택
+    const tfRow = applyBrokerageTxFieldChange(divWithAmt, 'type', 'TRANSFER', {
+      accId: 1,
+      accounts: mockAccounts,
+      assets: mockAssets,
+    });
+    expect(tfRow.asset_id).toBe(10);
+    expect(tfRow.target_account_id).toBe(2);
+  });
+
+  it('calculateExpectedBrokerageCash: assets 맵으로 asset_id/target_asset_id를 해석해 해외 종목 및 EXCHANGE를 정확히 반영한다', () => {
+    const res = calculateExpectedBrokerageCash({
+      baseKrw: 2000000,
+      baseUsd: 500,
+      assets: mockAssets,
+      newTransactions: [
+        { type: 'BUY', asset_id: 20, amount: '700,000' }, // KRW -700,000
+        { type: 'SELL', asset_id: 21, amount: '200.5' }, // USD +200.5
+        { type: 'INTEREST', asset_id: 21, amount: '15.25' }, // USD +15.25
+        { type: 'TAX', asset_id: 21, amount: '2.25' }, // USD -2.25
+        { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, quantity: '100', amount: '135,000' }, // KRW -135,000, USD +100
+      ],
+    });
+    expect(res.expectedKrw).toBe(1165000);
+    expect(res.expectedUsd).toBeCloseTo(813.5, 2);
+  });
+
+  it('validateBrokerageTransactions 및 validateStep4: 종목 미선택, BUY/SELL 수량·총액, EXCHANGE 도착 통화, TRANSFER 도착 계좌를 검증한다', () => {
+    expect(
+      validateBrokerageTransactions([{ type: 'DEPOSIT', asset_id: '', amount: '1000' }], mockAssets).isValid
+    ).toBe(false);
+
+    expect(
+      validateBrokerageTransactions(
+        [{ type: 'BUY', asset_id: 10, quantity: '1', amount: '1000' }],
+        mockAssets
+      ).isValid
+    ).toBe(false);
+
+    expect(
+      validateBrokerageTransactions(
+        [{ type: 'BUY', asset_id: 20, quantity: '0', amount: '70000' }],
+        mockAssets
+      ).isValid
+    ).toBe(false);
+
+    expect(
+      validateBrokerageTransactions(
+        [{ type: 'SELL', asset_id: 20, quantity: '2', amount: '0' }],
+        mockAssets
+      ).isValid
+    ).toBe(false);
+
+    expect(
+      validateBrokerageTransactions(
+        [{ type: 'EXCHANGE', asset_id: 10, target_asset_id: '', quantity: '10', amount: '13500' }],
+        mockAssets
+      ).isValid
+    ).toBe(false);
+
+    expect(
+      validateBrokerageTransactions(
+        [{ type: 'EXCHANGE', asset_id: 10, target_asset_id: 10, quantity: '10', amount: '13500' }],
+        mockAssets
+      ).isValid
+    ).toBe(false);
+
+    expect(
+      validateBrokerageTransactions(
+        [{ type: 'TRANSFER', asset_id: 10, target_account_id: 1, amount: '50000' }],
+        mockAssets,
+        1
+      ).isValid
+    ).toBe(false);
+
+    const step4Invalid = validateStep4({
+      currentAccIdx: 0,
+      selectedBrokerageIds: [1],
+      assets: mockAssets,
+      accountsFormData: {
+        1: {
+          isConfirmed: true,
+          newTransactions: [{ type: 'BUY', asset_id: 20, quantity: '', amount: '' }],
+        },
+      },
+    });
+    expect(step4Invalid.isValid).toBe(false);
+
+    const validTxs = [
+      { type: 'BUY', asset_id: 20, quantity: '2', price: '70000', amount: '140000' },
+      { type: 'INTEREST', asset_id: 21, amount: '15.5' },
+      { type: 'TAX', asset_id: 21, amount: '2.3' },
+      { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, quantity: '100', price: '1350', amount: '135000' },
+      { type: 'TRANSFER', asset_id: 10, target_account_id: 2, amount: '50000' },
+    ];
+    expect(validateBrokerageTransactions(validTxs, mockAssets, 1).isValid).toBe(true);
+  });
+
+  it('buildBrokerageCalculatePayload / buildSnapshotPayload: 자산·수량·단가·환율·도착통화를 정확히 직렬화한다', () => {
+    const newTxs = [
+      { date: '2026-08-17', type: 'BUY', asset_id: 20, currency: 'KRW', quantity: '2', price: '70,000', amount: '140,000', memo: '삼성매수' },
+      { date: '2026-08-17', type: 'INTEREST', asset_id: 21, currency: 'USD', quantity: '99', price: '99', amount: '15.5', memo: '애플배당' },
+      { date: '2026-08-17', type: 'TAX', asset_id: 10, currency: 'KRW', quantity: '0', price: '0', amount: '1,200', memo: '예수금세금' },
+      { date: '2026-08-17', type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, currency: 'KRW', quantity: '100', price: '1,350', amount: '135,000', memo: '달러환전' },
+      { date: '2026-08-17', type: 'TRANSFER', asset_id: 10, target_account_id: 2, currency: 'KRW', amount: '50,000', memo: '은행이체' },
+    ];
+
+    const calcPayload = buildBrokerageCalculatePayload({
+      accountId: 1,
+      snapshotDate: '2026-08-17',
+      newTransactions: newTxs,
+      assets: mockAssets,
+      currentKrw: '1,000,000',
+      currentUsd: '100',
+      exchangeRate: '1350',
+    });
+
+    expect(calcPayload.new_transactions[0]).toMatchObject({
+      asset_id: 20,
+      target_asset_id: null,
+      type: 'BUY',
+      quantity: 2,
+      price: 70000,
+      total_amount: 140000,
+      currency: 'KRW',
+      exchange_rate: null,
+      memo: '삼성매수',
+    });
+    expect(calcPayload.new_transactions[1]).toMatchObject({
+      asset_id: 21,
+      type: 'INTEREST',
+      quantity: 0,
+      price: 0,
+      total_amount: 15.5,
+      currency: 'USD',
+    });
+    expect(calcPayload.new_transactions[2]).toMatchObject({
+      asset_id: 10,
+      type: 'TAX',
+      quantity: 1200,
+      price: 1,
+      total_amount: 1200,
+    });
+    expect(calcPayload.new_transactions[3]).toMatchObject({
+      asset_id: 10,
+      target_asset_id: 11,
+      type: 'EXCHANGE',
+      quantity: 100,
+      price: 1350,
+      exchange_rate: 1350,
+      total_amount: 135000,
+      currency: 'KRW',
+    });
+    expect(calcPayload.new_transactions[4]).toMatchObject({
+      asset_id: 10,
+      target_account_id: 2,
+      type: 'TRANSFER',
+      quantity: 50000,
+      price: 1,
+      total_amount: 50000,
+    });
+
+    const savePayload = buildSnapshotPayload({
+      snapshotDate: '2026-08-17',
+      exchangeRate: '1350',
+      brokerageAccountIds: [1],
+      bankAccountIds: [],
+      assets: mockAssets,
+      accountsFormData: {
+        1: { newTransactions: newTxs, calcResult: { diff_krw: 0, diff_usd: 0 } },
+      },
+    });
+    expect(savePayload.brokerage_accounts[0].new_transactions).toEqual(calcPayload.new_transactions);
   });
 });

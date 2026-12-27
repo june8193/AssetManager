@@ -431,4 +431,44 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     fireEvent.click(confirmBtn);
     await waitFor(() => expect(screen.getByText('정산 결과 확정 완료')).toBeInTheDocument());
   });
+
+  it('4단계 증권 상세 진입 시 컨테이너 폭이 max-w-6xl로 확장되고 자산 마스터가 드롭다운에 전달된다', async () => {
+    const mockAssets = [
+      { id: 10, ticker: 'KRW', name: '원화 예수금', category: 'CASH', country: 'KR' },
+      { id: 11, ticker: 'USD', name: '달러 예수금', category: 'CASH', country: 'US' },
+      { id: 20, ticker: '005930', name: '삼성전자', category: 'EQUITY', country: 'KR' },
+    ];
+    globalThis.fetch.mockImplementation((url) => {
+      if (url.includes('/exchange/rates')) return Promise.resolve(mockResponse([{ date: '2026-08-17', rate: 1350.0 }]));
+      if (url.includes('/snapshots/latest')) return Promise.resolve(mockResponse({ latest_date: '2026-08-01' }));
+      if (url.includes('/api/db/assets')) return Promise.resolve(mockResponse(mockAssets));
+      if (url.includes('/accounts') && !url.includes('/transactions/period')) return Promise.resolve(mockResponse(mockAccounts));
+      if (url.includes('/transactions/period')) return Promise.resolve(mockResponse([]));
+      if (url.includes('/cash-balance')) return Promise.resolve(mockResponse({ cash_krw: 1000000, cash_usd: 0 }));
+      return Promise.resolve(mockResponse({}));
+    });
+
+    renderWithRouter(<SnapshotWizardPage />);
+
+    // 초기 1단계는 max-w-4xl
+    const pageContainer = screen.getByTestId('snapshot-wizard-page');
+    expect(pageContainer.className).toContain('max-w-4xl');
+
+    await waitFor(() => expect(screen.getByText('은행 계좌 1 (국민은행별칭)')).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /다음/i })); // 1 -> 3
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: '증권 계좌 선택', level: 2 })).toBeDefined());
+    fireEvent.click(screen.getByText('증권 계좌 1 (KB증권별칭)'));
+    fireEvent.click(screen.getByRole('button', { name: /다음/i })); // 3 -> 4
+
+    await waitFor(() => expect(screen.getByText('증권사 상세 정보 입력')).toBeDefined());
+    expect(screen.getByTestId('snapshot-wizard-page').className).toContain('max-w-6xl');
+
+    // 신규 거래 추가 후 BUY 선택 시 삼성전자 종목 표시 확인
+    fireEvent.click(screen.getByRole('button', { name: /신규 거래 추가/i }));
+    const typeSelect = screen.getByRole('combobox', { name: '거래 유형' });
+    fireEvent.change(typeSelect, { target: { value: 'BUY' } });
+    const assetSelect = screen.getByRole('combobox', { name: '종목/자산' });
+    expect(assetSelect).toHaveValue('20');
+  });
 });

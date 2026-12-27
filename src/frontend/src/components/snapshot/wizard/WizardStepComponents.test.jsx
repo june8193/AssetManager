@@ -480,5 +480,127 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
       // 삭제 버튼이 없어야 함
       expect(screen.queryByRole('button', { name: /삭제/i })).not.toBeInTheDocument();
     });
+
+    it('은행 2단계 TransactionTable 드롭다운에서 미지원 FEE 옵션이 제거되어 있다', () => {
+      render(
+        <TransactionTable
+          accId={2}
+          isBrokerage={false}
+          accounts={allAccounts}
+          existingTxs={[]}
+          newTransactions={[{ type: 'DEPOSIT', amount: '10000', currency: 'KRW' }]}
+        />
+      );
+      const typeSelect = screen.getByDisplayValue('입금');
+      const optionValues = Array.from(typeSelect.options).map((o) => o.value);
+      expect(optionValues).not.toContain('FEE');
+      expect(optionValues).not.toContain('DIVIDEND');
+      expect(optionValues).toContain('CASH_ADJUSTMENT');
+    });
+  });
+
+  describe('Step4BrokerageDetail 증권계좌 전 거래 인라인 UI (안 A)', () => {
+    const mockAssets = [
+      { id: 10, ticker: 'KRW', name: '원화 예수금', category: 'CASH', country: 'KR' },
+      { id: 11, ticker: 'USD', name: '달러 예수금', category: 'CASH', country: 'US' },
+      { id: 20, ticker: '005930', name: '삼성전자', category: 'EQUITY', country: 'KR' },
+      { id: 21, ticker: 'AAPL', name: '애플', category: 'EQUITY', country: 'US' },
+    ];
+    const allAccounts = [mockBrokerageAccount, mockBankAccount];
+
+    it('테이블 헤더가 날짜 | 유형 | 종목/대상 | 수량·단가 / 금액 | 메모 | 동작 순서이며 8종 유형만 제공한다', () => {
+      render(
+        <Step4BrokerageDetail
+          currentAccIdx={0}
+          selectedBrokerageIds={[1]}
+          accounts={allAccounts}
+          assets={mockAssets}
+          accountsFormData={{
+            1: {
+              newTransactions: [
+                { type: 'DEPOSIT', asset_id: 10, currency: 'KRW', amount: '1000000', date: '2026-08-17', memo: '' },
+              ],
+              baseCash: { cash_krw: 0, cash_usd: 0 },
+              currentKrw: '0',
+              currentUsd: '0',
+            },
+          }}
+          inputDate="2026-08-17"
+        />
+      );
+
+      const headers = screen.getAllByRole('columnheader').map((th) => th.textContent.trim());
+      expect(headers).toEqual(['날짜', '유형', '종목/대상', '수량·단가 / 금액', '메모', '동작']);
+
+      const typeSelect = screen.getByRole('combobox', { name: '거래 유형' });
+      expect(Array.from(typeSelect.options).map((o) => o.value)).toEqual([
+        'BUY',
+        'SELL',
+        'INTEREST',
+        'TAX',
+        'DEPOSIT',
+        'WITHDRAW',
+        'TRANSFER',
+        'EXCHANGE',
+      ]);
+      // 원화 한글 금액 보조 표기
+      expect(screen.getByText('100만원')).toBeInTheDocument();
+    });
+
+    it('유형별 조건부 셀(BUY 수량×단가=총액, EXCHANGE 보조 줄, TRANSFER 도착 계좌, INTEREST 비현금 종목 금액 1칸) 및 실시간 예상 예수금을 렌더링한다', () => {
+      const updateTxMock = vi.fn();
+
+      render(
+        <Step4BrokerageDetail
+          currentAccIdx={0}
+          selectedBrokerageIds={[1]}
+          accounts={allAccounts}
+          assets={mockAssets}
+          accountsFormData={{
+            1: {
+              newTransactions: [
+                { type: 'BUY', asset_id: 20, currency: 'KRW', quantity: '2', price: '70000', amount: '140000', date: '2026-08-17', memo: '' },
+                { type: 'INTEREST', asset_id: 21, currency: 'USD', amount: '15.25', date: '2026-08-17', memo: '' },
+                { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, currency: 'KRW', quantity: '100', price: '1350', amount: '135000', date: '2026-08-17', memo: '' },
+                { type: 'TRANSFER', asset_id: 10, target_account_id: 2, currency: 'KRW', amount: '50000', date: '2026-08-17', memo: '' },
+              ],
+              baseCash: { cash_krw: 1000000, cash_usd: 50 },
+              currentKrw: '0',
+              currentUsd: '0',
+            },
+          }}
+          inputDate="2026-08-17"
+          updateTx={updateTxMock}
+        />
+      );
+
+      // BUY 수량·단가·총액 인라인 입력
+      expect(screen.getByRole('textbox', { name: '수량' })).toHaveValue('2');
+      expect(screen.getByRole('textbox', { name: '단가' })).toHaveValue('70,000');
+      expect(screen.getByRole('textbox', { name: '총액' })).toHaveValue('140,000');
+      expect(screen.getByText('14만원')).toBeInTheDocument();
+
+      // INTEREST 비현금 종목(애플) 선택 유지 및 금액 1칸
+      const interestAssetSelects = screen.getAllByRole('combobox', { name: '종목/자산' });
+      expect(interestAssetSelects[1]).toHaveValue('21');
+
+      // EXCHANGE 보조 줄 및 도착 통화 선택
+      expect(screen.getByRole('textbox', { name: '도착 수량' })).toHaveValue('100');
+      expect(screen.getByRole('textbox', { name: '환율' })).toHaveValue('1,350');
+      expect(screen.getByRole('textbox', { name: '지불 총액' })).toHaveValue('135,000');
+      const exchangeTargetSelect = screen.getByRole('combobox', { name: '환전 도착 통화' });
+      expect(exchangeTargetSelect).toHaveValue('11');
+      expect(screen.getByText('13만 5,000원')).toBeInTheDocument();
+
+      // TRANSFER 도착 계좌 선택
+      const transferTargetSelect = screen.getByRole('combobox', { name: '도착 계좌' });
+      expect(transferTargetSelect).toHaveValue('2');
+
+      // 실시간 예상 예수금 대조 카드 반영
+      // KRW: 1,000,000 - 140,000(BUY) - 135,000(EXCHANGE) - 50,000(TRANSFER) = 675,000원
+      // USD: 50 + 15.25(INTEREST AAPL) + 100(EXCHANGE) = $165.25
+      expect(screen.getByText('675,000원')).toBeInTheDocument();
+      expect(screen.getByText('$165.25')).toBeInTheDocument();
+    });
   });
 });

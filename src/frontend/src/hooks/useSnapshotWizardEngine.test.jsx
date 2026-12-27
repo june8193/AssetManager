@@ -684,4 +684,136 @@ describe('useSnapshotWizardEngine - Fake 어댑터 기반 원자적 무효화 �
     expect(result.current.step5WarningConfirmed).toBe(false);
     expect(result.current.canSave).toBe(false);
   });
+
+  it('초기 로드된 assets를 상태에 저장하고 증권계좌 신규 거래 추가·유형 전환·검증·정산/저장 페이로드에 반영한다', async () => {
+    const mockAssets = [
+      { id: 10, ticker: 'KRW', name: '원화 예수금', category: 'CASH', country: 'KR' },
+      { id: 11, ticker: 'USD', name: '달러 예수금', category: 'CASH', country: 'US' },
+      { id: 20, ticker: '005930', name: '삼성전자', category: 'EQUITY', country: 'KR' },
+      { id: 21, ticker: 'AAPL', name: '애플', category: 'EQUITY', country: 'US' },
+    ];
+    const fakeService = createFakeService({
+      fetchWizardInitData: vi.fn().mockResolvedValue({
+        accounts: [
+          { id: 1, name: '미래에셋증권', provider: '미래에셋', account_type: 'BROKERAGE', is_active: true, user_name: '홍길동' },
+          { id: 2, name: 'KB국민은행', provider: 'KB국민', account_type: 'BANK', is_active: true, user_name: '홍길동' },
+        ],
+        assets: mockAssets,
+        latestSnapshotDate: '2026-07-31',
+        exchangeRates: [{ date: '2026-08-17', rate: 1350.0 }],
+        exchangeRate: '1350.0',
+      }),
+    });
+
+    const { result } = renderHook(() => useSnapshotWizardEngine(fakeService));
+    await waitFor(() => expect(result.current.loadingAccounts).toBe(false));
+    expect(result.current.assets).toEqual(mockAssets);
+
+    // 4단계 진입
+    act(() => {
+      result.current.goToNext({ confirmed: true }); // 1 -> 3
+    });
+    act(() => {
+      result.current.toggleAccountSelection(1);
+    });
+    act(() => {
+      result.current.goToNext(); // 3 -> 4
+    });
+
+    // 신규 거래 추가 시 기본 현금 자산(KRW) 자동 지정
+    act(() => {
+      result.current.addTx(1);
+    });
+    expect(result.current.accountsFormData[1].newTransactions[0]).toMatchObject({
+      type: 'DEPOSIT',
+      asset_id: 10,
+      currency: 'KRW',
+    });
+
+    // BUY 전환 시 비현금 종목(삼성전자) 자동 전환, 수량/총액 미입력 상태에서 정산 계산·확정 차단
+    act(() => {
+      result.current.updateTx(1, 0, 'type', 'BUY');
+    });
+    expect(result.current.accountsFormData[1].newTransactions[0].asset_id).toBe(20);
+
+    let calcFail;
+    await act(async () => {
+      calcFail = await result.current.calculateAccountDiff(1);
+    });
+    expect(calcFail.ok).toBe(false);
+    expect(fakeService.calculateBrokerage).not.toHaveBeenCalled();
+
+    let confirmFail;
+    act(() => {
+      confirmFail = result.current.handleConfirmAccount(1);
+    });
+    expect(confirmFail.ok).toBe(false);
+
+    // AAPL 선택 + 수량 2 × 단가 150.25 = 300.5 USD
+    act(() => {
+      result.current.updateTx(1, 0, 'asset_id', '21');
+      result.current.updateTx(1, 0, 'quantity', '2');
+      result.current.updateTx(1, 0, 'price', '150.25');
+    });
+    expect(result.current.accountsFormData[1].newTransactions[0]).toMatchObject({
+      currency: 'USD',
+      amount: '300.5',
+    });
+
+    // 2번째 거래: EXCHANGE (KRW -> USD)
+    act(() => {
+      result.current.addTx(1);
+      result.current.updateTx(1, 1, 'type', 'EXCHANGE');
+      result.current.updateTx(1, 1, 'quantity', '100');
+      result.current.updateTx(1, 1, 'price', '1350');
+    });
+
+    // 정산 계산 및 저장 페이로드 검증
+    await act(async () => {
+      await result.current.calculateAccountDiff(1);
+    });
+    expect(fakeService.calculateBrokerage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        new_transactions: [
+          expect.objectContaining({
+            type: 'BUY',
+            asset_id: 21,
+            quantity: 2,
+            price: 150.25,
+            total_amount: 300.5,
+            currency: 'USD',
+          }),
+          expect.objectContaining({
+            type: 'EXCHANGE',
+            asset_id: 10,
+            target_asset_id: 11,
+            quantity: 100,
+            price: 1350,
+            exchange_rate: 1350,
+            total_amount: 135000,
+            currency: 'KRW',
+          }),
+        ],
+      })
+    );
+
+    act(() => {
+      result.current.handleConfirmAccount(1);
+    });
+    await act(async () => {
+      await result.current.handleFinalSave();
+    });
+    expect(fakeService.saveUnified).toHaveBeenCalledWith(
+      expect.objectContaining({
+        brokerage_accounts: [
+          expect.objectContaining({
+            new_transactions: expect.arrayContaining([
+              expect.objectContaining({ type: 'BUY', asset_id: 21, quantity: 2, price: 150.25, total_amount: 300.5 }),
+              expect.objectContaining({ type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, exchange_rate: 1350 }),
+            ]),
+          }),
+        ],
+      })
+    );
+  });
 });

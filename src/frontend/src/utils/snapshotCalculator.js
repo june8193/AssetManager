@@ -4,6 +4,14 @@
  */
 
 import { formatWithCommas, parseCommas } from './formatters';
+import {
+  applyTransactionFieldChange,
+  getAssetCurrency,
+  isCashAsset,
+  isSameId,
+  serializeTransactionPayload,
+  validateTransactionRow,
+} from './ledgerTransactionEngine';
 
 export { formatWithCommas, parseCommas };
 
@@ -24,7 +32,59 @@ export const TRANSACTION_TYPES = Object.freeze({
   EXCHANGE: 'EXCHANGE',
 });
 
+/**
+ * 증권계좌 4단계 인라인 거래 입력에서 지원하는 8종 유형 옵션 목록 (안 A 확정 순서)
+ */
+export const BROKERAGE_TX_TYPE_OPTIONS = Object.freeze([
+  { value: 'BUY', label: '매수' },
+  { value: 'SELL', label: '매도' },
+  { value: 'INTEREST', label: '배당/이자' },
+  { value: 'TAX', label: '세금' },
+  { value: 'DEPOSIT', label: '입금' },
+  { value: 'WITHDRAW', label: '출금' },
+  { value: 'TRANSFER', label: '이체' },
+  { value: 'EXCHANGE', label: '환전' },
+]);
+
 export const INTEGRITY_DIFF_THRESHOLD = 0.01;
+
+const findAssetById = (assets, assetId) => {
+  if (!Array.isArray(assets) || assetId === undefined || assetId === null || assetId === '') {
+    return null;
+  }
+  return assets.find((a) => isSameId(a.id, assetId)) || null;
+};
+
+/**
+ * 증권계좌 신규 거래 행의 필드 변경을 원장 거래 도메인 엔진 규칙에 따라 적용합니다.
+ * 위저드 내부 필드명(`date`, `amount`)과 원장 엔진 필드명(`transaction_date`, `total_amount`)을 양방향 매핑합니다.
+ *
+ * @param {object} tx - 현재 위저드 거래 행
+ * @param {string} field - 변경된 필드명
+ * @param {any} value - 새 값
+ * @param {object} [context={}] - 컨텍스트 ({ accId, accounts, assets })
+ * @returns {object} 연쇄 전이 규칙이 반영된 다음 거래 행
+ */
+export const applyBrokerageTxFieldChange = (
+  tx,
+  field,
+  value,
+  { accId, accounts = [], assets = [] } = {}
+) => {
+  const engineField = field === 'amount' ? 'total_amount' : field === 'date' ? 'transaction_date' : field;
+  const adapted = {
+    ...tx,
+    account_id: accId ?? tx.account_id ?? '',
+    transaction_date: tx.date || tx.transaction_date || '',
+    total_amount: tx.amount ?? tx.total_amount ?? '',
+  };
+  const next = applyTransactionFieldChange(adapted, engineField, value, { accounts, assets });
+  return {
+    ...next,
+    date: next.transaction_date,
+    amount: next.total_amount,
+  };
+};
 
 /**
  * 신규 거래 내역 중 이체(TRANSFER)의 도착 계좌 선택 여부를 검증합니다.
@@ -38,6 +98,69 @@ export const validateAccountTransferTargets = (newTransactions = []) => {
   if (unassigned) {
     return { isValid: false, message: '이체(TRANSFER) 거래의 도착 계좌를 선택해주세요.' };
   }
+  return { isValid: true };
+};
+
+/**
+ * 증권계좌 4단계 신규 거래 목록의 필수 입력값(자산, 매매 수량·총액, 환전 도착 통화, 이체 도착 계좌)을 검증합니다.
+ * @param {Array<object>} [newTransactions=[]] - 검증할 신규 거래 목록
+ * @param {Array<object>} [assets=[]] - 자산 마스터 목록
+ * @param {number|string|null} [accountId=null] - 출발 계좌 ID
+ * @returns {{ isValid: boolean, message?: string }}
+ */
+export const validateBrokerageTransactions = (newTransactions = [], assets = [], accountId = null) => {
+  const hasAssets = Array.isArray(assets) && assets.length > 0;
+
+  for (let i = 0; i < (newTransactions || []).length; i += 1) {
+    const tx = newTransactions[i];
+    const rowLabel = `${i + 1}번째 신규 거래: `;
+    const requiresAsset = hasAssets || ['BUY', 'SELL', 'EXCHANGE'].includes(tx.type);
+
+    if (requiresAsset && !tx.asset_id) {
+      return { isValid: false, message: `${rowLabel}종목/자산을 선택해주세요.` };
+    }
+
+    if (tx.type === TRANSACTION_TYPES.TRANSFER) {
+      if (!tx.target_account_id) {
+        return { isValid: false, message: '이체(TRANSFER) 거래의 도착 계좌를 선택해주세요.' };
+      }
+      if (accountId !== null && accountId !== undefined && isSameId(accountId, tx.target_account_id)) {
+        return { isValid: false, message: `${rowLabel}출발 계좌와 다른 도착 계좌를 선택해주세요.` };
+      }
+      continue;
+    }
+
+    if (tx.type === TRANSACTION_TYPES.EXCHANGE) {
+      if (!tx.target_asset_id || isSameId(tx.asset_id, tx.target_asset_id)) {
+        return { isValid: false, message: `${rowLabel}환전 도착 통화를 출발 통화와 다르게 선택해주세요.` };
+      }
+      continue;
+    }
+
+    if (hasAssets && tx.asset_id) {
+      const baseValidation = validateTransactionRow({
+        ...tx,
+        account_id: accountId ?? tx.account_id ?? 'brokerage',
+      }, i);
+      if (!baseValidation.isValid) {
+        return { isValid: false, message: baseValidation.errorMessage };
+      }
+    }
+
+    if (tx.type === TRANSACTION_TYPES.BUY || tx.type === TRANSACTION_TYPES.SELL) {
+      const selectedAsset = findAssetById(assets, tx.asset_id);
+      if (selectedAsset && isCashAsset(selectedAsset)) {
+        return { isValid: false, message: `${rowLabel}매수/매도 거래는 비현금(주식·채권) 종목을 선택해주세요.` };
+      }
+      if (parseCommas(tx.quantity) <= 0) {
+        return { isValid: false, message: `${rowLabel}매수/매도 수량을 0보다 크게 입력해주세요.` };
+      }
+      if (parseCommas(tx.amount ?? tx.total_amount) <= 0) {
+        return { isValid: false, message: `${rowLabel}매수/매도 총액을 0보다 크게 입력해주세요.` };
+      }
+    }
+  }
+
   return { isValid: true };
 };
 
@@ -65,6 +188,7 @@ export const calculateExpectedBrokerageCash = ({
   baseUsd = 0,
   newTransactions = [],
   incomingTransfers = [],
+  assets = [],
 } = {}) => {
   let expectedKrw = Number(parseCommas(baseKrw)) || 0;
   let expectedUsd = Number(parseCommas(baseUsd)) || 0;
@@ -74,7 +198,10 @@ export const calculateExpectedBrokerageCash = ({
   combined.forEach((tx) => {
     const rawAmt = tx.amount ?? tx.total_amount ?? 0;
     const amt = typeof rawAmt === 'number' ? rawAmt : parseCommas(rawAmt);
-    const currency = String(tx.asset_ticker || tx.currency || 'KRW').toUpperCase();
+    const srcAsset = findAssetById(assets, tx.asset_id);
+    const currency = String(
+      tx.asset_ticker || (srcAsset ? getAssetCurrency(srcAsset) : tx.currency || 'KRW')
+    ).toUpperCase();
 
     if (tx.type === TRANSACTION_TYPES.EXCHANGE) {
       if (currency === 'USD') {
@@ -82,8 +209,12 @@ export const calculateExpectedBrokerageCash = ({
       } else {
         expectedKrw -= amt;
       }
+      const targetAsset = findAssetById(assets, tx.target_asset_id);
       const targetCurrency = String(
-        tx.target_currency || tx.target_asset_ticker || tx.target_asset?.ticker || ''
+        tx.target_currency ||
+          tx.target_asset_ticker ||
+          tx.target_asset?.ticker ||
+          (targetAsset ? getAssetCurrency(targetAsset) : '')
       ).toUpperCase();
       const rawQty = tx.quantity ?? tx.target_amount ?? 0;
       const qty = typeof rawQty === 'number' ? rawQty : parseCommas(rawQty);
@@ -174,6 +305,38 @@ export const getIncomingTransferDeposits = (targetAccId, accountsFormData = {}, 
   return incoming;
 };
 
+const mapWizardTransactionToPayload = (accId, tx, snapshotDate, assets = []) => {
+  const numericAssetId = Number(tx.asset_id);
+  if (Number.isFinite(numericAssetId) && numericAssetId > 0) {
+    const selectedAsset = findAssetById(assets, numericAssetId);
+    const rowForSerialize = {
+      ...tx,
+      account_id: accId,
+      asset_id: numericAssetId,
+      transaction_date: tx.date || tx.transaction_date || snapshotDate,
+      total_amount: tx.amount ?? tx.total_amount ?? 0,
+      currency: tx.currency || (selectedAsset ? getAssetCurrency(selectedAsset) : 'KRW'),
+    };
+    return serializeTransactionPayload(rowForSerialize, assets);
+  }
+
+  const mapped = {
+    account_id: accId,
+    asset_id: tx.asset_id || 0,
+    transaction_date: tx.date || tx.transaction_date || snapshotDate,
+    type: tx.type,
+    total_amount: parseCommas(tx.amount ?? tx.total_amount),
+    currency: tx.currency || 'KRW',
+    quantity: parseCommas(tx.amount ?? tx.quantity),
+    price: 1.0,
+    memo: tx.memo || '',
+  };
+  if (tx.type === 'TRANSFER' && tx.target_account_id) {
+    mapped.target_account_id = Number(tx.target_account_id);
+  }
+  return mapped;
+};
+
 /**
  * 증권 계좌 정산 계산용 API 요청 페이로드를 생성합니다.
  * 타 계좌발 연동 이체 입금(incomingTransfers)이 있는 경우 new_transactions에 합산합니다.
@@ -185,6 +348,7 @@ export const buildBrokerageCalculatePayload = ({
   snapshotDate,
   newTransactions = [],
   incomingTransfers = [],
+  assets = [],
   currentKrw = 0,
   currentUsd = 0,
   exchangeRate = 1.0,
@@ -194,17 +358,9 @@ export const buildBrokerageCalculatePayload = ({
   return {
     account_id: accountId,
     snapshot_date: snapshotDate,
-    new_transactions: combinedTxs.map((tx) => ({
-      account_id: accountId,
-      asset_id: tx.asset_id || 0,
-      transaction_date: tx.date || tx.transaction_date || snapshotDate,
-      type: tx.type,
-      total_amount: parseCommas(tx.amount ?? tx.total_amount),
-      currency: tx.currency || 'KRW',
-      quantity: parseCommas(tx.amount ?? tx.quantity),
-      price: 1.0,
-      memo: tx.memo || '',
-    })),
+    new_transactions: combinedTxs.map((tx) =>
+      mapWizardTransactionToPayload(accountId, tx, snapshotDate, assets)
+    ),
     current_krw: parseCommas(currentKrw),
     current_usd: parseCommas(currentUsd),
     exchange_rate: parseFloat(exchangeRate) || 1.0,
@@ -254,26 +410,9 @@ export const buildSnapshotPayload = ({
   exchangeRate,
   brokerageAccountIds = [],
   bankAccountIds = [],
+  assets = [],
   accountsFormData = {},
 }) => {
-  const mapNewTx = (accId, tx) => {
-    const mapped = {
-      account_id: accId,
-      asset_id: tx.asset_id || 0,
-      transaction_date: tx.date || snapshotDate,
-      type: tx.type,
-      total_amount: parseCommas(tx.amount),
-      currency: tx.currency || 'KRW',
-      quantity: parseCommas(tx.amount),
-      price: 1.0,
-      memo: tx.memo || '',
-    };
-    if (tx.type === 'TRANSFER' && tx.target_account_id) {
-      mapped.target_account_id = Number(tx.target_account_id);
-    }
-    return mapped;
-  };
-
   return {
     snapshot_date: snapshotDate,
     exchange_rate: parseFloat(exchangeRate),
@@ -281,7 +420,9 @@ export const buildSnapshotPayload = ({
       const data = accountsFormData[accId] || { newTransactions: [] };
       return {
         account_id: accId,
-        new_transactions: (data.newTransactions || []).map((tx) => mapNewTx(accId, tx)),
+        new_transactions: (data.newTransactions || []).map((tx) =>
+          mapWizardTransactionToPayload(accId, tx, snapshotDate, assets)
+        ),
         diff_krw: parseFloat(data.calcResult?.diff_krw || 0),
         diff_usd: parseFloat(data.calcResult?.diff_usd || 0),
       };
@@ -290,7 +431,9 @@ export const buildSnapshotPayload = ({
       const data = accountsFormData[accId] || { newTransactions: [] };
       return {
         account_id: accId,
-        new_transactions: (data.newTransactions || []).map((tx) => mapNewTx(accId, tx)),
+        new_transactions: (data.newTransactions || []).map((tx) =>
+          mapWizardTransactionToPayload(accId, tx, snapshotDate, assets)
+        ),
         total_valuation: data.totalValuation
           ? parseCommas(data.totalValuation)
           : (data.calcResult?.theoretical_krw ?? null),
@@ -320,17 +463,24 @@ export const validateStep1 = ({ inputDate, exchangeRate }) => {
  * @param {{ currentAccIdx: number, accountIds: number[], accountsFormData: object, accountTypeLabel: string }} params
  * @returns {{ isValid: boolean, message?: string }}
  */
-const validateAccountConfirmed = ({ currentAccIdx, accountIds = [], accountsFormData = {}, accountTypeLabel = '계좌' }) => {
+const validateAccountConfirmed = ({
+  currentAccIdx,
+  accountIds = [],
+  accountsFormData = {},
+  accountTypeLabel = '계좌',
+  validateTransactions,
+}) => {
   const currentAccountId = accountIds[currentAccIdx];
   if (!currentAccountId) {
     return { isValid: false, message: `선택된 ${accountTypeLabel}가 없습니다.` };
   }
   const currentData = accountsFormData[currentAccountId];
 
-  // 이체(TRANSFER) 거래 중 도착 계좌 미선택 여부 확인
-  const transferValidation = validateAccountTransferTargets(currentData?.newTransactions);
-  if (!transferValidation.isValid) {
-    return transferValidation;
+  const txValidation = validateTransactions
+    ? validateTransactions(currentData?.newTransactions, currentAccountId)
+    : validateAccountTransferTargets(currentData?.newTransactions);
+  if (!txValidation.isValid) {
+    return txValidation;
   }
 
   if (!currentData?.isConfirmed) {
@@ -368,16 +518,17 @@ export const validateStep3 = ({ selectedBrokerageIds = [], selectedBankIds = [] 
 
 /**
  * Step 4 증권 계좌 정산 확정 유효성 검사
- * @param {{ currentAccIdx: number, selectedBrokerageIds?: number[], selectedBankIds?: number[], selectedAccountIds?: number[], accountsFormData: object }} params
+ * @param {{ currentAccIdx: number, selectedBrokerageIds?: number[], selectedBankIds?: number[], selectedAccountIds?: number[], accountsFormData: object, assets?: Array<object> }} params
  * @returns {{ isValid: boolean, message?: string }}
  */
-export const validateStep4 = ({ currentAccIdx, selectedBrokerageIds = [], selectedBankIds = [], selectedAccountIds, accountsFormData = {} }) => {
+export const validateStep4 = ({ currentAccIdx, selectedBrokerageIds = [], selectedBankIds = [], selectedAccountIds, accountsFormData = {}, assets = [] }) => {
   const accountIds = selectedAccountIds || (selectedBrokerageIds.length > 0 ? selectedBrokerageIds : selectedBankIds);
   return validateAccountConfirmed({
     currentAccIdx,
     accountIds,
     accountsFormData,
     accountTypeLabel: '증권 계좌',
+    validateTransactions: (txs, accId) => validateBrokerageTransactions(txs, assets, accId),
   });
 };
 

@@ -32,13 +32,14 @@ export const snapshotService = {
   },
 
   /**
-   * 스냅샷 위저드 초기화 데이터(계좌 목록, 최신 스냅샷 일자, 환율 목록)를 병렬 로드합니다.
+   * 스냅샷 위저드 초기화 데이터(계좌 목록, 자산 마스터 목록, 최신 스냅샷 일자, 환율 목록)를 병렬 로드합니다.
    * @param {string} [targetDate] - 환율 매칭 대상 기준 일자 (YYYY-MM-DD)
-   * @returns {Promise<{ accounts: any[], latestSnapshotDate: string|null, exchangeRates: any[], exchangeRate: string }>}
+   * @returns {Promise<{ accounts: any[], assets: any[], latestSnapshotDate: string|null, exchangeRates: any[], exchangeRate: string }>}
    */
   async fetchWizardInitData(targetDate) {
-    const [accounts, latestSnapshot, exchangeRates] = await Promise.all([
+    const [accounts, assets, latestSnapshot, exchangeRates] = await Promise.all([
       apiClient.get('/api/db/accounts'),
+      apiClient.get('/api/db/assets'),
       apiClient.get('/api/db/snapshots/latest'),
       apiClient.get('/api/exchange/rates', { limit: 100 }),
     ]);
@@ -58,6 +59,7 @@ export const snapshotService = {
 
     return {
       accounts: Array.isArray(accounts) ? accounts : [],
+      assets: Array.isArray(assets) ? assets : [],
       latestSnapshotDate,
       exchangeRates: rates,
       exchangeRate,

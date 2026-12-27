@@ -8,7 +8,7 @@ import {
   calculateExpectedBrokerageCash,
   evaluateAccountIntegrity,
 } from '../../../utils/snapshotCalculator';
-import { TransactionTable } from './TransactionTable';
+import { BrokerageTransactionTable } from './BrokerageTransactionTable';
 import { WizardIntegrityWarningCard } from './WizardIntegrityWarningCard';
 
 /**
@@ -18,6 +18,7 @@ export const Step4BrokerageDetail = ({
   currentAccIdx = 0,
   selectedBrokerageIds = [],
   accounts = [],
+  assets = [],
   accountsFormData = {},
   inputDate = '',
   processing = false,
@@ -54,8 +55,9 @@ export const Step4BrokerageDetail = ({
       baseUsd: data.baseCash?.cash_usd ?? 0,
       newTransactions: data.newTransactions || [],
       incomingTransfers,
+      assets,
     });
-  }, [data.baseCash, data.newTransactions, incomingTransfers]);
+  }, [data.baseCash, data.newTransactions, incomingTransfers, assets]);
 
   const expectedKrw = expectedCash.expectedKrw;
   const expectedUsd = expectedCash.expectedUsd;
@@ -167,10 +169,10 @@ export const Step4BrokerageDetail = ({
         ) : (
           /* 미확정 상태 UI (입력 폼 및 테이블) */
           <>
-            <TransactionTable
+            <BrokerageTransactionTable
               accId={accId}
-              isBrokerage={true}
               accounts={accounts}
+              assets={assets}
               incomingTransfers={incomingTransfers}
               existingTxs={existingTxs[accId] || []}
               newTransactions={data.newTransactions || []}

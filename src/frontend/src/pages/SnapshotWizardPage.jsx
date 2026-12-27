@@ -58,9 +58,10 @@ const SnapshotWizardPage = () => {
   };
 
   const isSaveDisabled = !engine.canSave;
+  const containerWidthClass = engine.step === 4 ? 'max-w-6xl' : 'max-w-4xl';
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8" data-testid="snapshot-wizard-page">
+    <div className={`${containerWidthClass} mx-auto px-4 py-8`} data-testid="snapshot-wizard-page">
       {/* 페이지 헤더 */}
       <div className="flex items-center justify-between mb-8">
         <div className="flex items-center gap-3">
@@ -137,6 +138,7 @@ const SnapshotWizardPage = () => {
             currentAccIdx={engine.currentAccIdx}
             selectedBrokerageIds={engine.selectedBrokerageIds}
             accounts={engine.accounts}
+            assets={engine.assets}
             accountsFormData={engine.accountsFormData}
             inputDate={engine.inputDate}
             exchangeRate={engine.exchangeRate}

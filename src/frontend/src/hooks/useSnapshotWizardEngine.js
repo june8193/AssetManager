@@ -6,18 +6,21 @@
 import { useReducer, useEffect, useCallback, useMemo } from 'react';
 import { snapshotService } from '../services/snapshotService';
 import {
+  applyBrokerageTxFieldChange,
   buildBrokerageCalculatePayload,
   buildBankCalculatePayload,
   buildSnapshotPayload,
   evaluateWizardIntegrity,
   getIncomingTransferDeposits,
   validateAccountTransferTargets,
+  validateBrokerageTransactions,
   validateStep1,
   validateStep2,
   validateStep3,
   validateStep4,
   validateStep5,
 } from '../utils/snapshotCalculator';
+import { getAssetCurrency, isCashAsset } from '../utils/ledgerTransactionEngine';
 
 // --- 액션 타입 상수 ---
 export const WIZARD_ACTIONS = {
@@ -79,6 +82,28 @@ const invalidateAccountsForm = (accountsFormData, targetIds, { clearCalcResult =
   return next;
 };
 
+const createDefaultNewTx = (acc, assets, inputDate) => {
+  if (acc?.account_type === 'BROKERAGE' && Array.isArray(assets) && assets.length > 0) {
+    const defaultCash =
+      assets.find((a) => isCashAsset(a) && a.ticker === 'KRW') ||
+      assets.find(isCashAsset) ||
+      null;
+    return {
+      type: 'DEPOSIT',
+      asset_id: defaultCash ? defaultCash.id : '',
+      target_asset_id: '',
+      target_account_id: null,
+      currency: defaultCash ? getAssetCurrency(defaultCash) : 'KRW',
+      quantity: '',
+      price: '',
+      amount: '',
+      date: inputDate,
+      memo: '',
+    };
+  }
+  return { type: 'DEPOSIT', amount: '', currency: 'KRW', date: inputDate, memo: '' };
+};
+
 // --- 초기 상태 ---
 const initialState = {
   step: 1,
@@ -87,6 +112,7 @@ const initialState = {
   exchangeRate: '',
   exchangeRates: [],
   accounts: [],
+  assets: [],
   selectedAccountIds: [],
   loadingAccounts: false,
   latestSnapshotDate: null,
@@ -110,6 +136,7 @@ export function wizardReducer(state, action) {
         ...state,
         loadingAccounts: false,
         accounts: action.payload.accounts || [],
+        assets: action.payload.assets || [],
         latestSnapshotDate: action.payload.latestSnapshotDate || null,
         exchangeRates: action.payload.exchangeRates || [],
         exchangeRate: action.payload.exchangeRate || state.exchangeRate,
@@ -194,9 +221,10 @@ export function wizardReducer(state, action) {
     case WIZARD_ACTIONS.ADD_TX: {
       const { accId } = action.payload;
       const current = state.accountsFormData[accId] || createDefaultAccountForm();
+      const acc = state.accounts.find((a) => a.id === accId);
       const newTxs = [
         ...(current.newTransactions || []),
-        { type: 'DEPOSIT', amount: '', currency: 'KRW', date: state.inputDate, memo: '' },
+        createDefaultNewTx(acc, state.assets, state.inputDate),
       ];
       const nextFormData = invalidateAccountsForm(
         {
@@ -241,8 +269,17 @@ export function wizardReducer(state, action) {
     case WIZARD_ACTIONS.UPDATE_TX: {
       const { accId, idx, field, value } = action.payload;
       const current = state.accountsFormData[accId] || createDefaultAccountForm();
+      const acc = state.accounts.find((a) => a.id === accId);
       const prevTx = (current.newTransactions || [])[idx];
-      const nextTx = prevTx ? { ...prevTx, [field]: value } : null;
+      const nextTx = prevTx
+        ? (acc?.account_type === 'BROKERAGE' && state.assets.length > 0
+            ? applyBrokerageTxFieldChange(prevTx, field, value, {
+                accId,
+                accounts: state.accounts,
+                assets: state.assets,
+              })
+            : { ...prevTx, [field]: value })
+        : null;
       const newTxs = (current.newTransactions || []).map((tx, i) =>
         i === idx ? nextTx : tx
       );
@@ -471,7 +508,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
   // 정산 계산 API 호출
   const calculateAccountDiff = useCallback(async (accId) => {
     const data = state.accountsFormData[accId] || {};
-    const validation = validateAccountTransferTargets(data.newTransactions);
+    const validation = validateBrokerageTransactions(data.newTransactions, state.assets, accId);
     if (!validation.isValid) {
       return { ok: false, message: validation.message };
     }
@@ -484,6 +521,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
         snapshotDate: state.inputDate,
         newTransactions: data.newTransactions,
         incomingTransfers,
+        assets: state.assets,
         currentKrw: data.currentKrw,
         currentUsd: data.currentUsd,
         exchangeRate: state.exchangeRate,
@@ -504,7 +542,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
     } finally {
       dispatch({ type: WIZARD_ACTIONS.SET_PROCESSING, payload: false });
     }
-  }, [state.accountsFormData, state.accounts, state.inputDate, state.exchangeRate, service]);
+  }, [state.accountsFormData, state.accounts, state.assets, state.inputDate, state.exchangeRate, service]);
 
   const calculateBankDiff = useCallback(async (accId) => {
     const data = state.accountsFormData[accId] || {};
@@ -543,12 +581,14 @@ export function useSnapshotWizardEngine(service = snapshotService) {
   // 계좌 확정
   const handleConfirmAccount = useCallback((accId) => {
     const data = state.accountsFormData[accId] || {};
-    const validation = validateAccountTransferTargets(data.newTransactions);
+    const isBank = state.step === 2;
+    const validation = isBank
+      ? validateAccountTransferTargets(data.newTransactions)
+      : validateBrokerageTransactions(data.newTransactions, state.assets, accId);
     if (!validation.isValid) {
       return { ok: false, message: validation.message };
     }
 
-    const isBank = state.step === 2;
     const targetIds = isBank ? selectedBankIds : selectedBrokerageIds;
     let nextIdx = state.currentAccIdx;
     if (state.currentAccIdx < targetIds.length - 1) {
@@ -556,7 +596,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
     }
     dispatch({ type: WIZARD_ACTIONS.CONFIRM_ACCOUNT, payload: { accId, nextIdx } });
     return { ok: true };
-  }, [state.step, state.accountsFormData, selectedBrokerageIds, selectedBankIds, state.currentAccIdx]);
+  }, [state.step, state.accountsFormData, state.assets, selectedBrokerageIds, selectedBankIds, state.currentAccIdx]);
 
   // 스텝 네비게이션
   const goToNext = useCallback(({ confirmed = false } = {}) => {
@@ -630,6 +670,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
         currentAccIdx: state.currentAccIdx,
         selectedBrokerageIds,
         accountsFormData: state.accountsFormData,
+        assets: state.assets,
       });
       if (!valid.isValid) {
         return { ok: false, message: valid.message };
@@ -643,7 +684,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
     }
 
     return { ok: true };
-  }, [state.step, state.inputDate, state.exchangeRate, selectedBrokerageIds, selectedBankIds, brokerageAccounts, bankAccounts, state.currentAccIdx, state.accountsFormData]);
+  }, [state.step, state.inputDate, state.exchangeRate, selectedBrokerageIds, selectedBankIds, brokerageAccounts, bankAccounts, state.currentAccIdx, state.accountsFormData, state.assets]);
 
   const goToPrev = useCallback(() => {
     if (state.step === 2 || state.step === 4) {
@@ -719,6 +760,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
         exchangeRate: state.exchangeRate,
         brokerageAccountIds: selectedBrokerageIds,
         bankAccountIds: selectedBankIds,
+        assets: state.assets,
         accountsFormData: state.accountsFormData,
       });
 
@@ -730,7 +772,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
     } finally {
       dispatch({ type: WIZARD_ACTIONS.SET_PROCESSING, payload: false });
     }
-  }, [state.selectedAccountIds, state.accountsFormData, state.inputDate, state.exchangeRate, selectedBrokerageIds, selectedBankIds, service]);
+  }, [state.selectedAccountIds, state.accountsFormData, state.inputDate, state.exchangeRate, state.assets, selectedBrokerageIds, selectedBankIds, service]);
 
   return {
     ...state,

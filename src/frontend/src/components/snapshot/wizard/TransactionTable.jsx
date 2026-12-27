@@ -192,7 +192,6 @@ export const TransactionTable = ({
                         <option value="WITHDRAW">출금</option>
                         <option value="TRANSFER">이체</option>
                         <option value="INTEREST">이자</option>
-                        <option value="FEE">수수료</option>
                         <option value="TAX">세금</option>
                         {!isBrokerage && <option value="CASH_ADJUSTMENT">현금 보정</option>}
                       </select>
