@@ -109,6 +109,8 @@ class TransactionService:
             if not transaction.target_asset_id:
                 raise ValueError("환전(EXCHANGE) 거래 등록 시 도착 자산(target_asset_id)은 필수입니다.")
             self._validate_cash_asset(transaction.target_asset_id, "EXCHANGE", "도착 자산")
+            if transaction.target_asset_id == transaction.asset_id:
+                raise ValueError("환전(EXCHANGE) 출발 자산과 도착 자산은 서로 달라야 합니다.")
 
         return transaction.model_dump(exclude=TransactionSchema.NON_DB_FIELDS)
 

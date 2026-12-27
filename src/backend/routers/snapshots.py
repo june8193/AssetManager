@@ -24,6 +24,7 @@ from ..schemas import (
     SnapshotBatchDeleteResponse,
 )
 from ..services.snapshot_engine import SnapshotEngine
+from ..services.transaction_service import CashAssetValidationError
 
 
 router = APIRouter(
@@ -139,15 +140,25 @@ async def calculate_brokerage_snapshot(req: BrokerageCalculateRequest, db: Sessi
     Returns:
         BrokerageCalculateResponse: 이론적 잔액 및 실제 잔액과의 차액 결과.
     """
-    return await SnapshotEngine(db).calculate_brokerage(req)
+    try:
+        return await SnapshotEngine(db).calculate_brokerage(req)
+    except Exception as e:
+        _handle_save_error(e, "증권 스냅샷 정산 계산")
 
 
 def _handle_save_error(e: Exception, context_name: str):
-    """스냅샷 저장 시 발생하는 예외를 적절한 HTTPException으로 변환합니다."""
+    """스냅샷 정산/저장 시 발생하는 예외를 적절한 HTTPException으로 변환합니다."""
     if isinstance(e, HTTPException):
         raise e
+    if isinstance(e, CashAssetValidationError):
+        raise HTTPException(status_code=400, detail=str(e))
     if isinstance(e, ValueError):
-        raise HTTPException(status_code=500, detail=str(e))
+        err_msg = str(e)
+        if "데이터베이스에서" in err_msg and "찾을 수 없습니다" in err_msg:
+            raise HTTPException(status_code=500, detail=err_msg)
+        if "동일할 수 없습니다" in err_msg or "서로 달라야" in err_msg:
+            raise HTTPException(status_code=400, detail=err_msg)
+        raise HTTPException(status_code=422, detail=err_msg)
     raise HTTPException(status_code=500, detail=f"{context_name} 중 오류 발생: {str(e)}")
 
 

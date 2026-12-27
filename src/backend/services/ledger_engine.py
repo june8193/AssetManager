@@ -7,7 +7,7 @@
 from __future__ import annotations
 import datetime
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 from sqlalchemy.orm import Session, joinedload
 from src.backend.models import Account, Asset, Transaction
 
@@ -307,6 +307,7 @@ class LedgerEngine:
         db: Session,
         account_id: Optional[int] = None,
         as_of: Optional[datetime.date] = None,
+        extra_transactions: Optional[Sequence[Any]] = None,
     ) -> LedgerState:
         """데이터베이스에서 트랜잭션을 조회하여 기준 시점의 포지션(LedgerState)을 반환합니다.
 
@@ -314,6 +315,7 @@ class LedgerEngine:
             db (Session): SQLAlchemy 데이터베이스 세션
             account_id (Optional[int]): 특정 계좌 ID (None일 경우 활성 계좌 전체)
             as_of (Optional[datetime.date]): 기준 일자 (None일 경우 오늘 기준)
+            extra_transactions (Optional[Sequence[Any]]): DB 미반영 신규 거래 목록 (정산 시뮬레이션용)
 
         Returns:
             LedgerState: 특정 시점의 보유 주식 수량 및 예수금 잔액 상태
@@ -359,8 +361,9 @@ class LedgerEngine:
 
         global_ib_dates = cls._collect_initial_balance_dates(ib_query.all(), asset_map)
 
+        all_txs = list(transactions) + list(extra_transactions) if extra_transactions else transactions
         return cls.replay(
-            transactions=transactions,
+            transactions=all_txs,
             as_of=as_of,
             account_id=account_id,
             asset_map=asset_map,

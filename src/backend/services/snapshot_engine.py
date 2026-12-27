@@ -24,8 +24,8 @@ from ..schemas import (
 from ..market import MarketDataProvider
 from ..market.cache import HistoricalPriceCache
 from .dashboard_service import DashboardService
-from .ledger_engine import LedgerEngine
-from .portfolio_valuation import PortfolioValuation
+from .ledger_engine import LedgerEngine, LedgerState
+from .portfolio_valuation import PortfolioValuation, QTY_EPSILON
 from .transaction_service import TransactionService
 
 
@@ -48,17 +48,52 @@ class SnapshotEngine:
     async def _calculate_non_cash_valuation(
         self,
         account_id: Optional[int],
-        exchange_rate: float
+        exchange_rate: float,
+        projected_state: Optional[LedgerState] = None,
+        asset_by_ticker: Optional[Dict[str, Asset]] = None,
+        as_of: Optional[date] = None,
     ) -> float:
         """비현금 자산(주식 등)의 실시간 평가액(KRW 환산)을 계산합니다.
-        
+
+        projected_state가 주어지면 DB 포지션 대신 해당 시뮬레이션 포지션(신규 BUY/SELL 합산)의
+        현재가 평가액을 산출합니다.
+
         Args:
             account_id (Optional[int]): 특정 계좌 ID (None이면 전체 계좌 대상).
             exchange_rate (float): USD/KRW 환율.
-            
+            projected_state (Optional[LedgerState]): 신규 거래가 합산된 원장 상태.
+            asset_by_ticker (Optional[Dict[str, Asset]]): 티커 -> Asset 매핑.
+            as_of (Optional[date]): 평가 기준 일자.
+
         Returns:
             float: 원화 환산 비현금 자산 총 평가액.
         """
+        if projected_state is not None and account_id is not None:
+            account = self.db.query(Account).filter(Account.id == account_id).first()
+            if not account:
+                return 0.0
+            tickers_map = asset_by_ticker or {a.ticker: a for a in self.db.query(Asset).all()}
+            holding_tickers = sorted({
+                ticker
+                for ticker, qty in projected_state.holdings.items()
+                if qty > QTY_EPSILON and ticker in tickers_map
+            })
+            price_map = (
+                await self.dashboard_service.get_current_prices(holding_tickers)
+                if holding_tickers
+                else {}
+            )
+            val_result = PortfolioValuation.build_result_from_states(
+                accounts=[account],
+                states_by_account={account.id: projected_state},
+                asset_by_ticker=tickers_map,
+                as_of=as_of or date.today(),
+                exchange_rate=float(exchange_rate),
+                price_map=price_map,
+                include_cash=False,
+            )
+            return val_result.total_valuation_krw
+
         val_result = await self.valuation.evaluate(
             account_id=account_id,
             exchange_rate=exchange_rate,
@@ -78,22 +113,73 @@ class SnapshotEngine:
         )
         return usd_rate_row.rate if usd_rate_row else (default_rate or 1350.0)
 
-    def _create_transaction_from_schema(self, tx_schema: TransactionSchema, asset_id: int) -> Transaction:
+    def _create_transaction_from_schema(
+        self,
+        tx_schema: TransactionSchema,
+        asset_id: int,
+        preserve_zero_quantity: bool = False,
+    ) -> Transaction:
         """TransactionSchema 객체로부터 DB Transaction 모델 인스턴스를 생성합니다.
-        
+
         Args:
             tx_schema (TransactionSchema): 트랜잭션 스키마.
             asset_id (int): 대상 자산 ID.
-            
+            preserve_zero_quantity (bool): 비현금 자산(배당/세금 등)의 quantity=0 값을 보존할지 여부.
+
         Returns:
             Transaction: DB에 삽입할 Transaction 인스턴스.
         """
         data = tx_schema.model_dump(exclude=TransactionSchema.NON_DB_FIELDS)
 
         data['asset_id'] = asset_id
-        if data['quantity'] == 0 and data['total_amount'] != 0:
+        if not preserve_zero_quantity and data['quantity'] == 0 and data['total_amount'] != 0:
             data['quantity'] = data['total_amount']
         return Transaction(**data)
+
+    def _resolve_and_validate_brokerage_tx(
+        self,
+        tx_schema: TransactionSchema,
+        asset_map: Dict[int, Asset],
+        krw_asset_id: Optional[int],
+        usd_asset_id: Optional[int],
+    ) -> tuple[TransactionSchema, Asset]:
+        """증권 신규 거래의 자산 ID를 해석(asset_id==0 레거시 폴백 포함)하고 거래 서비스 규칙으로 검증합니다.
+
+        Args:
+            tx_schema (TransactionSchema): 검증할 거래 스키마.
+            asset_map (Dict[int, Asset]): 자산 ID -> Asset 매핑.
+            krw_asset_id (Optional[int]): 원화 자산 ID.
+            usd_asset_id (Optional[int]): 달러 자산 ID.
+
+        Returns:
+            tuple[TransactionSchema, Asset]: 해석된 거래 스키마와 대상 Asset 모델.
+
+        Raises:
+            ValueError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형별 불변식 위반 시.
+        """
+        if tx_schema.asset_id > 0:
+            resolved_asset_id = tx_schema.asset_id
+        elif tx_schema.currency == 'KRW' and krw_asset_id is not None:
+            resolved_asset_id = krw_asset_id
+        elif tx_schema.currency == 'USD' and usd_asset_id is not None:
+            resolved_asset_id = usd_asset_id
+        elif tx_schema.currency not in ('KRW', 'USD'):
+            raise ValueError(f"지원하지 않는 통화입니다: {tx_schema.currency}")
+        else:
+            raise ValueError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
+
+        resolved_schema = (
+            tx_schema
+            if tx_schema.asset_id == resolved_asset_id
+            else tx_schema.model_copy(update={"asset_id": resolved_asset_id})
+        )
+
+        asset = asset_map.get(resolved_asset_id)
+        if not asset:
+            raise ValueError(f"자산을 찾을 수 없습니다: asset_id={resolved_asset_id}")
+
+        self.transaction_service.validate_and_extract_transaction_data(resolved_schema)
+        return resolved_schema, asset
 
 
     async def preview(self, snapshot_date: date, exchange_rate: float) -> List[SnapshotPreviewSchema]:
@@ -174,14 +260,31 @@ class SnapshotEngine:
         Returns:
             BrokerageCalculateResponse: 이론 잔액 및 차액 산출 결과.
         """
-        # 1. 기존 DB 기반 이론상 현금 계산 (LedgerEngine 활용)
-        base_state = LedgerEngine.get_positions(self.db, account_id=req.account_id, as_of=req.snapshot_date)
-        
-        # 2. 새로 입력된 트랜잭션 리플레이 반영
-        new_state = LedgerEngine.replay(req.new_transactions)
-        
-        theoretical_krw = base_state.cash_krw + new_state.cash_krw
-        theoretical_usd = base_state.cash_usd + new_state.cash_usd
+        # 1. 자산 마스터 맵 조회, 신규 거래 검증(레거시 asset_id==0 폴백 포함) 및 통합 원장 리플레이
+        all_assets = self.db.query(Asset).all()
+        asset_map = {a.id: a for a in all_assets}
+        asset_by_ticker = {a.ticker: a for a in all_assets}
+        krw_asset = asset_by_ticker.get("KRW")
+        usd_asset = asset_by_ticker.get("USD")
+        resolved_new_txs = [
+            self._resolve_and_validate_brokerage_tx(
+                tx_schema,
+                asset_map,
+                krw_asset.id if krw_asset else None,
+                usd_asset.id if usd_asset else None,
+            )[0]
+            for tx_schema in req.new_transactions
+        ]
+
+        projected_state = LedgerEngine.get_positions(
+            self.db,
+            account_id=req.account_id,
+            as_of=req.snapshot_date,
+            extra_transactions=resolved_new_txs,
+        )
+
+        theoretical_krw = projected_state.cash_krw
+        theoretical_usd = projected_state.cash_usd
         
         # 3. 차액 계산
         diff_krw = req.current_krw - theoretical_krw
@@ -205,8 +308,14 @@ class SnapshotEngine:
         all_txs = list(existing_transactions) + req.new_transactions
         period_deposit = LedgerEngine.calculate_net_deposits(all_txs, usd_rate=req.exchange_rate)
 
-        # 6. 비현금 자산 평가액 및 기간 수익 계산
-        non_cash_valuation = await self._calculate_non_cash_valuation(req.account_id, req.exchange_rate)
+        # 6. 비현금 자산 평가액(신규 매수·매도 수량 반영) 및 기간 수익 계산
+        non_cash_valuation = await self._calculate_non_cash_valuation(
+            req.account_id,
+            req.exchange_rate,
+            projected_state=projected_state,
+            asset_by_ticker=asset_by_ticker,
+            as_of=req.snapshot_date,
+        )
         total_valuation = (req.current_krw + req.current_usd * req.exchange_rate) + non_cash_valuation
         last_valuation = last_snapshot.total_valuation if last_snapshot else 0.0
         period_profit = total_valuation - last_valuation - period_deposit
@@ -336,34 +445,44 @@ class SnapshotEngine:
         usd_asset_id: int
     ):
         """증권 계좌의 신규 거래 및 잔고 보정 내역(CASH_ADJUSTMENT)을 삽입합니다.
-        
+
+        asset_id > 0인 신규 거래는 자산 식별자·target_asset_id·수량·단가·환율을 그대로 보존하며
+        거래 서비스의 검증 규칙을 통과한 뒤 저장합니다. asset_id == 0 레거시 요청에 대해서만
+        통화(KRW/USD) 기준 현금 자산으로 폴백합니다.
         이체(TRANSFER) 거래의 경우 출발 계좌(WITHDRAW)와 도착 계좌(DEPOSIT) 쌍을 원자적으로 생성합니다.
-        
+
         Args:
             snapshot_date (date): 기준 일자.
             accounts (List[BrokerageSaveAccountRequest]): 증권 계좌 저장 요청 목록.
             krw_asset_id (int): 원화 자산 ID.
             usd_asset_id (int): 달러 자산 ID.
-            
+
         Raises:
-            ValueError: 지원하지 않는 통화인 경우 또는 이체 검증 실패 시.
+            ValueError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
         """
+        asset_map = {a.id: a for a in self.db.query(Asset).all()}
+
         for acc_req in accounts:
             for tx_schema in acc_req.new_transactions:
-                if tx_schema.currency == 'KRW':
-                    asset_id = krw_asset_id
-                elif tx_schema.currency == 'USD':
-                    asset_id = usd_asset_id
-                else:
-                    raise ValueError(f"지원하지 않는 통화입니다: {tx_schema.currency}")
-                
-                if tx_schema.type == "TRANSFER":
+                resolved_schema, asset = self._resolve_and_validate_brokerage_tx(
+                    tx_schema, asset_map, krw_asset_id, usd_asset_id
+                )
+                asset_id = asset.id
+
+                if resolved_schema.type == "TRANSFER":
                     pair_txs, _ = self.transaction_service.build_transfer_pair_from_schema(
-                        tx_schema, source_account_id=acc_req.account_id, asset_id=asset_id
+                        resolved_schema, source_account_id=acc_req.account_id, asset_id=asset_id
                     )
                     self.db.add_all(pair_txs)
                 else:
-                    self.db.add(self._create_transaction_from_schema(tx_schema, asset_id))
+                    is_cash_asset = asset.ticker in ("KRW", "USD") or asset.major_category == "현금"
+                    self.db.add(
+                        self._create_transaction_from_schema(
+                            resolved_schema,
+                            asset_id,
+                            preserve_zero_quantity=not is_cash_asset,
+                        )
+                    )
             
             # 차액 보정 저장
             if abs(acc_req.diff_krw) > 0.01:

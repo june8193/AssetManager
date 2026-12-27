@@ -434,6 +434,478 @@ async def test_calculate_brokerage_snapshot_total_valuation(db_session, setup_as
         assert res.total_valuation == 1030000.0
 
 
+@pytest.mark.asyncio
+async def test_calculate_brokerage_snapshot_replays_full_transaction_types(db_session, setup_assets):
+    """신규 BUY/SELL/EXCHANGE(양방향)/INTEREST/TAX/DEPOSIT/WITHDRAW/TRANSFER가 asset_map 리플레이로 정확히 이론 예수금에 반영되는지 검증합니다."""
+    krw, usd, stock = setup_assets
+    us_stock = Asset(ticker="AAPL", name="애플", major_category="주식", sub_category="알파(성장)", country="US")
+    account = Account(user_id=1, name="전거래유형계좌", provider="키움증권", account_type="BROKERAGE")
+    target_account = Account(user_id=1, name="이체도착계좌", provider="국민은행", account_type="BANK")
+    db_session.add_all([us_stock, account, target_account])
+    db_session.commit()
+
+    base_date = datetime.date(2026, 8, 1)
+    snap_date = datetime.date(2026, 8, 5)
+
+    # 기초 잔액: KRW 1,000,000 / USD 500
+    db_session.add_all([
+        Transaction(
+            account_id=account.id, asset_id=krw.id, transaction_date=base_date,
+            type="INITIAL_BALANCE", quantity=1000000.0, price=1.0, total_amount=1000000.0, currency="KRW"
+        ),
+        Transaction(
+            account_id=account.id, asset_id=usd.id, transaction_date=base_date,
+            type="INITIAL_BALANCE", quantity=500.0, price=1.0, total_amount=500.0, currency="USD"
+        ),
+    ])
+    db_session.commit()
+
+    new_transactions = [
+        # KRW 입금 +200,000 / 출금 -50,000 / 이체 -100,000 -> 순입출금 +50,000
+        TransactionSchema(
+            account_id=account.id, asset_id=krw.id, transaction_date=snap_date,
+            type="DEPOSIT", quantity=200000.0, price=1.0, total_amount=200000.0, currency="KRW"
+        ),
+        TransactionSchema(
+            account_id=account.id, asset_id=krw.id, transaction_date=snap_date,
+            type="WITHDRAW", quantity=50000.0, price=1.0, total_amount=50000.0, currency="KRW"
+        ),
+        TransactionSchema(
+            account_id=account.id, asset_id=krw.id, target_account_id=target_account.id, transaction_date=snap_date,
+            type="TRANSFER", quantity=100000.0, price=1.0, total_amount=100000.0, currency="KRW"
+        ),
+        # KRW 삼성전자 매수 -350,000 / 배당(비현금 INTEREST) +10,000 / 배당세(비현금 TAX) -1,540
+        TransactionSchema(
+            account_id=account.id, asset_id=stock.id, transaction_date=snap_date,
+            type="BUY", quantity=5.0, price=70000.0, total_amount=350000.0, currency="KRW"
+        ),
+        TransactionSchema(
+            account_id=account.id, asset_id=stock.id, transaction_date=snap_date,
+            type="INTEREST", quantity=0.0, price=0.0, total_amount=10000.0, currency="KRW"
+        ),
+        TransactionSchema(
+            account_id=account.id, asset_id=stock.id, transaction_date=snap_date,
+            type="TAX", quantity=0.0, price=0.0, total_amount=1540.0, currency="KRW"
+        ),
+        # KRW -> USD 환전: KRW -135,000 / USD +100
+        TransactionSchema(
+            account_id=account.id, asset_id=krw.id, target_asset_id=usd.id, transaction_date=snap_date,
+            type="EXCHANGE", quantity=100.0, price=1350.0, total_amount=135000.0, currency="KRW", exchange_rate=1350.0
+        ),
+        # USD AAPL 매수 -400 / 매도 +220 / 배당 +12.5 / 배당세 -1.88
+        TransactionSchema(
+            account_id=account.id, asset_id=us_stock.id, transaction_date=snap_date,
+            type="BUY", quantity=2.0, price=200.0, total_amount=400.0, currency="USD"
+        ),
+        TransactionSchema(
+            account_id=account.id, asset_id=us_stock.id, transaction_date=snap_date,
+            type="SELL", quantity=1.0, price=220.0, total_amount=220.0, currency="USD"
+        ),
+        TransactionSchema(
+            account_id=account.id, asset_id=us_stock.id, transaction_date=snap_date,
+            type="INTEREST", quantity=0.0, price=0.0, total_amount=12.5, currency="USD"
+        ),
+        TransactionSchema(
+            account_id=account.id, asset_id=us_stock.id, transaction_date=snap_date,
+            type="TAX", quantity=0.0, price=0.0, total_amount=1.88, currency="USD"
+        ),
+        # USD -> KRW 환전: USD -50 / KRW +67,500
+        TransactionSchema(
+            account_id=account.id, asset_id=usd.id, target_asset_id=krw.id, transaction_date=snap_date,
+            type="EXCHANGE", quantity=67500.0, price=1350.0, total_amount=50.0, currency="USD", exchange_rate=1350.0
+        ),
+    ]
+
+    # KRW: 1,000,000 + 200,000 - 50,000 - 100,000 - 350,000 + 10,000 - 1,540 - 135,000 + 67,500 = 640,960
+    # USD: 500 + 100 - 400 + 220 + 12.5 - 1.88 - 50 = 380.62
+    req = BrokerageCalculateRequest(
+        account_id=account.id,
+        snapshot_date=snap_date,
+        new_transactions=new_transactions,
+        current_krw=640960.0,
+        current_usd=380.62,
+        exchange_rate=1350.0,
+    )
+
+    with patch.object(DashboardService, "get_current_prices", new_callable=AsyncMock) as mock_prices:
+        mock_prices.return_value = {"005930": 70000.0, "AAPL": 220.0}
+        res = await calculate_brokerage_snapshot(req, db_session)
+
+    assert res.theoretical_krw == pytest.approx(640960.0)
+    assert res.theoretical_usd == pytest.approx(380.62)
+    assert res.diff_krw == pytest.approx(0.0)
+    assert res.diff_usd == pytest.approx(0.0)
+    assert res.period_deposit == pytest.approx(50000.0)
+
+
+@pytest.mark.asyncio
+async def test_calculate_brokerage_snapshot_projects_new_buy_and_sell_valuation(db_session, setup_assets):
+    """기존 보유 종목의 부분/전량 매도 및 신규 해외 종목 매수가 정산 시점 total_valuation과 period_profit에 정확히 반영되는지 검증합니다."""
+    krw, usd, stock = setup_assets
+    us_stock = Asset(ticker="AAPL", name="애플", major_category="주식", sub_category="알파(성장)", country="US")
+    sold_out_stock = Asset(ticker="000660", name="SK하이닉스", major_category="주식", sub_category="알파(성장)", country="KR")
+    account = Account(user_id=1, name="평가정합성계좌", provider="키움증권", account_type="BROKERAGE")
+    db_session.add_all([us_stock, sold_out_stock, account])
+    db_session.commit()
+
+    prev_date = datetime.date(2026, 7, 1)
+    snap_date = datetime.date(2026, 8, 1)
+
+    # 직전 상태: 초기 KRW 2,000,000 입금 후 삼성전자 10주(700,000) + SK하이닉스 2주(300,000) 매수 -> KRW 예수금 1,000,000 + USD 500
+    # 직전 스냅샷 평가액 (환율 1,350): 1,000,000 + 675,000 + 700,000 + 300,000 = 2,675,000
+    db_session.add_all([
+        Transaction(
+            account_id=account.id, asset_id=krw.id, transaction_date=prev_date,
+            type="INITIAL_BALANCE", quantity=2000000.0, price=1.0, total_amount=2000000.0, currency="KRW"
+        ),
+        Transaction(
+            account_id=account.id, asset_id=usd.id, transaction_date=prev_date,
+            type="INITIAL_BALANCE", quantity=500.0, price=1.0, total_amount=500.0, currency="USD"
+        ),
+        Transaction(
+            account_id=account.id, asset_id=stock.id, transaction_date=prev_date,
+            type="BUY", quantity=10.0, price=70000.0, total_amount=700000.0, currency="KRW"
+        ),
+        Transaction(
+            account_id=account.id, asset_id=sold_out_stock.id, transaction_date=prev_date,
+            type="BUY", quantity=2.0, price=150000.0, total_amount=300000.0, currency="KRW"
+        ),
+        AccountSnapshot(
+            account_id=account.id, snapshot_date=prev_date,
+            period_deposit=2675000.0, total_valuation=2675000.0, total_profit=0.0
+        ),
+    ])
+    db_session.commit()
+
+    new_transactions = [
+        # 삼성전자 4주 부분 매도 -> 잔여 6주, KRW +300,000
+        TransactionSchema(
+            account_id=account.id, asset_id=stock.id, transaction_date=snap_date,
+            type="SELL", quantity=4.0, price=75000.0, total_amount=300000.0, currency="KRW"
+        ),
+        # SK하이닉스 2주 전량 매도 -> 잔여 0주, KRW +320,000
+        TransactionSchema(
+            account_id=account.id, asset_id=sold_out_stock.id, transaction_date=snap_date,
+            type="SELL", quantity=2.0, price=160000.0, total_amount=320000.0, currency="KRW"
+        ),
+        # 신규 편입 AAPL 2주 매수 -> 보유 2주, USD -400
+        TransactionSchema(
+            account_id=account.id, asset_id=us_stock.id, transaction_date=snap_date,
+            type="BUY", quantity=2.0, price=200.0, total_amount=400.0, currency="USD"
+        ),
+    ]
+
+    # 예상 현금: KRW = 1,000,000 + 300,000 + 320,000 = 1,620,000 / USD = 500 - 400 = 100
+    # 현재가: 005930 = 80,000, 000660 = 160,000 (전량 매도로 0주), AAPL = 210
+    # 예상 비현금 평가액: (6 * 80,000) + (2 * 210 * 1,350) = 480,000 + 567,000 = 1,047,000
+    # 예상 총 평가액: 1,620,000 + (100 * 1,350) + 1,047,000 = 2,802,000
+    # 예상 기간수익: 2,802,000 - 2,675,000 - 0 = 127,000
+    req = BrokerageCalculateRequest(
+        account_id=account.id,
+        snapshot_date=snap_date,
+        new_transactions=new_transactions,
+        current_krw=1620000.0,
+        current_usd=100.0,
+        exchange_rate=1350.0,
+    )
+
+    with patch.object(DashboardService, "get_current_prices", new_callable=AsyncMock) as mock_prices:
+        mock_prices.return_value = {"005930": 80000.0, "000660": 160000.0, "AAPL": 210.0}
+        res = await calculate_brokerage_snapshot(req, db_session)
+
+    assert res.theoretical_krw == pytest.approx(1620000.0)
+    assert res.theoretical_usd == pytest.approx(100.0)
+    assert res.total_valuation == pytest.approx(2802000.0)
+    assert res.period_profit == pytest.approx(127000.0)
+
+
+@pytest.mark.asyncio
+async def test_save_unified_preserves_full_brokerage_transactions_and_matches_calculate(db_session, setup_assets):
+    """통합 저장 시 asset_id>0의 자산·환전·수량·단가·환율이 보존되고 비현금 INTEREST/TAX의 quantity=0 유지 및 정산↔저장 일치가 보장되는지 검증합니다."""
+    from src.backend.schemas import UnifiedSaveRequest, BankSaveAccountRequest
+    from src.backend.routers.snapshots import save_unified_snapshots
+
+    krw, usd, stock = setup_assets
+    us_stock = Asset(ticker="AAPL", name="애플", major_category="주식", sub_category="알파(성장)", country="US")
+    acc_brok = Account(user_id=1, name="증권계좌", provider="키움증권", account_type="BROKERAGE", is_active=True)
+    acc_bank = Account(user_id=1, name="은행계좌", provider="국민은행", account_type="BANK", is_active=True)
+    db_session.add_all([us_stock, acc_brok, acc_bank])
+    db_session.commit()
+
+    prev_date = datetime.date(2026, 7, 31)
+    snap_date = datetime.date(2026, 8, 1)
+
+    db_session.add_all([
+        Transaction(
+            account_id=acc_brok.id, asset_id=krw.id, transaction_date=prev_date,
+            type="INITIAL_BALANCE", quantity=1000000.0, price=1.0, total_amount=1000000.0, currency="KRW"
+        ),
+        Transaction(
+            account_id=acc_brok.id, asset_id=usd.id, transaction_date=prev_date,
+            type="INITIAL_BALANCE", quantity=500.0, price=1.0, total_amount=500.0, currency="USD"
+        ),
+        Transaction(
+            account_id=acc_bank.id, asset_id=krw.id, transaction_date=prev_date,
+            type="INITIAL_BALANCE", quantity=200000.0, price=1.0, total_amount=200000.0, currency="KRW"
+        ),
+        AccountSnapshot(
+            account_id=acc_brok.id, snapshot_date=prev_date,
+            period_deposit=1675000.0, total_valuation=1675000.0, total_profit=0.0
+        ),
+        AccountSnapshot(
+            account_id=acc_bank.id, snapshot_date=prev_date,
+            period_deposit=200000.0, total_valuation=200000.0, total_profit=0.0
+        ),
+    ])
+    db_session.commit()
+
+    new_transactions = [
+        # 비현금 BUY (KRW)
+        TransactionSchema(
+            account_id=acc_brok.id, asset_id=stock.id, transaction_date=snap_date,
+            type="BUY", quantity=5.0, price=70000.0, total_amount=350000.0, currency="KRW", memo="삼성 매수"
+        ),
+        # 비현금 BUY (USD)
+        TransactionSchema(
+            account_id=acc_brok.id, asset_id=us_stock.id, transaction_date=snap_date,
+            type="BUY", quantity=2.0, price=200.0, total_amount=400.0, currency="USD", memo="애플 매수"
+        ),
+        # 비현금 INTEREST (quantity=0, price=0 보존)
+        TransactionSchema(
+            account_id=acc_brok.id, asset_id=stock.id, transaction_date=snap_date,
+            type="INTEREST", quantity=0.0, price=0.0, total_amount=15000.0, currency="KRW", memo="삼성 배당"
+        ),
+        # 비현금 TAX (quantity=0, price=0 보존)
+        TransactionSchema(
+            account_id=acc_brok.id, asset_id=stock.id, transaction_date=snap_date,
+            type="TAX", quantity=0.0, price=0.0, total_amount=2310.0, currency="KRW", memo="배당소득세"
+        ),
+        # EXCHANGE (KRW -> USD)
+        TransactionSchema(
+            account_id=acc_brok.id, asset_id=krw.id, target_asset_id=usd.id, transaction_date=snap_date,
+            type="EXCHANGE", quantity=100.0, price=1350.0, total_amount=135000.0, currency="KRW", exchange_rate=1350.0, memo="환전"
+        ),
+        # TRANSFER (증권 -> 은행 원자적 쌍 생성)
+        TransactionSchema(
+            account_id=acc_brok.id, asset_id=krw.id, target_account_id=acc_bank.id, transaction_date=snap_date,
+            type="TRANSFER", quantity=50000.0, price=1.0, total_amount=50000.0, currency="KRW", memo="출금이체"
+        ),
+        # 레거시 asset_id=0 DEPOSIT (KRW 현금 폴백 유지)
+        TransactionSchema(
+            account_id=acc_brok.id, asset_id=0, transaction_date=snap_date,
+            type="DEPOSIT", total_amount=20000.0, currency="KRW", memo="레거시입금"
+        ),
+    ]
+
+    # KRW: 1,000,000 - 350,000 + 15,000 - 2,310 - 135,000 - 50,000 + 20,000 = 497,690
+    # USD: 500 - 400 + 100 = 200
+    calc_req = BrokerageCalculateRequest(
+        account_id=acc_brok.id,
+        snapshot_date=snap_date,
+        new_transactions=new_transactions,
+        current_krw=497690.0,
+        current_usd=200.0,
+        exchange_rate=1350.0,
+    )
+
+    with patch.object(DashboardService, "get_current_prices", new_callable=AsyncMock) as mock_prices:
+        mock_prices.return_value = {"005930": 72000.0, "AAPL": 210.0}
+        calc_res = await calculate_brokerage_snapshot(calc_req, db_session)
+
+        save_req = UnifiedSaveRequest(
+            snapshot_date=snap_date,
+            exchange_rate=1350.0,
+            brokerage_accounts=[
+                BrokerageSaveAccountRequest(
+                    account_id=acc_brok.id,
+                    new_transactions=new_transactions,
+                    diff_krw=calc_res.diff_krw,
+                    diff_usd=calc_res.diff_usd,
+                )
+            ],
+            bank_accounts=[
+                BankSaveAccountRequest(
+                    account_id=acc_bank.id,
+                    new_transactions=[],
+                    total_valuation=250000.0,
+                )
+            ],
+        )
+        saved_snaps = await save_unified_snapshots(save_req, db_session)
+
+    # 1. 저장된 거래 필드 보존 검증
+    saved_txs = db_session.query(Transaction).filter(Transaction.transaction_date == snap_date).all()
+
+    buy_kr = next(t for t in saved_txs if t.type == "BUY" and t.memo == "삼성 매수")
+    assert buy_kr.asset_id == stock.id
+    assert buy_kr.quantity == 5.0
+    assert buy_kr.price == 70000.0
+    assert buy_kr.total_amount == 350000.0
+
+    buy_us = next(t for t in saved_txs if t.type == "BUY" and t.memo == "애플 매수")
+    assert buy_us.asset_id == us_stock.id
+    assert buy_us.quantity == 2.0
+    assert buy_us.price == 200.0
+    assert buy_us.total_amount == 400.0
+    assert buy_us.currency == "USD"
+
+    div_tx = next(t for t in saved_txs if t.type == "INTEREST" and t.memo == "삼성 배당")
+    assert div_tx.asset_id == stock.id
+    assert div_tx.quantity == 0.0
+    assert div_tx.price == 0.0
+    assert div_tx.total_amount == 15000.0
+
+    tax_tx = next(t for t in saved_txs if t.type == "TAX" and t.memo == "배당소득세")
+    assert tax_tx.asset_id == stock.id
+    assert tax_tx.quantity == 0.0
+    assert tax_tx.price == 0.0
+    assert tax_tx.total_amount == 2310.0
+
+    exch_tx = next(t for t in saved_txs if t.type == "EXCHANGE")
+    assert exch_tx.asset_id == krw.id
+    assert exch_tx.target_asset_id == usd.id
+    assert exch_tx.quantity == 100.0
+    assert exch_tx.price == 1350.0
+    assert exch_tx.exchange_rate == 1350.0
+    assert exch_tx.total_amount == 135000.0
+
+    transfer_pair = [t for t in saved_txs if t.memo == "출금이체"]
+    assert len(transfer_pair) == 2
+    w_tx = next(t for t in transfer_pair if t.account_id == acc_brok.id)
+    d_tx = next(t for t in transfer_pair if t.account_id == acc_bank.id)
+    assert w_tx.type == "WITHDRAW"
+    assert d_tx.type == "DEPOSIT"
+    assert w_tx.transfer_pair_id is not None
+    assert w_tx.transfer_pair_id == d_tx.transfer_pair_id
+
+    legacy_tx = next(t for t in saved_txs if t.memo == "레거시입금")
+    assert legacy_tx.asset_id == krw.id
+    assert legacy_tx.quantity == 20000.0
+    assert legacy_tx.total_amount == 20000.0
+
+    # 2. 정산 시점과 통합 저장 후 스냅샷의 total_valuation 및 period_profit 일치 검증
+    brok_snap = next(s for s in saved_snaps if s.account_id == acc_brok.id and s.snapshot_date == snap_date)
+    assert brok_snap.total_valuation == pytest.approx(calc_res.total_valuation)
+    assert brok_snap.total_profit == pytest.approx(calc_res.period_profit)
+
+
+def test_brokerage_snapshot_endpoints_reject_invalid_transactions(client, db_session, setup_assets):
+    """정산·저장 API(calculate, brokerage/save, unified/save)가 불변식 위반 거래를 400/422로 거부하는지 검증합니다."""
+    krw, usd, stock = setup_assets
+    acc_brok = Account(user_id=1, name="검증증권", provider="키움증권", account_type="BROKERAGE", is_active=True)
+    acc_bank = Account(user_id=1, name="검증은행", provider="국민은행", account_type="BANK", is_active=True)
+    db_session.add_all([acc_brok, acc_bank])
+    db_session.commit()
+
+    snap_date = "2026-08-01"
+
+    def _post_all(tx_payload: dict) -> list[int]:
+        calc_resp = client.post(
+            "/api/db/snapshots/brokerage/calculate",
+            json={
+                "account_id": acc_brok.id,
+                "snapshot_date": snap_date,
+                "new_transactions": [tx_payload],
+                "current_krw": 0.0,
+                "current_usd": 0.0,
+                "exchange_rate": 1350.0,
+            },
+        )
+        brok_save_resp = client.post(
+            "/api/db/snapshots/brokerage/save",
+            json={
+                "snapshot_date": snap_date,
+                "exchange_rate": 1350.0,
+                "accounts": [
+                    {
+                        "account_id": acc_brok.id,
+                        "new_transactions": [tx_payload],
+                        "diff_krw": 0.0,
+                        "diff_usd": 0.0,
+                    }
+                ],
+            },
+        )
+        unified_save_resp = client.post(
+            "/api/db/snapshots/unified/save",
+            json={
+                "snapshot_date": snap_date,
+                "exchange_rate": 1350.0,
+                "brokerage_accounts": [
+                    {
+                        "account_id": acc_brok.id,
+                        "new_transactions": [tx_payload],
+                        "diff_krw": 0.0,
+                        "diff_usd": 0.0,
+                    }
+                ],
+                "bank_accounts": [],
+            },
+        )
+        return [calc_resp.status_code, brok_save_resp.status_code, unified_save_resp.status_code]
+
+    # 1. 현금 전용 유형(5종) + 비현금 자산 -> 모두 400
+    for cash_type in ("DEPOSIT", "WITHDRAW", "TRANSFER", "EXCHANGE", "CASH_ADJUSTMENT"):
+        tx = {
+            "account_id": acc_brok.id,
+            "asset_id": stock.id,
+            "target_asset_id": usd.id if cash_type == "EXCHANGE" else None,
+            "target_account_id": acc_bank.id if cash_type == "TRANSFER" else None,
+            "transaction_date": snap_date,
+            "type": cash_type,
+            "quantity": 10000.0,
+            "price": 1.0,
+            "total_amount": 10000.0,
+            "currency": "KRW",
+        }
+        assert _post_all(tx) == [400, 400, 400], f"{cash_type} + 비현금 자산은 400이어야 합니다."
+
+    # 2. EXCHANGE 도착 통화 누락 -> 모두 422
+    exch_missing_target = {
+        "account_id": acc_brok.id,
+        "asset_id": krw.id,
+        "target_asset_id": None,
+        "transaction_date": snap_date,
+        "type": "EXCHANGE",
+        "quantity": 100.0,
+        "price": 1350.0,
+        "total_amount": 135000.0,
+        "currency": "KRW",
+        "exchange_rate": 1350.0,
+    }
+    assert _post_all(exch_missing_target) == [422, 422, 422]
+
+    # 3. EXCHANGE 도착 자산이 비현금 -> 모두 400
+    exch_non_cash_target = {**exch_missing_target, "target_asset_id": stock.id}
+    assert _post_all(exch_non_cash_target) == [400, 400, 400]
+
+    # 4. EXCHANGE 출발 자산 == 도착 자산 -> 모두 400
+    exch_same_asset = {**exch_missing_target, "target_asset_id": krw.id}
+    assert _post_all(exch_same_asset) == [400, 400, 400]
+
+    # 5. 존재하지 않는 asset_id -> 모두 422
+    unknown_asset_tx = {
+        "account_id": acc_brok.id,
+        "asset_id": 999999,
+        "transaction_date": snap_date,
+        "type": "BUY",
+        "quantity": 1.0,
+        "price": 10000.0,
+        "total_amount": 10000.0,
+        "currency": "KRW",
+    }
+    assert _post_all(unknown_asset_tx) == [422, 422, 422]
+
+    # 6. 미지원 유형(DIVIDEND, FEE) -> 모두 422
+    for invalid_type in ("DIVIDEND", "FEE"):
+        invalid_tx = {**unknown_asset_tx, "asset_id": stock.id, "type": invalid_type}
+        assert _post_all(invalid_tx) == [422, 422, 422]
+
+    # 7. 검증 실패 시 DB에 거래나 스냅샷이 저장되지 않아야 함
+    assert db_session.query(Transaction).count() == 0
+    assert db_session.query(AccountSnapshot).count() == 0
+
+
 
 
 
