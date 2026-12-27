@@ -69,19 +69,21 @@ def _parse_traded_at(
     return formatted_date
 
 
-def _select_ledger_time(tx: dict) -> str | None:
-    """종합원장(kt00015) 항목에서 trde_tm → cntr_tm → proc_tm 순으로 유효한 시각 문자열을 선택합니다.
+def _select_ledger_time(tx: dict, include_proc_tm: bool = True) -> str | None:
+    """종합원장(kt00015) 항목에서 trde_tm → cntr_tm(→ 선택적으로 proc_tm) 순으로 유효한 시각 문자열을 선택합니다.
 
     공백 문자열이나 자정 더미값("000000", "00:00:00" 등)은 무효로 간주해 다음 후보로 폴백합니다.
 
     Args:
         tx (dict): kt00015 응답 단일 항목 딕셔너리.
+        include_proc_tm (bool, optional): proc_tm 처리시각 폴백 허용 여부. 기본값 True.
 
     Returns:
         str | None: 첫 번째 유효 시각 문자열. 없으면 None.
     """
+    fields = ("trde_tm", "cntr_tm", "proc_tm") if include_proc_tm else ("trde_tm", "cntr_tm")
     probe_date = datetime.date(2000, 1, 1)
-    for field in ("trde_tm", "cntr_tm", "proc_tm"):
+    for field in fields:
         candidate = tx.get(field)
         if candidate and " " in _parse_traded_at(probe_date, candidate):
             return str(candidate)
@@ -993,10 +995,11 @@ class KiwoomTransactionService:
                 cntr_date = datetime.datetime.strptime(cntr_dt_str, "%Y%m%d").date()
                 qty = _safe_float(tx.get("trde_qty_jwa_cnt"))
                 price = trde_amt / qty if qty > 0 else 0
+                trade_tm_str = _select_ledger_time(tx, include_proc_tm=False)
 
                 raw_txs.append({
                     "date": cntr_date,
-                    "traded_at": _parse_traded_at(cntr_date, tm_str),
+                    "traded_at": _parse_traded_at(cntr_date, trade_tm_str),
                     "ticker": stk_cd,
                     "name": tx.get("stk_nm"),
                     "type": "BUY" if "매수" in rmrk else "SELL",

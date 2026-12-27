@@ -2851,3 +2851,205 @@ async def test_sync_retroactive_domestic_duplicate_ext_id_in_batch_still_blocked
     assert result["synced_transactions"] == []
     assert db_session.query(Transaction).filter(Transaction.account_id == account.id).count() == 1
 
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_trade_excludes_proc_tm(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """소급 국내 주식 매매에서 야간 정산 배치 시각(proc_tm, prcsr=DAILY)은 traded_at에서 제외되어 날짜만 반환되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    _seed_kodex_etfs(db_session)
+
+    buy_item = _make_kt00015_domestic_trade_item(
+        trde_dt="20261221",
+        cntr_dt="20261217",
+        trde_no="000000001",
+        stk_cd="A360750",
+        stk_nm="KODEX 미국S&P500",
+        rmrk_nm="장내매수",
+        qty="106",
+        trde_amt="2120000",
+        proc_tm="01:57:03",
+    )
+    buy_item["prcsr"] = "DAILY"
+
+    sell_item = _make_kt00015_domestic_trade_item(
+        trde_dt="20261222",
+        cntr_dt="20261218",
+        trde_no="000000002",
+        stk_cd="A379810",
+        stk_nm="KODEX 미국나스닥100TR",
+        rmrk_nm="장내매도",
+        qty="10",
+        trde_amt="210000",
+        proc_tm="02:05:45",
+    )
+    sell_item["prcsr"] = "DAILY"
+
+    mock_post.side_effect = _make_kt00015_mock_post([buy_item, sell_item])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 2
+    assert [(tx["asset_name"], tx["type"], tx["traded_at"]) for tx in result["synced_transactions"]] == [
+        ("KODEX 미국S&P500", "BUY", "2026-12-17"),
+        ("KODEX 미국나스닥100TR", "SELL", "2026-12-18"),
+    ]
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_domestic_trade_uses_trde_tm_or_cntr_tm(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """소급 국내 매매에서 trde_tm → cntr_tm 순으로 유효 시각이 반영되고, 모두 무효면 proc_tm 없이 날짜만 반환되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    _seed_kodex_etfs(db_session)
+
+    # 1) trde_tm, cntr_tm, proc_tm 모두 존재 -> trde_tm 우선
+    with_trde_tm = _make_kt00015_domestic_trade_item(
+        trde_dt="20261221",
+        cntr_dt="20261217",
+        trde_no="000000001",
+        stk_cd="A360750",
+        stk_nm="KODEX 미국S&P500",
+        rmrk_nm="장내매수",
+        qty="10",
+        trde_amt="200000",
+        proc_tm="01:57:03",
+    )
+    with_trde_tm["trde_tm"] = "10:15:30"
+    with_trde_tm["cntr_tm"] = "14:20:00"
+
+    # 2) trde_tm 공백, cntr_tm 유효 -> cntr_tm 반영
+    with_cntr_tm = _make_kt00015_domestic_trade_item(
+        trde_dt="20261222",
+        cntr_dt="20261218",
+        trde_no="000000002",
+        stk_cd="A379810",
+        stk_nm="KODEX 미국나스닥100TR",
+        rmrk_nm="장내매수",
+        qty="5",
+        trde_amt="105000",
+        proc_tm="01:57:03",
+    )
+    with_cntr_tm["trde_tm"] = "   "
+    with_cntr_tm["cntr_tm"] = "14:20:45"
+
+    # 3) trde_tm, cntr_tm 모두 자정 더미값 -> proc_tm 제외하고 날짜만 반환
+    with_dummy_times = _make_kt00015_domestic_trade_item(
+        trde_dt="20261223",
+        cntr_dt="20261219",
+        trde_no="000000003",
+        stk_cd="A237350",
+        stk_nm="KODEX 코스피100",
+        rmrk_nm="장내매수",
+        qty="3",
+        trde_amt="46000",
+        proc_tm="01:57:03",
+    )
+    with_dummy_times["trde_tm"] = "00:00:00"
+    with_dummy_times["cntr_tm"] = "000000"
+
+    mock_post.side_effect = _make_kt00015_mock_post([with_trde_tm, with_cntr_tm, with_dummy_times])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 3
+    assert [(tx["asset_name"], tx["traded_at"]) for tx in result["synced_transactions"]] == [
+        ("KODEX 미국S&P500", "2026-12-17 10:15"),
+        ("KODEX 미국나스닥100TR", "2026-12-18 14:20"),
+        ("KODEX 코스피100", "2026-12-19"),
+    ]
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_retroactive_ledger_keeps_proc_tm_for_non_trade_entries(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """동일 소급 원장 배치에서 국내 매매는 proc_tm을 제외하고 분배금·배당세·환전은 proc_tm을 유지하는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    _seed_kodex_etfs(db_session)
+    _seed_tiger_usd_bond_etf(db_session)
+
+    trade_item = _make_kt00015_domestic_trade_item(
+        trde_dt="20261221",
+        cntr_dt="20261217",
+        trde_no="000000001",
+        stk_cd="A360750",
+        stk_nm="KODEX 미국S&P500",
+        rmrk_nm="장내매수",
+        qty="10",
+        trde_amt="200000",
+        proc_tm="01:57:03",
+    )
+    trade_item["prcsr"] = "DAILY"
+
+    mock_post.side_effect = _make_kt00015_mock_post([
+        trade_item,
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000007",
+            "rmrk_nm": "수익분배금입금",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "425200",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "0",
+            "proc_tm": "11:50:26",
+        },
+        {
+            "trde_dt": "20261201",
+            "trde_no": "000000005",
+            "rmrk_nm": "해외배당세출금",
+            "stk_cd": "AAPL",
+            "stk_nm": "Apple",
+            "crnc_cd": "KRW",
+            "fc_trde_amt": "0.00",
+            "trde_amt": "17610",
+            "proc_tm": "08:31:00",
+        },
+        {
+            "trde_dt": "20261203",
+            "trde_no": "000000010",
+            "rmrk_nm": "외화매도환전",
+            "trde_kind_nm": "환전",
+            "io_tp_nm": "외화매도",
+            "crnc_cd": "USD",
+            "trde_amt": "1400000",
+            "fc_trde_amt": "1000.00",
+            "trde_unit": "1,400.00",
+            "proc_tm": "10:30:00",
+        },
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 4
+    assert [(tx["type"], tx["traded_at"]) for tx in result["synced_transactions"]] == [
+        ("BUY", "2026-12-17"),
+        ("INTEREST", "2026-12-02 11:50"),
+        ("TAX", "2026-12-01 08:31"),
+        ("EXCHANGE", "2026-12-03 10:30"),
+    ]
