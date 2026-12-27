@@ -139,6 +139,9 @@ async def calculate_brokerage_snapshot(req: BrokerageCalculateRequest, db: Sessi
         
     Returns:
         BrokerageCalculateResponse: 이론적 잔액 및 실제 잔액과의 차액 결과.
+
+    Raises:
+        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 시스템 오류 시 500.
     """
     try:
         return await SnapshotEngine(db).calculate_brokerage(req)
@@ -174,7 +177,7 @@ async def save_brokerage_snapshots(req: BrokerageSaveRequest, db: Session = Depe
         List[SnapshotSchema]: 생성된 최종 스냅샷 목록.
         
     Raises:
-        HTTPException: 저장 중 오류 발생 시 500.
+        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 저장 중 오류 시 500.
     """
     try:
         return await SnapshotEngine(db).save_brokerage(req)
@@ -228,7 +231,7 @@ async def save_unified_snapshots(req: UnifiedSaveRequest, db: Session = Depends(
         List[SnapshotSchema]: 생성된 최종 스냅샷 목록.
         
     Raises:
-        HTTPException: 저장 중 오류 발생 시 500.
+        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 저장 중 오류 시 500.
     """
     try:
         return await SnapshotEngine(db).save_unified(req)

@@ -896,14 +896,81 @@ def test_brokerage_snapshot_endpoints_reject_invalid_transactions(client, db_ses
     }
     assert _post_all(unknown_asset_tx) == [422, 422, 422]
 
-    # 6. 미지원 유형(DIVIDEND, FEE) -> 모두 422
+    # 6. 음수 asset_id -> 모두 422 (레거시 0 폴백 오적용 방지)
+    negative_asset_tx = {**unknown_asset_tx, "asset_id": -1}
+    assert _post_all(negative_asset_tx) == [422, 422, 422]
+
+    # 7. TRANSFER 도착 계좌 누락 -> 422, 동일 계좌 -> 400 (정산 단계 포함)
+    transfer_missing_target = {
+        "account_id": acc_brok.id,
+        "asset_id": krw.id,
+        "target_account_id": None,
+        "transaction_date": snap_date,
+        "type": "TRANSFER",
+        "quantity": 10000.0,
+        "price": 1.0,
+        "total_amount": 10000.0,
+        "currency": "KRW",
+    }
+    assert _post_all(transfer_missing_target) == [422, 422, 422]
+
+    transfer_same_account = {**transfer_missing_target, "target_account_id": acc_brok.id}
+    assert _post_all(transfer_same_account) == [400, 400, 400]
+
+    # 8. 미지원 유형(DIVIDEND, FEE) -> 모두 422
     for invalid_type in ("DIVIDEND", "FEE"):
         invalid_tx = {**unknown_asset_tx, "asset_id": stock.id, "type": invalid_type}
         assert _post_all(invalid_tx) == [422, 422, 422]
 
-    # 7. 검증 실패 시 DB에 거래나 스냅샷이 저장되지 않아야 함
+    # 9. 검증 실패 시 DB에 거래나 스냅샷이 저장되지 않아야 함
     assert db_session.query(Transaction).count() == 0
     assert db_session.query(AccountSnapshot).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_calculate_brokerage_snapshot_filters_period_deposit_dates(db_session, setup_assets):
+    """calculate_brokerage의 period_deposit 집계 시 직전 스냅샷 이하 또는 기준일 초과 신규 거래가 제외되는지 검증합니다."""
+    krw, usd, stock = setup_assets
+    account = Account(user_id=1, name="기간필터계좌", provider="키움증권", account_type="BROKERAGE")
+    db_session.add(account)
+    db_session.commit()
+
+    last_snap_date = datetime.date(2026, 7, 31)
+    snap_date = datetime.date(2026, 8, 5)
+    db_session.add(AccountSnapshot(
+        account_id=account.id, snapshot_date=last_snap_date,
+        period_deposit=0.0, total_valuation=0.0, total_profit=0.0
+    ))
+    db_session.commit()
+
+    new_transactions = [
+        # 직전 스냅샷 당일 -> period_deposit 제외
+        TransactionSchema(
+            account_id=account.id, asset_id=krw.id, transaction_date=last_snap_date,
+            type="DEPOSIT", quantity=10000.0, price=1.0, total_amount=10000.0, currency="KRW"
+        ),
+        # 기간 내 -> period_deposit 포함
+        TransactionSchema(
+            account_id=account.id, asset_id=krw.id, transaction_date=snap_date,
+            type="DEPOSIT", quantity=50000.0, price=1.0, total_amount=50000.0, currency="KRW"
+        ),
+        # 기준일 초과 -> period_deposit 제외
+        TransactionSchema(
+            account_id=account.id, asset_id=krw.id, transaction_date=snap_date + datetime.timedelta(days=1),
+            type="DEPOSIT", quantity=90000.0, price=1.0, total_amount=90000.0, currency="KRW"
+        ),
+    ]
+
+    req = BrokerageCalculateRequest(
+        account_id=account.id,
+        snapshot_date=snap_date,
+        new_transactions=new_transactions,
+        current_krw=60000.0,
+        current_usd=0.0,
+        exchange_rate=1350.0,
+    )
+    res = await calculate_brokerage_snapshot(req, db_session)
+    assert res.period_deposit == pytest.approx(50000.0)
 
 
 

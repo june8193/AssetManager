@@ -7,9 +7,14 @@
 from __future__ import annotations
 import datetime
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Union
 from sqlalchemy.orm import Session, joinedload
 from src.backend.models import Account, Asset, Transaction
+
+if TYPE_CHECKING:
+    from src.backend.schemas.transaction import TransactionSchema
+
+TransactionRecord = Union[Transaction, "TransactionSchema"]
 
 
 @dataclass
@@ -307,7 +312,7 @@ class LedgerEngine:
         db: Session,
         account_id: Optional[int] = None,
         as_of: Optional[datetime.date] = None,
-        extra_transactions: Optional[Sequence[Any]] = None,
+        extra_transactions: Optional[Sequence[TransactionRecord]] = None,
     ) -> LedgerState:
         """데이터베이스에서 트랜잭션을 조회하여 기준 시점의 포지션(LedgerState)을 반환합니다.
 
