@@ -23,9 +23,53 @@ test.describe('스냅샷 5단계 위저드 여정', () => {
     }
     await page.getByRole('button', { name: '다음' }).click();
 
-    // 4단계: 증권사 상세 정보 입력 및 정산 계산/확정
+    // 4단계: 증권사 상세 정보 입력 (max-w-6xl 확장 확인 및 전 거래 유형 입력·예상 예수금 대조)
     await expect(page.getByRole('heading', { name: '증권사 상세 정보 입력' })).toBeVisible();
-    await page.getByRole('button', { name: '동일 적용 →' }).first().click();
+    await expect(page.getByTestId('snapshot-wizard-page')).toHaveClass(/max-w-6xl/);
+
+    // 1) 신규 BUY (삼성전자 2주 × 70,000 = 140,000원)
+    const addTxButton = page.getByRole('button', { name: '신규 거래 추가' });
+    await addTxButton.click();
+    await page.getByLabel('거래 유형').nth(0).selectOption('BUY');
+    await page.getByLabel('종목/자산').nth(0).selectOption({ label: '삼성전자 (005930)' });
+    await page.getByLabel('수량').nth(0).fill('2');
+    await page.getByLabel('단가').nth(0).fill('70000');
+    await expect(page.getByLabel('총액').nth(0)).toHaveValue('140,000');
+    await page.getByLabel('메모').nth(0).fill('E2E 신규 매수');
+
+    // 2) 신규 INTEREST (삼성전자 배당 50,000원)
+    await addTxButton.click();
+    await page.getByLabel('거래 유형').nth(1).selectOption('INTEREST');
+    await page.getByLabel('종목/자산').nth(1).selectOption({ label: '삼성전자 (005930)' });
+    await page.getByLabel('금액').nth(0).fill('50000');
+    await page.getByLabel('메모').nth(1).fill('E2E 배당금');
+
+    // 3) 신규 TAX (삼성전자 배당세 7,700원)
+    await addTxButton.click();
+    await page.getByLabel('거래 유형').nth(2).selectOption('TAX');
+    await page.getByLabel('종목/자산').nth(2).selectOption({ label: '삼성전자 (005930)' });
+    await page.getByLabel('금액').nth(1).fill('7700');
+    await page.getByLabel('메모').nth(2).fill('E2E 배당세');
+
+    // 4) 신규 EXCHANGE (KRW -> USD: 도착 $100 × 1,350 = 지불 135,000원)
+    await addTxButton.click();
+    await page.getByLabel('거래 유형').nth(3).selectOption('EXCHANGE');
+    await page.getByLabel('종목/자산').nth(3).selectOption({ label: '원화예수금 (KRW)' });
+    await page.getByLabel('환전 도착 통화').selectOption({ label: '달러예수금 (USD)' });
+    await page.getByLabel('도착 수량').fill('100');
+    await page.getByLabel('환율').fill('1350');
+    await expect(page.getByLabel('지불 총액')).toHaveValue('135,000');
+    await page.getByLabel('메모').nth(3).fill('E2E 환전');
+
+    // 예상 예수금 대조 카드 실시간 반영 확인:
+    // KRW: 10,000,000 - 140,000 + 50,000 - 7,700 - 135,000 = 9,767,300원
+    // USD: $100.00
+    await expect(page.getByText('9,767,300원', { exact: true })).toBeVisible();
+    await expect(page.getByText('$100.00', { exact: true })).toBeVisible();
+
+    const applySameButtons = page.getByRole('button', { name: '동일 적용 →' });
+    await applySameButtons.nth(0).click();
+    await applySameButtons.nth(1).click();
     await page.getByRole('button', { name: '정산 결과 계산하기' }).click();
 
     await expect(page.getByRole('heading', { name: '계산 결과' })).toBeVisible();
