@@ -5,6 +5,18 @@
 
 ---
 
+## [2.21.1] - 2026-12-28
+
+### Fixed
+- **키움 국내 매매 당일 체결(`ka10076`)·소급 원장(`kt00015`) 간 교차 중복 적재 차단** ([상세 스펙](.backlog/done/kiwoom-sync-domestic-trade-dedup/spec.md))
+  - 원장 식별자(`^\d{8}_`)와 비원장 체결 식별자(주문번호·레거시 `None`)를 구분하고, `kt00015` 소급 국내 주식 매매(`BUY`/`SELL`, `KRW`) 적재 전 배치·DB `external_id` 선필터링을 수행한 뒤 `(account_id, asset_id, transaction_date, type)` 단위 그룹 합계·1:1 소비 혼합 매칭 가드(`_find_cross_source_duplicate_indices`)를 적용
+  - 동일 그룹의 기존 `AUTO_KIWOOM` 비원장 체결 수량이 미매칭 소급 수량 이상이면 단일 주문·복수 주문·호가별 분할 체결(평균단가 반올림 오차 포함)을 일괄 스킵하고 기존 체결 행의 `external_id`·`memo`를 보존하며, 부분 반영 시에는 `(quantity, total_amount)` 1:1 소비 매칭으로 미반영분만 신규 적재해 재동기화 멱등성을 보장
+- **키움 소급 국내 주식 매매 `traded_at` 정산 배치 시각(`proc_tm`) 오표시 제거** ([상세 스펙](.backlog/done/kiwoom-sync-domestic-trade-dedup/spec.md))
+  - `_select_ledger_time`에 `include_proc_tm` 옵션을 추가해 `kt00015` 소급 국내 주식 매매(`장내매수`/`장내매도`) 파싱에서는 T+2 야간 정산 배치 시각(`proc_tm`) 폴백을 제외하고 `trde_tm`·`cntr_tm`만 참조하도록 수정(유효 시각 부재 시 `"YYYY-MM-DD"` 포맷)
+  - 배당·분배금(`INTEREST`), 배당세(`TAX`), 환전(`EXCHANGE`) 항목의 `proc_tm` 처리시각 반영은 기존대로 유지
+
+---
+
 ## [2.21.0] - 2026-12-28
 
 ### Added
