@@ -5,6 +5,29 @@
 
 ---
 
+## [2.21.0] - 2026-12-28
+
+### Added
+- **증권계좌 스냅샷 4단계 전 거래 유형 입력 및 백엔드 정산·저장 지원** ([상세 스펙](.backlog/done/brokerage-snapshot-full-transactions/spec.md))
+  - 스냅샷 위저드 초기화 시 자산 마스터를 병렬 로드하고, 4단계(증권계좌 상세) 컨테이너 폭 확장(`max-w-6xl`)과 유형별 조건부 인라인 테이블(`BrokerageTransactionTable`)을 도입해 `BUY`·`SELL`·`INTEREST`·`TAX`·`DEPOSIT`·`WITHDRAW`·`TRANSFER`·`EXCHANGE` 8종 전체 거래 입력 및 환전 보조 줄·실시간 원화/달러 예상 예수금 대조를 지원
+  - 백엔드 증권 정산(`SnapshotEngine.calculate_brokerage`) 및 저장(`_process_brokerage_accounts`) 로직이 신규 거래의 `asset_id`·`target_asset_id`·`quantity`·`price`·`exchange_rate`를 보존하고, 신규 매수·매도 수량 변동을 비현금 평가액과 기간수익에 반영하며, 비현금 `INTEREST`/`TAX`의 `quantity=0` 보존 및 정산 단계 `TRANSFER`·기간 필터·음수 자산 ID 검증을 보강
+  - 거래내역 배당 단독 입력 및 증권 스냅샷 4단계 전 거래 흐름에 대한 Playwright E2E 테스트를 추가
+- **키움 자동동기화 연속조회 페이지네이션, 국내 상장 ETF 분배금 파싱 및 국내 원천징수세 분리 기록 추가** ([상세 스펙](.backlog/done/kiwoom-sync-distribution-tax-pagination/spec.md))
+  - `AsyncKiwoomClient.post_with_headers`를 추가하고 `kt00015` 종합거래내역 조회에 `cont-yn`/`next-key` 기반 연속조회 루프(스로틀링 및 최대 20페이지 상한)를 구현해 다일 소급 동기화 시 20건 초과 거래 누락을 방지
+  - 종합거래내역 적요 파서에 `"분배금"`(환전·정산 제외)을 추가해 국내 상장 ETF 분배금을 `INTEREST`로 자동 동기화하고, 메모(`분배금`/`소급 분배금`) 구분 및 `proc_tm` 처리시각(`traded_at`)을 반영
+  - 국내 원화 배당·분배금의 원천징수세(`incm_resi_tax > 0`)를 세전 `INTEREST`와 파생 `TAX`(`_TAX` 접미사 `external_id`) 2건으로 분리 기록하되, 기존 DB에 동일 부모 `INTEREST`가 이미 존재하는 과거 건은 파생 `TAX` 생성을 건너뛰는 소급 보호 가드를 적용
+
+### Changed
+- **배당/이자(`INTEREST`) 공용 계약 복원 및 금액 전용 거래 입력 UX 통일** ([상세 스펙](.backlog/done/brokerage-snapshot-full-transactions/spec.md))
+  - `INTEREST`를 현금(이자)과 비현금(주식·채권 배당/분배금) 모두 허용하는 공용 거래 유형으로 복원하고, 백엔드 미지원 `DIVIDEND`·`FEE` 옵션을 프론트엔드 거래내역·스냅샷 위저드·모바일 목록에서 제거
+  - 금액 전용 6종(`INTEREST`, `TAX`, `DEPOSIT`, `WITHDRAW`, `TRANSFER`, `CASH_ADJUSTMENT`) 입력 시 수량·단가를 비활성화(`-`)하고 총액 1칸만 입력하도록 통일하며, USD 매매 계산 소수점 2자리 반올림 및 USD→KRW 환전 나눗셈·`TRANSFER` KRW 고정 규칙을 정합화
+
+### Fixed
+- **프로덕션 배포 워크플로우 경로 수정**
+  - `.github/workflows/deploy.yml`의 로컬 배포 디렉토리 경로를 `/Users/jun/Desktop/localrepo/AssetManager`로 수정
+
+---
+
 ## [2.20.0] - 2026-12-23
 
 ### Added
