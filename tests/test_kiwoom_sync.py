@@ -2069,3 +2069,296 @@ async def test_sync_domestic_etf_distribution_retroactive_and_exclusions(
         Transaction.type == "INTEREST",
     ).count() == 4
 
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_domestic_dividend_withholding_tax_split_and_idempotency(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """신규 국내 배당·분배금의 원천징수세(incm_resi_tax > 0) 2건 분리 적재, 세금 0원 미생성 및 재동기화 멱등성을 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etf = _seed_tiger_usd_bond_etf(db_session)
+    samsung = setup_test_data["assets"]["005930"]
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    mock_post.side_effect = _make_kt00015_mock_post([
+        # 1) 국내 주식 배당금 (원천징수세 83,600원 포함)
+        {
+            "trde_dt": "20261127",
+            "trde_no": "000000001",
+            "rmrk_nm": "배당금입금",
+            "stk_cd": "005930",
+            "stk_nm": "삼성전자",
+            "crnc_cd": "KRW",
+            "trde_amt": "543200",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "83600",
+            "proc_tm": "09:10:00",
+        },
+        # 2) 국내 ETF 분배금 (원천징수세 0원 -> TAX 미생성)
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000007",
+            "rmrk_nm": "수익분배금입금",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "425200",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "0",
+            "proc_tm": "11:50:26",
+        },
+        # 3) 국내 ETF 분배금 (원천징수세 10,000원 -> 파생 TAX 생성)
+        {
+            "trde_dt": "20261203",
+            "trde_no": "000000009",
+            "rmrk_nm": "수익분배금입금",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "100000",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "10000",
+            "proc_tm": "14:20:00",
+        },
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=7)
+
+    assert result["status"] == "success"
+    # 삼성전자(INTEREST + TAX) 2건 + TIGER 12/02(INTEREST) 1건 + TIGER 12/03(INTEREST + TAX) 2건 = 총 5건
+    assert result["success_count"] == 5
+    assert result["pending_count"] == 0
+
+    samsung_txs = (
+        db_session.query(Transaction)
+        .filter(
+            Transaction.account_id == account.id,
+            Transaction.asset_id == samsung.id,
+        )
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [
+        (tx.type, tx.external_id, tx.quantity, tx.price, tx.total_amount, tx.currency, tx.memo, tx.source)
+        for tx in samsung_txs
+    ] == [
+        ("INTEREST", "20261127_000000001", 0.0, 0.0, 543200.0, "KRW", "키움 자동저장 (소급 배당금)", "AUTO_KIWOOM"),
+        ("TAX", "20261127_000000001_TAX", 0.0, 0.0, 83600.0, "KRW", "키움 자동저장 (배당세)", "AUTO_KIWOOM"),
+    ]
+
+    etf_txs = (
+        db_session.query(Transaction)
+        .filter(
+            Transaction.account_id == account.id,
+            Transaction.asset_id == etf.id,
+        )
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [
+        (tx.type, tx.external_id, tx.total_amount, tx.currency, tx.memo)
+        for tx in etf_txs
+    ] == [
+        ("INTEREST", "20261202_000000007", 425200.0, "KRW", "키움 자동저장 (소급 분배금)"),
+        ("INTEREST", "20261203_000000009", 100000.0, "KRW", "키움 자동저장 (소급 분배금)"),
+        ("TAX", "20261203_000000009_TAX", 10000.0, "KRW", "키움 자동저장 (배당세)"),
+    ]
+
+    # 재동기화 시 INTEREST 및 파생 TAX 모두 멱등하게 스킵되어야 함
+    result_dup = await service.sync_transactions(db_session, days=7)
+    assert result_dup["status"] == "success"
+    assert result_dup["success_count"] == 0
+    assert db_session.query(Transaction).filter(Transaction.account_id == account.id).count() == 5
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_domestic_dividend_withholding_tax_guard_for_existing_parent(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """이미 DB에 신규/레거시 external_id로 저장된 과거 국내 배당 소급 시 파생 TAX가 스킵되고 신규 분배금·배당은 정상 적재되는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    etf = _seed_tiger_usd_bond_etf(db_session)
+    samsung = setup_test_data["assets"]["005930"]
+    macquarie = setup_test_data["assets"]["001230"]
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    # 기존 DB 상태: 신규 포맷(20261127_000000001)과 레거시 포맷(000000005)의 과거 국내 배당 존재 (파생 TAX 없음)
+    db_session.add_all([
+        Transaction(
+            account_id=account.id,
+            asset_id=samsung.id,
+            transaction_date=datetime.date(2026, 11, 27),
+            type="INTEREST",
+            quantity=0.0,
+            price=0.0,
+            total_amount=543200.0,
+            currency="KRW",
+            source="AUTO_KIWOOM",
+            external_id="20261127_000000001",
+            memo="키움 자동저장 (배당금)",
+        ),
+        Transaction(
+            account_id=account.id,
+            asset_id=macquarie.id,
+            transaction_date=datetime.date(2026, 11, 28),
+            type="INTEREST",
+            quantity=0.0,
+            price=0.0,
+            total_amount=15000.0,
+            currency="KRW",
+            source="AUTO_KIWOOM",
+            external_id="000000005",
+            memo="키움 자동저장 (배당금)",
+        ),
+    ])
+    db_session.commit()
+
+    mock_post.side_effect = _make_kt00015_mock_post([
+        # 1) 과거 삼성전자 배당 (신규 포맷 부모 존재) -> INTEREST/파생 TAX 모두 스킵
+        {
+            "trde_dt": "20261127",
+            "trde_no": "000000001",
+            "rmrk_nm": "배당금입금",
+            "stk_cd": "005930",
+            "stk_nm": "삼성전자",
+            "crnc_cd": "KRW",
+            "trde_amt": "543200",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "83600",
+            "proc_tm": "09:10:00",
+        },
+        # 2) 과거 맥쿼리 배당 (레거시 포맷 부모 존재) -> INTEREST/파생 TAX 모두 스킵
+        {
+            "trde_dt": "20261128",
+            "trde_no": "000000005",
+            "rmrk_nm": "배당금입금",
+            "stk_cd": "001230",
+            "stk_nm": "맥쿼리인프라",
+            "crnc_cd": "KRW",
+            "trde_amt": "15000",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "2310",
+            "proc_tm": "10:05:00",
+        },
+        # 3) 신규 TIGER ETF 수익분배금 (누락 복구 대상) -> 정상 저장
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000007",
+            "rmrk_nm": "수익분배금입금",
+            "stk_cd": "A329750",
+            "stk_nm": "TIGER 미국달러단기채권액티브",
+            "crnc_cd": "KRW",
+            "trde_amt": "425200",
+            "fc_trde_amt": "0.00",
+            "incm_resi_tax": "0",
+            "proc_tm": "11:50:26",
+        },
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=30)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 1
+    assert result["synced_transactions"][0]["asset_name"] == etf.name
+    assert result["synced_transactions"][0]["total_amount"] == 425200.0
+
+    # 과거 두 종목 모두 파생 TAX가 생성되지 않아야 함
+    assert db_session.query(Transaction).filter(
+        Transaction.account_id == account.id,
+        Transaction.type == "TAX",
+    ).count() == 0
+    assert db_session.query(Transaction).filter(
+        Transaction.account_id == account.id,
+    ).count() == 3
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_overseas_dividend_ignores_incm_resi_tax_and_keeps_separate_tax_row(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+):
+    """해외 배당(fc_amt > 0)에 incm_resi_tax가 포함되어도 파생 TAX를 생성하지 않고 별도 해외배당세출금 행만 저장하는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+    apple = setup_test_data["assets"]["AAPL"]
+    account = setup_test_data["accounts"]["5526-9093"]
+
+    mock_post.side_effect = _make_kt00015_mock_post([
+        {
+            "trde_dt": "20261201",
+            "trde_no": "000000004",
+            "rmrk_nm": "배당금(외화)입금",
+            "stk_cd": "AAPL",
+            "stk_nm": "Apple",
+            "crnc_cd": "USD",
+            "fc_trde_amt": "80.63",
+            "fc_exct_amt": "80.63",
+            "trde_amt": "0",
+            "incm_resi_tax": "17610",
+            "proc_tm": "08:30:00",
+        },
+        {
+            "trde_dt": "20261201",
+            "trde_no": "000000005",
+            "rmrk_nm": "해외배당세출금",
+            "stk_cd": "AAPL",
+            "stk_nm": "Apple",
+            "crnc_cd": "KRW",
+            "fc_trde_amt": "0.00",
+            "trde_amt": "17610",
+            "proc_tm": "08:31:00",
+        },
+        # fc_exct_amt가 "0.00"이고 fc_trde_amt에만 외화 금액이 내려오는 경우에도 해외 배당으로 판별해 파생 TAX를 만들지 않아야 함
+        {
+            "trde_dt": "20261202",
+            "trde_no": "000000006",
+            "rmrk_nm": "배당금(외화)입금",
+            "stk_cd": "AAPL",
+            "stk_nm": "Apple",
+            "crnc_cd": "USD",
+            "fc_exct_amt": "0.00",
+            "fc_trde_amt": "12.50",
+            "trde_amt": "0",
+            "incm_resi_tax": "2700",
+            "proc_tm": "08:35:00",
+        },
+    ])
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=7)
+
+    assert result["status"] == "success"
+    assert result["success_count"] == 3
+    saved = (
+        db_session.query(Transaction)
+        .filter(
+            Transaction.account_id == account.id,
+            Transaction.asset_id == apple.id,
+        )
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [
+        (tx.type, tx.external_id, tx.total_amount, tx.currency, tx.memo)
+        for tx in saved
+    ] == [
+        ("INTEREST", "20261201_000000004", 80.63, "USD", "키움 자동저장 (소급 배당금)"),
+        ("TAX", "20261201_000000005", 17610.0, "KRW", "키움 자동저장 (해외배당세)"),
+        ("INTEREST", "20261202_000000006", 12.50, "USD", "키움 자동저장 (소급 배당금)"),
+    ]
+

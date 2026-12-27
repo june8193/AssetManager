@@ -139,6 +139,39 @@ def _get_candidate_external_ids(ext_id: str | None, tx_date: datetime.date) -> s
     return candidates
 
 
+def _find_existing_by_external_id(
+    db: Session,
+    account_id: int,
+    asset_id: int,
+    tx_date: datetime.date,
+    ext_id: str,
+    tx_type: str | None = None,
+) -> Transaction | None:
+    """신규·레거시 external_id 후보군으로 기존 거래를 조회합니다.
+
+    Args:
+        db (Session): SQLAlchemy 데이터베이스 세션.
+        account_id (int): 계좌 ID.
+        asset_id (int): 자산 ID.
+        tx_date (datetime.date): 거래 일자.
+        ext_id (str): 기준 external_id 문자열.
+        tx_type (str | None, optional): 거래 유형 필터 (지정 시 해당 유형만 조회). 기본값 None.
+
+    Returns:
+        Transaction | None: 매칭된 기존 거래 객체 또는 None.
+    """
+    candidate_ids = _get_candidate_external_ids(ext_id, tx_date)
+    query = db.query(Transaction).filter(
+        Transaction.account_id == account_id,
+        Transaction.asset_id == asset_id,
+        Transaction.transaction_date == tx_date,
+        Transaction.external_id.in_(candidate_ids),
+    )
+    if tx_type is not None:
+        query = query.filter(Transaction.type == tx_type)
+    return query.first()
+
+
 def _is_valid_domestic_ledger_trade(
     trde_amt: float,
     fc_trde_amt: float,
@@ -349,6 +382,10 @@ class KiwoomTransactionService:
                     # DB 적재 및 검증 처리
                     success_count = 0
                     seen_ext_ids = set()
+                    # 기존 DB에 이미 존재해 스킵된 부모 INTEREST와 이번 배치에서 적재·매칭된 부모 INTEREST를 추적해
+                    # 과거 배당 소급 조회 시 파생 TAX 이중 차감을 방지합니다.
+                    skipped_parent_ext_ids = set()
+                    handled_parent_ext_ids = set()
                     for tx_data in raw_transactions:
                         ext_id = tx_data.get("external_id")
                         if ext_id:
@@ -388,16 +425,29 @@ class KiwoomTransactionService:
                         if total_amt is None:
                             total_amt = tx_data["quantity"] * tx_data["price"] if tx_data["type"] in ["BUY", "SELL"] else tx_data["price"]
 
+                        parent_ext_id = tx_data.get("parent_external_id")
+                        if parent_ext_id:
+                            if parent_ext_id in skipped_parent_ext_ids:
+                                logger.info(
+                                    f"부모 배당·분배금({parent_ext_id})이 이미 존재하여 스킵되었으므로 파생 배당세 저장 스킵: {asset.name} ({ext_id})"
+                                )
+                                continue
+                            if parent_ext_id not in handled_parent_ext_ids and _find_existing_by_external_id(
+                                db, account.id, asset.id, tx_data["date"], parent_ext_id, tx_type="INTEREST"
+                            ):
+                                logger.info(
+                                    f"DB에 부모 배당·분배금({parent_ext_id})이 이미 존재하므로 파생 배당세 저장 스킵: {asset.name} ({ext_id})"
+                                )
+                                continue
+
                         # 1) 동일 체결번호(external_id)가 이미 DB에 존재하는 경우 -> 100% 중복 스킵
                         if ext_id:
-                            candidate_ids = _get_candidate_external_ids(ext_id, tx_data["date"])
-                            exists_by_ext_id = db.query(Transaction).filter(
-                                Transaction.account_id == account.id,
-                                Transaction.asset_id == asset.id,
-                                Transaction.transaction_date == tx_data["date"],
-                                Transaction.external_id.in_(candidate_ids)
-                            ).first()
+                            exists_by_ext_id = _find_existing_by_external_id(
+                                db, account.id, asset.id, tx_data["date"], ext_id
+                            )
                             if exists_by_ext_id:
+                                if tx_data["type"] == "INTEREST" and exists_by_ext_id.type == "INTEREST":
+                                    skipped_parent_ext_ids.add(ext_id)
                                 logger.info(f"이미 존재(체결번호 중복)하여 저장 스킵: {asset.name} ({ext_id})")
                                 continue
 
@@ -424,6 +474,8 @@ class KiwoomTransactionService:
                         if manual_tx:
                             manual_tx.external_id = ext_id
                             manual_tx.source = "AUTO_KIWOOM"
+                            if tx_data["type"] == "INTEREST" and ext_id:
+                                handled_parent_ext_ids.add(ext_id)
                             success_count += 1
                             synced_list.append({
                                 "type": tx_data["type"],
@@ -468,6 +520,8 @@ class KiwoomTransactionService:
                             external_id=ext_id
                         )
                         db.add(new_tx)
+                        if tx_data["type"] == "INTEREST" and ext_id:
+                            handled_parent_ext_ids.add(ext_id)
                         success_count += 1
                         synced_list.append({
                             "type": tx_data["type"],
@@ -679,13 +733,15 @@ class KiwoomTransactionService:
 
             # A. 배당금·분배금 (환전/정산 키워드 제외)
             if any(k in rmrk for k in ("배당금", "분배금")) and not any(k in rmrk for k in ["환전", "정산"]):
-                fc_amt = _safe_float(tx.get("fc_exct_amt") or tx.get("fc_trde_amt"))
+                fc_amt = _safe_float(tx.get("fc_exct_amt")) or _safe_float(tx.get("fc_trde_amt"))
                 div_amt = fc_amt if fc_amt > 0 else _safe_float(tx.get("trde_amt"))
                 label = "분배금" if "분배금" in rmrk else "배당금"
                 memo_str = f"키움 자동저장 (소급 {label})" if is_retroactive else f"키움 자동저장 ({label})"
+                traded_at = _parse_traded_at(trde_dt, tm_str)
+                parent_ext_id = str(ext_id) if ext_id else None
                 raw_txs.append({
                     "date": trde_dt,
-                    "traded_at": _parse_traded_at(trde_dt, tm_str),
+                    "traded_at": traded_at,
                     "ticker": stk_cd,
                     "name": tx.get("stk_nm", "배당금 입금"),
                     "type": "INTEREST",
@@ -693,9 +749,27 @@ class KiwoomTransactionService:
                     "price": 0.0,
                     "total_amount": div_amt,
                     "currency": tx.get("crnc_cd") or "KRW",
-                    "external_id": str(ext_id) if ext_id else None,
+                    "external_id": parent_ext_id,
                     "memo": memo_str
                 })
+                # 국내 원화 배당·분배금(fc_amt <= 0)은 원천징수세가 별도 행이 아니라 incm_resi_tax 필드로 포함되므로 파생 TAX로 분리 기록
+                if fc_amt <= 0:
+                    withholding_tax = _safe_float(tx.get("incm_resi_tax"))
+                    if withholding_tax > 0:
+                        raw_txs.append({
+                            "date": trde_dt,
+                            "traded_at": traded_at,
+                            "ticker": stk_cd,
+                            "name": tx.get("stk_nm", "배당세"),
+                            "type": "TAX",
+                            "quantity": 0.0,
+                            "price": 0.0,
+                            "total_amount": withholding_tax,
+                            "currency": "KRW",
+                            "external_id": f"{parent_ext_id}_TAX" if parent_ext_id else None,
+                            "parent_external_id": parent_ext_id,
+                            "memo": "키움 자동저장 (배당세)"
+                        })
 
             # B. 배당세
             elif any(t_word in rmrk for t_word in ["배당세", "해외배당세출금", "원천징수"]):
