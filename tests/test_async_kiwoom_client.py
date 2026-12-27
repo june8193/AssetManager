@@ -220,3 +220,96 @@ async def test_async_kiwoom_client_check_holiday_errors():
         await client.check_holiday(datetime.date(2026, 8, 27), country="KR")
     assert "키움 토큰 발급에 실패했습니다" in str(exc_info.value)
     assert "ReadTimeout" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_post_with_headers_normalizes_keys():
+    """post_with_headers가 응답 JSON과 소문자 키로 정규화된 헤더 딕셔너리를 함께 반환하는지 검증합니다."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Cont-Yn": "Y", "Next-Key": "PAGE_TOKEN_2", "X-Custom": "value"},
+            json={"return_code": 0, "items": [1, 2]},
+        )
+
+    transport = httpx.MockTransport(handler)
+    auth = _make_mock_auth(token="tok-headers")
+
+    async with httpx.AsyncClient(transport=transport) as http_client:
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client)
+        data, headers = await client.post_with_headers(
+            "/api/dostk/acnt",
+            api_id="kt00015",
+            payload={"strt_dt": "20261201"},
+            extra_headers={"cont-yn": "N", "next-key": ""},
+        )
+
+    assert data == {"return_code": 0, "items": [1, 2]}
+    assert headers["cont-yn"] == "Y"
+    assert headers["next-key"] == "PAGE_TOKEN_2"
+    assert headers["x-custom"] == "value"
+    assert "Cont-Yn" not in headers
+    assert "Next-Key" not in headers
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_post_with_headers_handles_non_mapping_and_non_str_headers():
+    """테스트 목 응답의 headers가 매핑이 아니거나 문자열이 아닌 경우 예외 없이 빈 헤더로 처리하는지 검증합니다."""
+    auth = _make_mock_auth(token="tok-mock")
+
+    for bad_headers in (MagicMock(), None, {"Cont-Yn": MagicMock(), 123: "bad"}):
+        mock_response = MagicMock()
+        mock_response.headers = bad_headers
+        mock_response.raise_for_status = MagicMock()
+        mock_response.json = MagicMock(return_value={"return_code": 0})
+
+        fake_http = MagicMock()
+        fake_http.is_closed = False
+        fake_http.post = AsyncMock(return_value=mock_response)
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=fake_http)
+
+        data, headers = await client.post_with_headers(
+            "/api/dostk/acnt",
+            api_id="kt00015",
+            payload={},
+        )
+        assert data == {"return_code": 0}
+        assert headers == {}
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_post_with_headers_retries_on_429_and_5xx():
+    """post_with_headers가 429/5xx 일시적 오류를 지수 백오프로 재시도한 뒤 성공 응답의 본문과 헤더를 반환하는지 검증합니다."""
+    attempts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            return httpx.Response(429, json={"error": "rate limit"}, request=request)
+        if attempts["count"] == 2:
+            return httpx.Response(503, json={"error": "unavailable"}, request=request)
+        return httpx.Response(
+            200,
+            headers={"Cont-Yn": "N", "Next-Key": ""},
+            json={"return_code": 0, "ok": True},
+            request=request,
+        )
+
+    transport = httpx.MockTransport(handler)
+    auth = _make_mock_auth()
+
+    with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client)
+            data, headers = await client.post_with_headers(
+                "/api/dostk/acnt",
+                api_id="kt00015",
+                payload={},
+            )
+
+    assert data == {"return_code": 0, "ok": True}
+    assert headers["cont-yn"] == "N"
+    assert headers["next-key"] == ""
+    assert attempts["count"] == 3
+    assert mock_sleep.await_args_list[0].args == (1.0,)
+    assert mock_sleep.await_args_list[1].args == (2.0,)

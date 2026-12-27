@@ -1,4 +1,5 @@
 import datetime
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from sqlalchemy.orm import Session
@@ -1600,6 +1601,232 @@ async def test_sync_transactions_recovers_from_429_via_backoff_retry(
     assert saved_tx is not None
     assert saved_tx.quantity == 2.0
     assert saved_tx.price == 190.0
+
+
+def _make_single_account_auth(mock_auth_class):
+    """단일 계좌(5526-9093)용 키움 인증 목 객체를 구성합니다."""
+    mock_auth = mock_auth_class.return_value
+    mock_auth.base_url = "https://api.kiwoom.com"
+    mock_auth.accounts_config = {
+        "5526-9093": {"app_key": "k1", "secret_key": "s1"},
+    }
+    mock_auth.get_valid_token = AsyncMock(return_value="valid_token")
+    return mock_auth
+
+
+def _make_kt00015_dividend_item(trde_dt: str, trde_no: str, trde_amt: str) -> dict:
+    """연속조회 테스트용 kt00015 배당금 원장 항목을 생성합니다."""
+    return {
+        "trde_dt": trde_dt,
+        "trde_no": trde_no,
+        "rmrk_nm": "배당금",
+        "stk_cd": "001230",
+        "stk_nm": "맥쿼리인프라",
+        "trde_amt": trde_amt,
+        "trde_qty_jwa_cnt": "0",
+    }
+
+
+def _make_httpx_json_response(
+    url: str,
+    payload: dict,
+    headers: dict | None = None,
+) -> httpx.Response:
+    """테스트용 httpx.Response JSON 응답 객체를 생성합니다."""
+    return httpx.Response(
+        200,
+        headers=headers,
+        json=payload,
+        request=httpx.Request("POST", url),
+    )
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_transactions_kt00015_pagination_merges_multiple_pages(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+    mock_sync_throttle_sleep,
+):
+    """kt00015 연속조회(3페이지) 시 cont-yn/next-key 헤더 전파, 페이지 간 스로틀링, 전체 병합 적재를 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+
+    today_str = datetime.date.today().strftime("%Y%m%d")
+    captured_kt00015_headers = []
+
+    pages = [
+        (
+            {"Cont-Yn": "Y", "Next-Key": "KEY_PAGE_2"},
+            [_make_kt00015_dividend_item(today_str, "000000001", "1000")],
+        ),
+        (
+            {"Cont-Yn": "Y", "Next-Key": "KEY_PAGE_3"},
+            [_make_kt00015_dividend_item(today_str, "000000002", "2000")],
+        ),
+        (
+            {"Cont-Yn": "N", "Next-Key": ""},
+            [_make_kt00015_dividend_item(today_str, "000000003", "3000")],
+        ),
+    ]
+
+    def mock_api_responses(url, *args, **kwargs):
+        headers = kwargs.get("headers", {})
+        if headers.get("api-id") == "kt00015":
+            captured_kt00015_headers.append(
+                (headers.get("cont-yn"), headers.get("next-key"))
+            )
+            res_headers, items = pages[len(captured_kt00015_headers) - 1]
+            return _make_httpx_json_response(
+                url,
+                {"return_code": 0, "trst_ovrl_trde_prps_array": items},
+                headers=res_headers,
+            )
+        return _make_httpx_json_response(url, {"return_code": 0, "cntr": [], "result_list": []})
+
+    mock_post.side_effect = mock_api_responses
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=7)
+
+    assert result["status"] == "success"
+    assert captured_kt00015_headers == [
+        ("N", ""),
+        ("Y", "KEY_PAGE_2"),
+        ("Y", "KEY_PAGE_3"),
+    ]
+    assert result["success_count"] == 3
+    assert [tx["total_amount"] for tx in result["synced_transactions"]] == [1000.0, 2000.0, 3000.0]
+
+    account = setup_test_data["accounts"]["5526-9093"]
+    saved_txs = (
+        db_session.query(Transaction)
+        .filter(Transaction.account_id == account.id)
+        .order_by(Transaction.external_id.asc())
+        .all()
+    )
+    assert [tx.external_id for tx in saved_txs] == [
+        f"{today_str}_000000001",
+        f"{today_str}_000000002",
+        f"{today_str}_000000003",
+    ]
+    # 페이지 전환 2회 + 해외체결 7회 = 총 9회 스로틀링
+    assert mock_sync_throttle_sleep.await_count == 9
+    for call in mock_sync_throttle_sleep.await_args_list:
+        assert call.args == (KIWOOM_API_REQUEST_DELAY_SEC,)
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_transactions_kt00015_pagination_stops_at_max_pages(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+    mock_sync_throttle_sleep,
+):
+    """kt00015 응답이 계속 cont-yn=Y를 반환하더라도 최대 20페이지 상한에서 중단하는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+
+    today_str = datetime.date.today().strftime("%Y%m%d")
+    page_calls = {"count": 0}
+
+    def mock_api_responses(url, *args, **kwargs):
+        if kwargs.get("headers", {}).get("api-id") == "kt00015":
+            page_calls["count"] += 1
+            idx = page_calls["count"]
+            return _make_httpx_json_response(
+                url,
+                {
+                    "return_code": 0,
+                    "trst_ovrl_trde_prps_array": [
+                        _make_kt00015_dividend_item(today_str, f"{idx:09d}", "100")
+                    ],
+                },
+                headers={"cont-yn": "Y", "next-key": f"KEY_{idx + 1}"},
+            )
+        return _make_httpx_json_response(url, {"return_code": 0, "cntr": [], "result_list": []})
+
+    mock_post.side_effect = mock_api_responses
+
+    service = KiwoomTransactionService()
+    result = await service.sync_transactions(db_session, days=2)
+
+    assert result["status"] == "success"
+    assert page_calls["count"] == 20
+    assert result["success_count"] == 20
+    # 페이지 전환 19회 + 해외체결 2회 = 총 21회 스로틀링
+    assert mock_sync_throttle_sleep.await_count == 21
+
+
+@pytest.mark.asyncio
+@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("httpx.AsyncClient.post")
+async def test_sync_transactions_kt00015_pagination_stops_on_error_code_and_blank_next_key(
+    mock_post,
+    mock_auth_class,
+    db_session: Session,
+    setup_test_data,
+    mock_sync_throttle_sleep,
+):
+    """연속조회 중 return_code 실패 또는 빈 next-key 응답 시 즉시 중단하는지 검증합니다."""
+    _make_single_account_auth(mock_auth_class)
+
+    today_str = datetime.date.today().strftime("%Y%m%d")
+    case = {"mode": "error_on_page_2"}
+    kt00015_calls = {"count": 0}
+
+    def mock_api_responses(url, *args, **kwargs):
+        if kwargs.get("headers", {}).get("api-id") == "kt00015":
+            kt00015_calls["count"] += 1
+            if case["mode"] == "error_on_page_2":
+                if kt00015_calls["count"] == 1:
+                    return _make_httpx_json_response(
+                        url,
+                        {
+                            "return_code": 0,
+                            "trst_ovrl_trde_prps_array": [
+                                _make_kt00015_dividend_item(today_str, "000000011", "500")
+                            ],
+                        },
+                        headers={"cont-yn": "Y", "next-key": "KEY_2"},
+                    )
+                return _make_httpx_json_response(
+                    url,
+                    {"return_code": -1, "return_msg": "조회 오류"},
+                    headers={"cont-yn": "Y", "next-key": "KEY_3"},
+                )
+            return _make_httpx_json_response(
+                url,
+                {
+                    "return_code": 0,
+                    "trst_ovrl_trde_prps_array": [
+                        _make_kt00015_dividend_item(today_str, "000000012", "600")
+                    ],
+                },
+                headers={"cont-yn": "Y", "next-key": "   "},
+            )
+        return _make_httpx_json_response(url, {"return_code": 0, "cntr": [], "result_list": []})
+
+    mock_post.side_effect = mock_api_responses
+    service = KiwoomTransactionService()
+
+    # 1) 2페이지에서 return_code 실패 시 3페이지를 요청하지 않고 1페이지 수집분만 적재
+    res_err = await service.sync_transactions(db_session, days=2)
+    assert res_err["status"] == "success"
+    assert kt00015_calls["count"] == 2
+    assert res_err["success_count"] == 1
+
+    # 2) cont-yn=Y 이더라도 next-key가 공백 문자열이면 2페이지를 요청하지 않고 종료
+    case["mode"] = "blank_next_key"
+    kt00015_calls["count"] = 0
+    res_blank = await service.sync_transactions(db_session, days=2)
+    assert res_blank["status"] == "success"
+    assert kt00015_calls["count"] == 1
+    assert res_blank["success_count"] == 1
 
 
 

@@ -6,9 +6,10 @@
 """
 
 import asyncio
+from collections.abc import Mapping
 import datetime
 import logging
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import httpx
 
@@ -136,6 +137,77 @@ class AsyncKiwoomClient:
                     continue
                 raise
 
+    @staticmethod
+    def _normalize_headers(raw_headers: Any) -> Dict[str, str]:
+        """응답 헤더를 소문자 키 기준 딕셔너리로 정규화합니다.
+
+        테스트 목(Mock) 응답 등 실제 매핑이 아니거나 키/값이 문자열이 아닌 항목은
+        예외 없이 안전하게 제외합니다.
+
+        Args:
+            raw_headers (Any): httpx.Response.headers 등의 원본 헤더 객체.
+
+        Returns:
+            Dict[str, str]: 소문자 키와 문자열 값만 남긴 응답 헤더 딕셔너리.
+        """
+        if not isinstance(raw_headers, Mapping):
+            return {}
+        return {
+            key.lower(): value
+            for key, value in raw_headers.items()
+            if isinstance(key, str) and isinstance(value, str)
+        }
+
+    async def post_with_headers(
+        self,
+        path: str,
+        api_id: str,
+        payload: Optional[Dict[str, Any]] = None,
+        token: Optional[str] = None,
+        account_name: Optional[str] = None,
+        extra_headers: Optional[Dict[str, str]] = None,
+        timeout: float = 10.0,
+        max_attempts: int = 3,
+    ) -> Tuple[Dict[str, Any], Dict[str, str]]:
+        """키움 REST API POST 요청을 수행하고 응답 JSON과 정규화된 헤더를 함께 반환합니다.
+
+        Args:
+            path (str): API 경로 (예: '/api/dostk/stkinfo') 또는 전체 URL.
+            api_id (str): 키움 TR ID (예: 'ka10001').
+            payload (Optional[Dict[str, Any]]): 요청 JSON 바디.
+            token (Optional[str]): 명시적 Bearer 토큰 (미지정 시 자동 발급/캐시 사용).
+            account_name (Optional[str]): 토큰 발급 대상 계좌명.
+            extra_headers (Optional[Dict[str, str]]): 추가 HTTP 헤더.
+            timeout (float): 요청 타임아웃(초).
+            max_attempts (int): 최대 시도 횟수.
+
+        Returns:
+            Tuple[Dict[str, Any], Dict[str, str]]: (파싱된 JSON 응답, 소문자 키 응답 헤더 딕셔너리).
+        """
+        auth_token = token
+        if auth_token is None:
+            auth = self._get_auth_manager()
+            auth_token = await auth.get_valid_token(account_name)
+
+        url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
+        headers = {
+            "Content-Type": "application/json;charset=UTF-8",
+            "api-id": api_id,
+            "authorization": f"Bearer {auth_token}",
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+
+        client = self._get_http_client()
+        body = payload if payload is not None else {}
+
+        async def _send() -> Tuple[Dict[str, Any], Dict[str, str]]:
+            response = await client.post(url, headers=headers, json=body, timeout=timeout)
+            response.raise_for_status()
+            return response.json(), self._normalize_headers(getattr(response, "headers", None))
+
+        return await self._run_with_backoff(_send, max_attempts=max_attempts)
+
     async def post(
         self,
         path: str,
@@ -162,29 +234,17 @@ class AsyncKiwoomClient:
         Returns:
             Dict[str, Any]: 파싱된 JSON 응답 딕셔너리.
         """
-        auth_token = token
-        if auth_token is None:
-            auth = self._get_auth_manager()
-            auth_token = await auth.get_valid_token(account_name)
-
-        url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
-        headers = {
-            "Content-Type": "application/json;charset=UTF-8",
-            "api-id": api_id,
-            "authorization": f"Bearer {auth_token}",
-        }
-        if extra_headers:
-            headers.update(extra_headers)
-
-        client = self._get_http_client()
-        body = payload if payload is not None else {}
-
-        async def _send() -> Dict[str, Any]:
-            response = await client.post(url, headers=headers, json=body, timeout=timeout)
-            response.raise_for_status()
-            return response.json()
-
-        return await self._run_with_backoff(_send, max_attempts=max_attempts)
+        data, _ = await self.post_with_headers(
+            path,
+            api_id=api_id,
+            payload=payload,
+            token=token,
+            account_name=account_name,
+            extra_headers=extra_headers,
+            timeout=timeout,
+            max_attempts=max_attempts,
+        )
+        return data
 
     async def get_account_list(
         self,

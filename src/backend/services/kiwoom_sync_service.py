@@ -769,6 +769,51 @@ class KiwoomTransactionService:
 
         return raw_txs
 
+    async def _post_api_with_headers(
+        self,
+        url: str,
+        headers: dict,
+        payload: dict,
+        client: httpx.AsyncClient | None = None
+    ) -> tuple[dict, dict[str, str]]:
+        """키움 API POST 요청을 수행하고 응답 JSON과 정규화된 헤더를 함께 반환합니다.
+
+        Args:
+            url (str): API 엔드포인트 URL
+            headers (dict): 요청 헤더
+            payload (dict): 요청 바디 (JSON)
+            client (httpx.AsyncClient | None, optional): 재사용할 HTTP 클라이언트. 기본값 None.
+
+        Returns:
+            tuple[dict, dict[str, str]]: (파싱된 JSON 응답, 소문자 키 응답 헤더 딕셔너리)
+        """
+        api_id = headers.get("api-id", "")
+        auth_header = headers.get("authorization", "")
+        token = auth_header.replace("Bearer ", "", 1) if auth_header.startswith("Bearer ") else auth_header
+        extra_headers = {
+            k: v for k, v in headers.items()
+            if k.lower() not in ("content-type", "api-id", "authorization")
+        }
+
+        kiwoom_client = AsyncKiwoomClient(
+            auth_manager=self.auth_manager,
+            http_client=client,
+            base_url=self.base_url,
+        )
+        try:
+            return await kiwoom_client.post_with_headers(
+                url,
+                api_id=api_id,
+                payload=payload,
+                token=token,
+                extra_headers=extra_headers or None,
+                timeout=15.0,
+                max_attempts=3,
+            )
+        finally:
+            if client is None:
+                await kiwoom_client.aclose()
+
     async def _post_api(
         self,
         url: str,
@@ -787,32 +832,8 @@ class KiwoomTransactionService:
         Returns:
             dict: 파싱된 JSON 응답 딕셔너리
         """
-        api_id = headers.get("api-id", "")
-        auth_header = headers.get("authorization", "")
-        token = auth_header.replace("Bearer ", "", 1) if auth_header.startswith("Bearer ") else auth_header
-        extra_headers = {
-            k: v for k, v in headers.items()
-            if k.lower() not in ("content-type", "api-id", "authorization")
-        }
-
-        kiwoom_client = AsyncKiwoomClient(
-            auth_manager=self.auth_manager,
-            http_client=client,
-            base_url=self.base_url,
-        )
-        try:
-            return await kiwoom_client.post(
-                url,
-                api_id=api_id,
-                payload=payload,
-                token=token,
-                extra_headers=extra_headers or None,
-                timeout=15.0,
-                max_attempts=3,
-            )
-        finally:
-            if client is None:
-                await kiwoom_client.aclose()
+        data, _ = await self._post_api_with_headers(url, headers=headers, payload=payload, client=client)
+        return data
 
     async def _fetch_domestic_executions(self, token: str, client: httpx.AsyncClient | None = None) -> list:
         """국내 주식 당일 체결 내역을 조회합니다 (ka10076)."""
@@ -868,15 +889,22 @@ class KiwoomTransactionService:
         token: str,
         start_dt: str,
         end_dt: str,
-        client: httpx.AsyncClient | None = None
+        client: httpx.AsyncClient | None = None,
+        max_pages: int = 20,
     ) -> list:
-        """종합거래내역을 조회합니다 (kt00015)."""
+        """종합거래내역을 연속조회(cont-yn/next-key)로 모두 수집합니다 (kt00015).
+
+        Args:
+            token (str): Bearer 인증 토큰.
+            start_dt (str): 조회 시작일자 (YYYYMMDD).
+            end_dt (str): 조회 종료일자 (YYYYMMDD).
+            client (httpx.AsyncClient | None, optional): 재사용할 HTTP 비동기 클라이언트.
+            max_pages (int, optional): 무한루프 방지용 최대 페이지 상한. 기본값 20.
+
+        Returns:
+            list: 모든 페이지에서 순서대로 병합된 trst_ovrl_trde_prps_array 항목 리스트.
+        """
         url = f"{self.base_url}/api/dostk/acnt"
-        headers = {
-            "Content-Type": "application/json;charset=UTF-8",
-            "api-id": "kt00015",
-            "authorization": f"Bearer {token}"
-        }
         payload = {
             "strt_dt": start_dt,
             "end_dt": end_dt,
@@ -886,7 +914,38 @@ class KiwoomTransactionService:
             "qry_sort_tp": "2"     # 과거거래순
         }
 
-        data = await self._post_api(url, headers=headers, payload=payload, client=client)
-        if data.get("return_code") in [0, "0"]:
-            return data.get("trst_ovrl_trde_prps_array", [])
-        return []
+        entries: list = []
+        cont_yn = "N"
+        next_key = ""
+
+        for page in range(max_pages):
+            if page > 0:
+                await self._throttle()
+
+            headers = {
+                "Content-Type": "application/json;charset=UTF-8",
+                "api-id": "kt00015",
+                "authorization": f"Bearer {token}",
+                "cont-yn": cont_yn,
+                "next-key": next_key,
+            }
+            data, res_headers = await self._post_api_with_headers(
+                url,
+                headers=headers,
+                payload=payload,
+                client=client,
+            )
+            if data.get("return_code") not in [0, "0"]:
+                break
+
+            entries.extend(data.get("trst_ovrl_trde_prps_array") or [])
+
+            res_cont_yn = res_headers.get("cont-yn", "")
+            res_next_key = res_headers.get("next-key", "")
+            if res_cont_yn != "Y" or not res_next_key.strip():
+                break
+
+            cont_yn = "Y"
+            next_key = res_next_key
+
+        return entries
