@@ -5,23 +5,45 @@
 import { parseCommas } from './formatters';
 
 /**
- * 현금 자산에만 허용되는 전용 거래 유형 목록입니다.
+ * 현금 자산에만 허용되는 전용 거래 유형 목록(5종)입니다.
  */
 export const CASH_ONLY_TYPES = [
   'DEPOSIT',
   'WITHDRAW',
   'TRANSFER',
   'EXCHANGE',
-  'INTEREST',
   'CASH_ADJUSTMENT',
 ];
 
 /**
- * 현금 자산에서 선택 가능한 거래 유형 목록입니다.
+ * 수량·단가 없이 총액(금액) 1칸만 입력받는 거래 유형 목록(6종)입니다.
  */
-export const CASH_TRANSACTION_TYPES = [...CASH_ONLY_TYPES, 'TAX'];
+export const AMOUNT_ONLY_TYPES = [
+  'INTEREST',
+  'TAX',
+  'DEPOSIT',
+  'WITHDRAW',
+  'TRANSFER',
+  'CASH_ADJUSTMENT',
+];
 
-export const INVESTMENT_ONLY_TYPES = ['BUY', 'SELL', 'DIVIDEND'];
+/**
+ * 현금 자산에서 선택 가능한 거래 유형 목록(현금 전용 5종 + 공용 2종)입니다.
+ */
+export const CASH_TRANSACTION_TYPES = [...CASH_ONLY_TYPES, 'INTEREST', 'TAX'];
+
+/**
+ * 비현금(투자) 자산에만 허용되는 전용 거래 유형 목록(2종)입니다.
+ */
+export const INVESTMENT_ONLY_TYPES = ['BUY', 'SELL'];
+
+/**
+ * 거래 유형이 금액 전용(수량·단가 비활성화, 총액 단독 입력) 유형인지 판별합니다.
+ *
+ * @param {string} type - 거래 유형
+ * @returns {boolean} 금액 전용 거래 유형 여부
+ */
+export const isAmountOnlyType = (type) => AMOUNT_ONLY_TYPES.includes(type);
 
 /**
  * 거래 유형 드롭다운 선택 옵션 목록입니다.
@@ -33,8 +55,7 @@ export const TRANSACTION_TYPE_OPTIONS = [
   { value: 'WITHDRAW', label: '출금 (WITHDRAW)' },
   { value: 'TRANSFER', label: '이체 (TRANSFER)' },
   { value: 'EXCHANGE', label: '환전 (EXCHANGE)' },
-  { value: 'DIVIDEND', label: '배당 (DIVIDEND)' },
-  { value: 'INTEREST', label: '이자 (INTEREST)' },
+  { value: 'INTEREST', label: '배당/이자 (INTEREST)' },
   { value: 'TAX', label: '세금 (TAX)' },
   { value: 'CASH_ADJUSTMENT', label: '현금 보정 (CASH_ADJUSTMENT)' },
 ];
@@ -79,7 +100,7 @@ export const isCashAsset = (asset) => {
 
 /**
  * 거래 유형에 따라 선택 가능한 자산 목록을 필터링합니다.
- * 현금 전용 유형은 현금 자산만, 투자 전용 유형은 비현금 자산만, 공통 유형(TAX 등)은 전체 자산을 반환합니다.
+ * 현금 전용 유형은 현금 자산만, 투자 전용 유형은 비현금 자산만, 공통 유형(INTEREST, TAX 등)은 전체 자산을 반환합니다.
  *
  * @param {string} type - 거래 유형
  * @param {Array} [assets=[]] - 전체 자산 목록
@@ -269,6 +290,45 @@ export const createInlineEditRow = (
 };
 
 /**
+ * 통화에 따라 총액 반올림 자릿수를 적용합니다 (USD: 소수점 2자리, 그 외: 정수).
+ *
+ * @param {number} amount - 계산된 원시 금액
+ * @param {string} currency - 통화 코드
+ * @returns {number} 반올림된 금액
+ */
+const roundByCurrency = (amount, currency) => {
+  if (currency !== 'USD') return Math.round(amount);
+  const scaled = Number((amount * 100).toPrecision(12));
+  return Math.round(scaled) / 100;
+};
+
+/**
+ * 금액 전용 거래의 현금/비현금 여부에 따른 수량·단가 쌍을 반환합니다.
+ * 현금 자산은 (total, 1), 비현금 자산(배당/세금)은 (0, 0)입니다.
+ *
+ * @param {boolean} isCash - 현금 자산 여부
+ * @param {number|string} total - 총액 값
+ * @returns {{ quantity: number|string, price: number|string }} 결정된 수량·단가
+ */
+const resolveAmountOnlyQuantityPrice = (isCash, total) =>
+  isCash ? { quantity: total, price: 1 } : { quantity: 0, price: 0 };
+
+const applyAmountOnlyRule = (row, asset, { normalizeTotal = true } = {}) => {
+  const total = normalizeTotal ? parseCommas(row.total_amount).toString() : row.total_amount;
+  const { quantity, price } = resolveAmountOnlyQuantityPrice(isCashAsset(asset), total);
+  row.total_amount = total;
+  row.quantity = String(quantity);
+  row.price = String(price);
+};
+
+const applyQuantityTimesPriceRule = (row, asset) => {
+  const q = parseCommas(row.quantity);
+  const p = parseCommas(row.price);
+  const currency = row.currency || getAssetCurrency(asset);
+  row.total_amount = roundByCurrency(q * p, currency).toString();
+};
+
+/**
  * 거래 행의 단일 필드 변경에 따른 연쇄 상태 전이를 순수 함수로 계산합니다.
  * 다중 입력 시트와 인라인 행 편집이 동일한 규칙을 사용합니다.
  *
@@ -280,17 +340,6 @@ export const createInlineEditRow = (
  * @param {Array} [context.assets=[]] - 전체 자산 목록
  * @returns {Object} 연쇄 규칙이 반영된 다음 거래 행 상태
  */
-const applyCashAmountRule = (row) => {
-  row.price = '1';
-  row.total_amount = parseCommas(row.quantity).toString();
-};
-
-const applyQuantityTimesPriceRule = (row) => {
-  const q = parseCommas(row.quantity);
-  const p = parseCommas(row.price);
-  row.total_amount = Math.round(q * p).toString();
-};
-
 export const applyTransactionFieldChange = (
   row,
   name,
@@ -307,13 +356,11 @@ export const applyTransactionFieldChange = (
         if (!CASH_TRANSACTION_TYPES.includes(next.type)) {
           next.type = 'DEPOSIT';
         }
-        if (next.type !== 'EXCHANGE' && next.type !== 'TRANSFER') {
-          next.price = '1';
-          const q = parseCommas(next.quantity);
-          next.total_amount = q.toString();
-        }
       } else if (CASH_ONLY_TYPES.includes(next.type)) {
         next.type = 'BUY';
+      }
+      if (isAmountOnlyType(next.type)) {
+        applyAmountOnlyRule(next, selected);
       }
     }
 
@@ -342,16 +389,11 @@ export const applyTransactionFieldChange = (
         if (!next.target_account_id || isSameId(next.target_account_id, next.account_id)) {
           next.target_account_id = findAlternative(accounts, next.account_id)?.id || '';
         }
-        next.price = '1';
-        next.quantity = next.total_amount;
       } else if (value === 'EXCHANGE') {
         const cashAssets = assets.filter(isCashAsset);
         if (!next.target_asset_id || isSameId(next.target_asset_id, next.asset_id)) {
           next.target_asset_id = findAlternative(cashAssets, next.asset_id)?.id || '';
         }
-        applyQuantityTimesPriceRule(next);
-      } else {
-        applyCashAmountRule(next);
       }
     } else if (INVESTMENT_ONLY_TYPES.includes(value)) {
       if (!selected || isCashAsset(selected)) {
@@ -359,13 +401,15 @@ export const applyTransactionFieldChange = (
         if (fallbackNonCash) {
           next.asset_id = fallbackNonCash.id;
           next.currency = getAssetCurrency(fallbackNonCash);
+          selected = fallbackNonCash;
         }
       }
-      applyQuantityTimesPriceRule(next);
-    } else if (isCashAsset(selected)) {
-      applyCashAmountRule(next);
+    }
+
+    if (isAmountOnlyType(value)) {
+      applyAmountOnlyRule(next, selected);
     } else {
-      applyQuantityTimesPriceRule(next);
+      applyQuantityTimesPriceRule(next, selected);
     }
   }
 
@@ -375,24 +419,14 @@ export const applyTransactionFieldChange = (
     }
   }
 
-  if (name === 'quantity' || name === 'price') {
-    const q = parseCommas(name === 'quantity' ? value : next.quantity);
-    const p = parseCommas(name === 'price' ? value : next.price);
-    if (next.type === 'EXCHANGE') {
-      next.total_amount = Math.round(q * p).toString();
-    } else if (next.type !== 'TRANSFER') {
-      const selected = assets.find((a) => isSameId(a.id, next.asset_id));
-      if (isCashAsset(selected)) {
-        next.total_amount = q.toString();
-      } else {
-        next.total_amount = Math.round(q * p).toString();
-      }
-    }
+  if ((name === 'quantity' || name === 'price') && !isAmountOnlyType(next.type)) {
+    const selected = assets.find((a) => isSameId(a.id, next.asset_id)) || null;
+    applyQuantityTimesPriceRule(next, selected);
   }
 
-  if (name === 'total_amount' && next.type === 'TRANSFER') {
-    next.quantity = value;
-    next.price = '1';
+  if (name === 'total_amount' && isAmountOnlyType(next.type)) {
+    const selected = assets.find((a) => isSameId(a.id, next.asset_id)) || null;
+    applyAmountOnlyRule(next, selected, { normalizeTotal: false });
   }
 
   return next;
@@ -442,13 +476,29 @@ export const validateTransactionRow = (row, rowIndex = null) => {
 
 /**
  * 거래 행 상태를 백엔드 API DTO 페이로드로 직렬화합니다.
+ * - 비현금 자산의 INTEREST/TAX: quantity=0, price=0, total_amount=입력 금액
+ * - 현금 자산의 금액 전용 거래(6종): quantity=total_amount, price=1
+ * - BUY/SELL/EXCHANGE: 입력된 quantity, price 유지
  *
  * @param {Object} row - 직렬화할 거래 행 상태
+ * @param {Array} [assets=[]] - 현금/비현금 판별을 위한 자산 마스터 목록
  * @returns {Object} API 전송용 거래 DTO 객체
  */
-export const serializeTransactionPayload = (row) => {
+export const serializeTransactionPayload = (row, assets = []) => {
   const isTransfer = row.type === 'TRANSFER';
   const isExchange = row.type === 'EXCHANGE';
+  const totalAmount = parseCommas(row.total_amount);
+
+  let quantity = parseCommas(row.quantity);
+  let price = parseCommas(row.price);
+
+  if (isAmountOnlyType(row.type)) {
+    const selectedAsset = Array.isArray(assets)
+      ? assets.find((a) => isSameId(a.id, row.asset_id))
+      : null;
+    const isCash = CASH_ONLY_TYPES.includes(row.type) || isCashAsset(selectedAsset);
+    ({ quantity, price } = resolveAmountOnlyQuantityPrice(isCash, totalAmount));
+  }
 
   return {
     account_id: parseInt(row.account_id, 10),
@@ -459,9 +509,9 @@ export const serializeTransactionPayload = (row) => {
       isExchange && row.target_asset_id ? parseInt(row.target_asset_id, 10) : null,
     transaction_date: row.transaction_date,
     type: row.type,
-    quantity: isTransfer ? parseCommas(row.total_amount) : parseCommas(row.quantity),
-    price: isTransfer ? 1 : parseCommas(row.price),
-    total_amount: parseCommas(row.total_amount),
+    quantity,
+    price,
+    total_amount: totalAmount,
     currency: row.currency,
     exchange_rate: isExchange ? parseCommas(row.price) || null : null,
     memo: row.memo?.trim() || null,
@@ -475,8 +525,7 @@ const MOBILE_BADGE_MAP = {
   WITHDRAW: { label: '출금', style: 'bg-[#FFF8E6] text-[#D97706]' },
   TRANSFER: { label: '이체', style: 'bg-[#F3EEFF] text-[#7C3AED]' },
   EXCHANGE: { label: '환전', style: 'bg-[#E6F7F5] text-[#0D9488]' },
-  DIVIDEND: { label: '배당', style: 'bg-[#EEF2FF] text-[#4F46E5]' },
-  INTEREST: { label: '이자', style: 'bg-[#EEF2FF] text-[#4F46E5]' },
+  INTEREST: { label: '배당/이자', style: 'bg-[#EEF2FF] text-[#4F46E5]' },
   TAX: { label: '세금', style: 'bg-[#F2F4F6] text-[#4E5968]' },
   CASH_ADJUSTMENT: { label: '보정', style: 'bg-[#F2F4F6] text-[#4E5968]' },
 };

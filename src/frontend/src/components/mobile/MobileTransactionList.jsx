@@ -52,8 +52,6 @@ export default function MobileTransactionList({
           if (tx.type !== 'BUY' && tx.type !== 'SELL') return false;
         } else if (typeFilter === 'CASH_FLOW') {
           if (tx.type !== 'DEPOSIT' && tx.type !== 'WITHDRAW' && tx.type !== 'TRANSFER') return false;
-        } else if (typeFilter === 'DIVIDEND_INTEREST') {
-          if (tx.type !== 'DIVIDEND' && tx.type !== 'INTEREST') return false;
         } else if (tx.type !== typeFilter) {
           return false;
         }
@@ -141,11 +139,9 @@ export default function MobileTransactionList({
               <option value="WITHDRAW">출금 (WITHDRAW)</option>
               <option value="TRANSFER">이체 (TRANSFER)</option>
               <option value="EXCHANGE">환전 (EXCHANGE)</option>
-              <option value="DIVIDEND">배당 (DIVIDEND)</option>
-              <option value="INTEREST">이자 (INTEREST)</option>
+              <option value="INTEREST">배당/이자 (INTEREST)</option>
               <option value="TRADE">매매 (매수/매도)</option>
               <option value="CASH_FLOW">입출금/이체</option>
-              <option value="DIVIDEND_INTEREST">배당/이자</option>
             </select>
           </div>
         </div>

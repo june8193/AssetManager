@@ -10,6 +10,8 @@ import {
   getTransactionBadgeProps,
   getTransactionDisplayInfo,
   getAllowedAssetsForType,
+  isAmountOnlyType,
+  TRANSACTION_TYPE_OPTIONS,
 } from './ledgerTransactionEngine';
 
 const mockAccounts = [
@@ -92,7 +94,7 @@ describe('ledgerTransactionEngine - 초기 행 생성 및 인라인 초기화', 
 });
 
 describe('ledgerTransactionEngine - 필드 연쇄 전이 (asset_id 변경)', () => {
-  it('비현금 자산으로 전환 시 EXCHANGE/TRANSFER/현금전용 유형을 BUY로 복원하고 통화를 갱신한다', () => {
+  it('비현금 자산으로 전환 시 EXCHANGE는 BUY로 복원하고 공용 INTEREST/TAX는 유형을 유지하며 수량·단가를 0으로 맞춘다', () => {
     const context = { accounts: mockAccounts, assets: mockAssets };
     const exchangeRow = {
       account_id: 1,
@@ -110,13 +112,24 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (asset_id 변경)', () 
     expect(next.type).toBe('BUY');
     expect(next.currency).toBe('USD');
 
-    const interestRow = { ...exchangeRow, type: 'INTEREST', price: '1' };
+    const interestRow = { ...exchangeRow, type: 'INTEREST', price: '1', quantity: '50000', total_amount: '50000' };
     const nextFromInterest = applyTransactionFieldChange(interestRow, 'asset_id', '10', context);
-    expect(nextFromInterest.type).toBe('BUY');
+    expect(nextFromInterest.type).toBe('INTEREST');
     expect(nextFromInterest.currency).toBe('KRW');
+    expect(nextFromInterest.quantity).toBe('0');
+    expect(nextFromInterest.price).toBe('0');
+    expect(nextFromInterest.total_amount).toBe('50000');
+
+    const taxRow = { ...exchangeRow, type: 'TAX', asset_id: 10, price: '0', quantity: '0', total_amount: '7700' };
+    const nextTaxCash = applyTransactionFieldChange(taxRow, 'asset_id', '20', context);
+    expect(nextTaxCash.type).toBe('TAX');
+    expect(nextTaxCash.currency).toBe('KRW');
+    expect(nextTaxCash.quantity).toBe('7700');
+    expect(nextTaxCash.price).toBe('1');
+    expect(nextTaxCash.total_amount).toBe('7700');
   });
 
-  it('현금 자산으로 전환 시 단가를 1로 고정하고 비현금 유형(BUY)을 DEPOSIT으로 전환한다', () => {
+  it('현금 자산으로 전환 시 단가를 1로 고정하고 비현금 유형(BUY)을 DEPOSIT으로 전환하며 총액을 기준으로 수량을 맞춘다', () => {
     const context = { accounts: mockAccounts, assets: mockAssets };
     const stockRow = {
       account_id: 1,
@@ -132,7 +145,8 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (asset_id 변경)', () 
     expect(next.type).toBe('DEPOSIT');
     expect(next.currency).toBe('USD');
     expect(next.price).toBe('1');
-    expect(next.total_amount).toBe('1000');
+    expect(next.quantity).toBe('70000000');
+    expect(next.total_amount).toBe('70000000');
   });
 
   it('EXCHANGE 상태에서 출발 통화를 도착 통화와 동일하게 변경하면 도착 통화를 다른 현금 자산으로 교체한다', () => {
@@ -211,16 +225,32 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (type/account/금액 �
     expect(next.total_amount).toBe('1350000');
   });
 
-  it('quantity/price/total_amount 변경 시 거래 유형에 맞게 총액 또는 이체 수량을 계산한다', () => {
+  it('quantity/price/total_amount 변경 시 거래 유형과 통화에 맞게 총액 또는 금액 전용 수량을 계산한다', () => {
     const stockRow = {
       asset_id: 10,
       type: 'BUY',
       quantity: '10',
       price: '1,500',
       total_amount: '15000',
+      currency: 'KRW',
     };
     const afterQty = applyTransactionFieldChange(stockRow, 'quantity', '20.5', context);
     expect(afterQty.total_amount).toBe('30750');
+
+    // USD 매매는 소수점 2자리까지 보존
+    const usStockRow = {
+      asset_id: 40,
+      type: 'BUY',
+      quantity: '3',
+      price: '19.99',
+      total_amount: '0',
+      currency: 'USD',
+    };
+    expect(applyTransactionFieldChange(usStockRow, 'price', '19.99', context).total_amount).toBe('59.97');
+    expect(applyTransactionFieldChange(usStockRow, 'quantity', '2.5', { ...context }).total_amount).toBe('49.98');
+
+    const usSellRow = { ...usStockRow, type: 'SELL', quantity: '1.5', price: '100.33' };
+    expect(applyTransactionFieldChange(usSellRow, 'price', '100.33', context).total_amount).toBe('150.5');
 
     const transferRow = {
       asset_id: 20,
@@ -232,41 +262,89 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (type/account/금액 �
     const afterTotal = applyTransactionFieldChange(transferRow, 'total_amount', '50000', context);
     expect(afterTotal.quantity).toBe('50000');
     expect(afterTotal.price).toBe('1');
+
+    // 금액 전용 비현금 INTEREST/TAX는 총액 입력 시 quantity=0, price=0 유지
+    const stockInterestRow = {
+      asset_id: 10,
+      type: 'INTEREST',
+      quantity: '0',
+      price: '0',
+      total_amount: '0',
+    };
+    const afterDividendTotal = applyTransactionFieldChange(stockInterestRow, 'total_amount', '36100', context);
+    expect(afterDividendTotal.quantity).toBe('0');
+    expect(afterDividendTotal.price).toBe('0');
+    expect(afterDividendTotal.total_amount).toBe('36100');
+
+    // 금액 전용 현금 DEPOSIT/INTEREST 등은 총액 입력 시 quantity=total_amount, price=1 유지
+    const cashInterestRow = {
+      asset_id: 20,
+      type: 'INTEREST',
+      quantity: '0',
+      price: '1',
+      total_amount: '0',
+    };
+    const afterInterestTotal = applyTransactionFieldChange(cashInterestRow, 'total_amount', '12000', context);
+    expect(afterInterestTotal.quantity).toBe('12000');
+    expect(afterInterestTotal.price).toBe('1');
+    expect(afterInterestTotal.total_amount).toBe('12000');
+  });
+
+  it('TRANSACTION_TYPE_OPTIONS에서 DIVIDEND를 제거하고 INTEREST는 배당/이자 공용 옵션으로 제공한다', () => {
+    const values = TRANSACTION_TYPE_OPTIONS.map((o) => o.value);
+    expect(values).not.toContain('DIVIDEND');
+    expect(values).not.toContain('FEE');
+    expect(TRANSACTION_TYPE_OPTIONS.find((o) => o.value === 'INTEREST')).toEqual({
+      value: 'INTEREST',
+      label: '배당/이자 (INTEREST)',
+    });
+  });
+
+  it('isAmountOnlyType는 금액 전용 6종에만 true를 반환한다', () => {
+    for (const amountOnly of ['INTEREST', 'TAX', 'DEPOSIT', 'WITHDRAW', 'TRANSFER', 'CASH_ADJUSTMENT']) {
+      expect(isAmountOnlyType(amountOnly)).toBe(true);
+    }
+    for (const qtyPrice of ['BUY', 'SELL', 'EXCHANGE']) {
+      expect(isAmountOnlyType(qtyPrice)).toBe(false);
+    }
   });
 
   it('getAllowedAssetsForType는 거래 유형에 따라 허용 자산(현금/비현금/전체)을 필터링한다', () => {
-    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'TRANSFER', 'EXCHANGE', 'INTEREST', 'CASH_ADJUSTMENT']) {
+    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'TRANSFER', 'EXCHANGE', 'CASH_ADJUSTMENT']) {
       const allowed = getAllowedAssetsForType(cashType, mockAssets);
       expect(allowed.map((a) => a.id)).toEqual([20, 30]);
     }
-    for (const investType of ['BUY', 'SELL', 'DIVIDEND']) {
+    for (const investType of ['BUY', 'SELL']) {
       const allowed = getAllowedAssetsForType(investType, mockAssets);
       expect(allowed.map((a) => a.id)).toEqual([10, 40]);
     }
-    expect(getAllowedAssetsForType('TAX', mockAssets).map((a) => a.id)).toEqual([10, 20, 30, 40]);
+    for (const sharedType of ['INTEREST', 'TAX']) {
+      expect(getAllowedAssetsForType(sharedType, mockAssets).map((a) => a.id)).toEqual([10, 20, 30, 40]);
+    }
   });
 
-  it('현금 전용 유형 선택 시 기존 자산이 비현금이면 KRW 우선 현금 자산으로 자동 전환한다', () => {
+  it('현금 전용 유형 선택 시 기존 자산이 비현금이면 KRW 우선 현금 자산으로 자동 전환하고 총액을 보존한다', () => {
     const stockRow = {
       account_id: 1,
       asset_id: 10, // 삼성전자 (비현금)
       type: 'BUY',
-      quantity: '50000',
-      price: '70000',
-      total_amount: '3500000000',
+      quantity: '50',
+      price: '1000',
+      total_amount: '50000',
       currency: 'KRW',
     };
 
-    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'INTEREST', 'CASH_ADJUSTMENT']) {
+    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'CASH_ADJUSTMENT']) {
       const next = applyTransactionFieldChange(stockRow, 'type', cashType, context);
       expect(next.asset_id).toBe(20); // KRW 우선
       expect(next.currency).toBe('KRW');
       expect(next.price).toBe('1');
+      expect(next.quantity).toBe('50000');
       expect(next.total_amount).toBe('50000');
     }
   });
 
-  it('투자 전용 유형(BUY/SELL/DIVIDEND) 선택 시 기존 자산이 현금이면 첫 번째 비현금 자산으로 자동 전환한다', () => {
+  it('투자 전용 유형(BUY/SELL) 선택 시 기존 자산이 현금이면 첫 번째 비현금 자산으로 자동 전환한다', () => {
     const cashRow = {
       account_id: 1,
       asset_id: 20, // KRW (현금)
@@ -277,7 +355,7 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (type/account/금액 �
       currency: 'KRW',
     };
 
-    for (const investType of ['BUY', 'SELL', 'DIVIDEND']) {
+    for (const investType of ['BUY', 'SELL']) {
       const next = applyTransactionFieldChange(cashRow, 'type', investType, context);
       expect(next.asset_id).toBe(10); // 첫 비현금 자산
       expect(next.currency).toBe('KRW');
@@ -285,12 +363,24 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (type/account/금액 �
     }
   });
 
-  it('공통 유형(TAX) 선택 시 기존 자산(현금/비현금)을 유지한다', () => {
+  it('공용 유형(INTEREST, TAX) 선택 시 기존 자산(현금/비현금)을 유지하고 수량·단가 규칙을 적용한다', () => {
     const cashRow = { account_id: 1, asset_id: 20, type: 'DEPOSIT', quantity: '1000', price: '1', total_amount: '1000', currency: 'KRW' };
-    expect(applyTransactionFieldChange(cashRow, 'type', 'TAX', context).asset_id).toBe(20);
+    for (const sharedType of ['INTEREST', 'TAX']) {
+      const nextCash = applyTransactionFieldChange(cashRow, 'type', sharedType, context);
+      expect(nextCash.asset_id).toBe(20);
+      expect(nextCash.quantity).toBe('1000');
+      expect(nextCash.price).toBe('1');
+      expect(nextCash.total_amount).toBe('1000');
+    }
 
     const stockRow = { account_id: 1, asset_id: 40, type: 'BUY', quantity: '2', price: '100', total_amount: '200', currency: 'USD' };
-    expect(applyTransactionFieldChange(stockRow, 'type', 'TAX', context).asset_id).toBe(40);
+    for (const sharedType of ['INTEREST', 'TAX']) {
+      const nextStock = applyTransactionFieldChange(stockRow, 'type', sharedType, context);
+      expect(nextStock.asset_id).toBe(40);
+      expect(nextStock.quantity).toBe('0');
+      expect(nextStock.price).toBe('0');
+      expect(nextStock.total_amount).toBe('200');
+    }
   });
 });
 
@@ -379,6 +469,58 @@ describe('ledgerTransactionEngine - 유효성 검증·직렬화·과거 스냅�
       exchange_rate: null,
       memo: null,
     });
+
+    // 비현금 자산의 INTEREST/TAX는 레거시 quantity/price가 남아 있어도 quantity=0, price=0으로 직렬화
+    for (const sharedType of ['INTEREST', 'TAX']) {
+      const stockSharedPayload = serializeTransactionPayload(
+        {
+          account_id: '1',
+          asset_id: '40', // AAPL (비현금)
+          transaction_date: '2026-08-03',
+          type: sharedType,
+          quantity: '10',
+          price: '5',
+          total_amount: '123.45',
+          currency: 'USD',
+          memo: '배당 테스트',
+        },
+        mockAssets
+      );
+      expect(stockSharedPayload).toMatchObject({
+        asset_id: 40,
+        type: sharedType,
+        quantity: 0,
+        price: 0,
+        total_amount: 123.45,
+        currency: 'USD',
+      });
+    }
+
+    // 현금 자산의 금액 전용 6종은 quantity=total_amount, price=1로 직렬화
+    for (const cashAmountType of ['INTEREST', 'TAX', 'DEPOSIT', 'WITHDRAW', 'TRANSFER', 'CASH_ADJUSTMENT']) {
+      const cashPayload = serializeTransactionPayload(
+        {
+          account_id: '1',
+          target_account_id: cashAmountType === 'TRANSFER' ? '2' : '',
+          asset_id: '20', // KRW (현금)
+          transaction_date: '2026-08-04',
+          type: cashAmountType,
+          quantity: '0',
+          price: '0',
+          total_amount: '15,000',
+          currency: 'KRW',
+        },
+        mockAssets
+      );
+      expect(cashPayload).toMatchObject({
+        asset_id: 20,
+        type: cashAmountType,
+        quantity: 15000,
+        price: 1,
+        total_amount: 15000,
+        currency: 'KRW',
+      });
+    }
   });
 
   it('isPastTransactionDate는 기준일 이전 또는 당일 거래만 과거 거래로 판별한다', () => {
@@ -401,6 +543,10 @@ describe('ledgerTransactionEngine - 거래 배지 및 표시 메타데이터', (
     expect(getTransactionBadgeProps('BUY', 'mobile')).toEqual({
       label: '매수',
       style: 'bg-[#FFF0F1] text-[#F04452]',
+    });
+    expect(getTransactionBadgeProps('INTEREST', 'mobile')).toEqual({
+      label: '배당/이자',
+      style: 'bg-[#EEF2FF] text-[#4F46E5]',
     });
     expect(getTransactionBadgeProps('UNKNOWN', 'mobile')).toEqual({
       label: 'UNKNOWN',

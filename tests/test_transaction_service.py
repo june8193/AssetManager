@@ -639,15 +639,17 @@ def test_create_transactions_bulk_api(client, db_session, tx_setup):
     assert "찾을 수 없습니다" in resp_no_asset.json()["detail"]
 
 
-@pytest.mark.parametrize("tx_type", ["DEPOSIT", "WITHDRAW", "INTEREST", "CASH_ADJUSTMENT"])
+@pytest.mark.parametrize("tx_type", ["DEPOSIT", "WITHDRAW", "TRANSFER", "EXCHANGE", "CASH_ADJUSTMENT"])
 def test_cash_only_types_reject_non_cash_asset_in_service(db_session, tx_setup, tx_type):
-    """현금 전용 거래 유형에 비현금 자산을 지정하면 서비스 단에서 ValueError가 발생해야 합니다."""
-    acc1, _, _, _, asset_stock = tx_setup
+    """현금 전용 거래 유형(5종)에 비현금 자산을 지정하면 서비스 단에서 ValueError가 발생해야 합니다."""
+    acc1, acc2, asset_krw, _, asset_stock = tx_setup
     service = TransactionService(db_session)
 
     tx_schema = TransactionSchema(
         account_id=acc1.id,
+        target_account_id=acc2.id if tx_type == "TRANSFER" else None,
         asset_id=asset_stock.id,
+        target_asset_id=asset_krw.id if tx_type == "EXCHANGE" else None,
         transaction_date=date(2026, 5, 1),
         type=tx_type,
         quantity=10000.0,
@@ -657,38 +659,149 @@ def test_cash_only_types_reject_non_cash_asset_in_service(db_session, tx_setup, 
     )
 
     with pytest.raises(ValueError, match="현금"):
-        service.create_transaction(tx_schema)
+        if tx_type == "TRANSFER":
+            service.build_transfer_pair_from_schema(tx_schema)
+        else:
+            service.create_transaction(tx_schema)
 
 
-def test_tax_type_allows_non_cash_asset_in_service(db_session, tx_setup):
-    """공통 유형(TAX)은 비현금 자산으로도 정상 생성되어야 합니다."""
-    acc1, _, _, _, asset_stock = tx_setup
+@pytest.mark.parametrize("tx_type", ["INTEREST", "TAX"])
+def test_shared_types_allow_cash_and_non_cash_assets_in_service(db_session, tx_setup, tx_type):
+    """공용 유형(INTEREST, TAX)은 현금 자산과 비현금 자산 모두 정상 생성되어야 합니다."""
+    acc1, _, asset_krw, _, asset_stock = tx_setup
     service = TransactionService(db_session)
 
-    tx_schema = TransactionSchema(
+    cash_tx = service.create_transaction(TransactionSchema(
+        account_id=acc1.id,
+        asset_id=asset_krw.id,
+        transaction_date=date(2026, 5, 1),
+        type=tx_type,
+        quantity=5000.0,
+        price=1.0,
+        total_amount=5000.0,
+        currency="KRW",
+    ))
+    assert cash_tx.id is not None
+    assert cash_tx.type == tx_type
+    assert cash_tx.asset_id == asset_krw.id
+
+    stock_tx = service.create_transaction(TransactionSchema(
         account_id=acc1.id,
         asset_id=asset_stock.id,
         transaction_date=date(2026, 5, 1),
-        type="TAX",
-        quantity=1.0,
-        price=150.0,
+        type=tx_type,
+        quantity=0.0,
+        price=0.0,
         total_amount=150.0,
         currency="USD",
-    )
+    ))
+    assert stock_tx.id is not None
+    assert stock_tx.type == tx_type
+    assert stock_tx.asset_id == asset_stock.id
+    assert stock_tx.quantity == 0.0
+    assert stock_tx.price == 0.0
+    assert stock_tx.total_amount == 150.0
 
-    created = service.create_transaction(tx_schema)
-    assert created.id is not None
-    assert created.type == "TAX"
-    assert created.asset_id == asset_stock.id
+
+def test_interest_allows_cash_and_non_cash_across_all_transaction_endpoints(client, db_session, tx_setup):
+    """INTEREST 유형은 단건 생성, 일괄 생성, 수정 API 모두에서 현금·비현금 자산을 정상 저장해야 합니다."""
+    acc1, _, asset_krw, _, asset_stock = tx_setup
+
+    # 1. 단건 생성 (현금 & 비현금)
+    resp_single_cash = client.post("/api/db/transactions", json={
+        "account_id": acc1.id,
+        "asset_id": asset_krw.id,
+        "transaction_date": "2026-05-01",
+        "type": "INTEREST",
+        "quantity": 5000.0,
+        "price": 1.0,
+        "total_amount": 5000.0,
+        "currency": "KRW",
+    })
+    assert resp_single_cash.status_code == 200
+    assert resp_single_cash.json()["asset_id"] == asset_krw.id
+
+    resp_single_stock = client.post("/api/db/transactions", json={
+        "account_id": acc1.id,
+        "asset_id": asset_stock.id,
+        "transaction_date": "2026-05-02",
+        "type": "INTEREST",
+        "quantity": 0.0,
+        "price": 0.0,
+        "total_amount": 120.5,
+        "currency": "USD",
+    })
+    assert resp_single_stock.status_code == 200
+    assert resp_single_stock.json()["asset_id"] == asset_stock.id
+    assert resp_single_stock.json()["quantity"] == 0.0
+    assert resp_single_stock.json()["price"] == 0.0
+    assert resp_single_stock.json()["total_amount"] == 120.5
+    created_id = resp_single_stock.json()["id"]
+
+    # 2. 일괄 생성 (현금 & 비현금)
+    resp_bulk = client.post("/api/db/transactions/bulk", json={
+        "transactions": [
+            {
+                "account_id": acc1.id,
+                "asset_id": asset_krw.id,
+                "transaction_date": "2026-05-03",
+                "type": "INTEREST",
+                "quantity": 3000.0,
+                "price": 1.0,
+                "total_amount": 3000.0,
+                "currency": "KRW",
+            },
+            {
+                "account_id": acc1.id,
+                "asset_id": asset_stock.id,
+                "transaction_date": "2026-05-03",
+                "type": "INTEREST",
+                "quantity": 0.0,
+                "price": 0.0,
+                "total_amount": 45.25,
+                "currency": "USD",
+            },
+        ]
+    })
+    assert resp_bulk.status_code == 200
+    assert len(resp_bulk.json()) == 2
+
+    # 3. 수정 (비현금 -> 현금 -> 비현금)
+    resp_put_cash = client.put(f"/api/db/transactions/{created_id}", json={
+        "account_id": acc1.id,
+        "asset_id": asset_krw.id,
+        "transaction_date": "2026-05-02",
+        "type": "INTEREST",
+        "quantity": 10000.0,
+        "price": 1.0,
+        "total_amount": 10000.0,
+        "currency": "KRW",
+    })
+    assert resp_put_cash.status_code == 200
+    assert resp_put_cash.json()["asset_id"] == asset_krw.id
+
+    resp_put_stock = client.put(f"/api/db/transactions/{created_id}", json={
+        "account_id": acc1.id,
+        "asset_id": asset_stock.id,
+        "transaction_date": "2026-05-02",
+        "type": "INTEREST",
+        "quantity": 0.0,
+        "price": 0.0,
+        "total_amount": 88.0,
+        "currency": "USD",
+    })
+    assert resp_put_stock.status_code == 200
+    assert resp_put_stock.json()["asset_id"] == asset_stock.id
+    assert resp_put_stock.json()["total_amount"] == 88.0
 
 
 def test_cash_only_types_return_400_across_all_transaction_endpoints(client, db_session, tx_setup):
-    """단건 생성, 일괄 생성, 수정, 이체 API 모두 현금 전용 유형 + 비현금 자산 요청 시 HTTP 400을 반환해야 합니다."""
+    """단건 생성, 일괄 생성, 수정, 이체 API 모두 현금 전용 유형(5종) + 비현금 자산 요청 시 HTTP 400을 반환해야 합니다."""
     acc1, acc2, asset_krw, asset_usd, asset_stock = tx_setup
 
-    # 1. 단건 생성 (POST /api/db/transactions)
-    for tx_type in ["DEPOSIT", "WITHDRAW", "INTEREST", "CASH_ADJUSTMENT"]:
-        resp = client.post("/api/db/transactions", json={
+    def build_non_cash_payload(tx_type: str) -> dict:
+        """현금 전용 유형 검증용 비현금 자산 요청 페이로드를 생성합니다."""
+        payload = {
             "account_id": acc1.id,
             "asset_id": asset_stock.id,
             "transaction_date": "2026-05-01",
@@ -697,38 +810,24 @@ def test_cash_only_types_return_400_across_all_transaction_endpoints(client, db_
             "price": 1.0,
             "total_amount": 1000.0,
             "currency": "USD",
-        })
+        }
+        if tx_type == "TRANSFER":
+            payload["target_account_id"] = acc2.id
+        if tx_type == "EXCHANGE":
+            payload["target_asset_id"] = asset_krw.id
+        return payload
+
+    cash_only_types = ["DEPOSIT", "WITHDRAW", "EXCHANGE", "CASH_ADJUSTMENT", "TRANSFER"]
+
+    # 1. 단건 생성 (POST /api/db/transactions) - 현금전용 5종
+    for tx_type in cash_only_types:
+        resp = client.post("/api/db/transactions", json=build_non_cash_payload(tx_type))
         assert resp.status_code == 400, f"{tx_type} 단건 생성은 400이어야 합니다."
 
-    # 2. 일괄 생성 (POST /api/db/transactions/bulk) - DEPOSIT 및 TRANSFER
-    resp_bulk_deposit = client.post("/api/db/transactions/bulk", json={
-        "transactions": [{
-            "account_id": acc1.id,
-            "asset_id": asset_stock.id,
-            "transaction_date": "2026-05-01",
-            "type": "DEPOSIT",
-            "quantity": 1000.0,
-            "price": 1.0,
-            "total_amount": 1000.0,
-            "currency": "USD",
-        }]
-    })
-    assert resp_bulk_deposit.status_code == 400
-
-    resp_bulk_transfer = client.post("/api/db/transactions/bulk", json={
-        "transactions": [{
-            "account_id": acc1.id,
-            "target_account_id": acc2.id,
-            "asset_id": asset_stock.id,
-            "transaction_date": "2026-05-01",
-            "type": "TRANSFER",
-            "quantity": 1000.0,
-            "price": 1.0,
-            "total_amount": 1000.0,
-            "currency": "USD",
-        }]
-    })
-    assert resp_bulk_transfer.status_code == 400
+    # 2. 일괄 생성 (POST /api/db/transactions/bulk) - 현금전용 5종
+    for tx_type in cash_only_types:
+        resp_bulk = client.post("/api/db/transactions/bulk", json={"transactions": [build_non_cash_payload(tx_type)]})
+        assert resp_bulk.status_code == 400, f"{tx_type} 일괄 생성은 400이어야 합니다."
 
     # 3. 이체 생성 (POST /api/db/transactions/transfer)
     resp_transfer = client.post("/api/db/transactions/transfer", json={
@@ -740,7 +839,7 @@ def test_cash_only_types_return_400_across_all_transaction_endpoints(client, db_
     })
     assert resp_transfer.status_code == 400
 
-    # 4. 수정 (PUT /api/db/transactions/{id}) - 일반 현금전용 유형 및 TRANSFER로 수정
+    # 4. 수정 (PUT /api/db/transactions/{id}) - 현금전용 5종으로 수정
     valid_resp = client.post("/api/db/transactions", json={
         "account_id": acc1.id,
         "asset_id": asset_krw.id,
@@ -754,27 +853,39 @@ def test_cash_only_types_return_400_across_all_transaction_endpoints(client, db_
     assert valid_resp.status_code == 200
     tx_id = valid_resp.json()["id"]
 
-    resp_put_deposit = client.put(f"/api/db/transactions/{tx_id}", json={
+    for tx_type in cash_only_types:
+        resp_put = client.put(f"/api/db/transactions/{tx_id}", json=build_non_cash_payload(tx_type))
+        assert resp_put.status_code == 400, f"{tx_type} 수정은 400이어야 합니다."
+
+
+@pytest.mark.parametrize("invalid_type", ["DIVIDEND", "FEE"])
+def test_unsupported_transaction_types_return_422(client, db_session, tx_setup, invalid_type):
+    """미지원 거래 유형(DIVIDEND, FEE)은 단건·일괄·수정 API 모두에서 HTTP 422로 거부되어야 합니다."""
+    acc1, _, asset_krw, _, asset_stock = tx_setup
+
+    payload = {
         "account_id": acc1.id,
         "asset_id": asset_stock.id,
+        "transaction_date": "2026-05-01",
+        "type": invalid_type,
+        "quantity": 0.0,
+        "price": 0.0,
+        "total_amount": 100.0,
+        "currency": "USD",
+    }
+    assert client.post("/api/db/transactions", json=payload).status_code == 422
+    assert client.post("/api/db/transactions/bulk", json={"transactions": [payload]}).status_code == 422
+
+    valid_resp = client.post("/api/db/transactions", json={
+        "account_id": acc1.id,
+        "asset_id": asset_krw.id,
         "transaction_date": "2026-05-01",
         "type": "DEPOSIT",
         "quantity": 1000.0,
         "price": 1.0,
         "total_amount": 1000.0,
-        "currency": "USD",
+        "currency": "KRW",
     })
-    assert resp_put_deposit.status_code == 400
-
-    resp_put_transfer = client.put(f"/api/db/transactions/{tx_id}", json={
-        "account_id": acc1.id,
-        "target_account_id": acc2.id,
-        "asset_id": asset_stock.id,
-        "transaction_date": "2026-05-01",
-        "type": "TRANSFER",
-        "quantity": 1000.0,
-        "price": 1.0,
-        "total_amount": 1000.0,
-        "currency": "USD",
-    })
-    assert resp_put_transfer.status_code == 400
+    assert valid_resp.status_code == 200
+    tx_id = valid_resp.json()["id"]
+    assert client.put(f"/api/db/transactions/{tx_id}", json=payload).status_code == 422

@@ -61,9 +61,9 @@ describe('MobileTransactionList', () => {
       account_id: 1,
       asset_id: 101,
       transaction_date: '2026-08-28',
-      type: 'DIVIDEND',
-      quantity: 1,
-      price: 36100,
+      type: 'INTEREST',
+      quantity: 0,
+      price: 0,
       total_amount: 36100,
       currency: 'KRW',
       memo: '삼성전자 분기배당',
@@ -118,6 +118,19 @@ describe('MobileTransactionList', () => {
     );
 
     const typeSelect = screen.getByLabelText(/유형 필터/i);
+    const optionValues = Array.from(typeSelect.options).map((o) => o.value);
+    expect(optionValues).not.toContain('DIVIDEND');
+    expect(optionValues).not.toContain('DIVIDEND_INTEREST');
+    expect(optionValues).toContain('INTEREST');
+
+    // 배당/이자 배지 라벨 확인
+    expect(screen.getByText('배당/이자')).toBeInTheDocument();
+
+    // 배당/이자(INTEREST) 필터 선택
+    fireEvent.change(typeSelect, { target: { value: 'INTEREST' } });
+    expect(screen.getByText('삼성전자 분기배당')).toBeInTheDocument();
+    expect(screen.queryByText('삼성전자 분할매수')).not.toBeInTheDocument();
+
     // 매수(BUY) 선택
     fireEvent.change(typeSelect, { target: { value: 'BUY' } });
 

@@ -38,8 +38,37 @@ import {
   getTransactionBadgeProps,
   getTransactionDisplayInfo,
   getAllowedAssetsForType,
+  isAmountOnlyType,
   TRANSACTION_TYPE_OPTIONS,
 } from '../../utils/ledgerTransactionEngine';
+
+/**
+ * 거래 유형에 따른 총액 입력 필드 스타일 클래스를 반환합니다.
+ *
+ * @param {string} type - 거래 유형
+ * @returns {string} Tailwind 클래스 문자열
+ */
+const getTotalAmountInputClassName = (type) => {
+  if (type === 'TRANSFER') {
+    return 'border-purple-300 bg-purple-50/50 focus:ring-1 focus:ring-purple-500';
+  }
+  if (type === 'EXCHANGE') {
+    return 'border-slate-300 bg-slate-100 text-slate-600 cursor-not-allowed';
+  }
+  return 'border-slate-300 bg-white focus:ring-1 focus:ring-blue-500';
+};
+
+/**
+ * 금액 전용 거래의 수량·단가 셀에 표시하는 '-' 플레이스홀더입니다.
+ *
+ * @param {Object} props
+ * @param {string} props.testId - 테스트 식별자
+ */
+const AmountDashCell = ({ testId }) => (
+  <div data-testid={testId} className="text-center text-slate-400 font-mono text-xs py-1">
+    -
+  </div>
+);
 
 /**
  * 거래 총액 셀 하단에 원화(KRW) 한글 금액 보조 텍스트를 렌더링합니다.
@@ -298,7 +327,7 @@ const TransactionsTab = () => {
    */
   const executeBulkSubmit = async () => {
     const payload = {
-      transactions: draftRows.map(serializeTransactionPayload),
+      transactions: draftRows.map((row) => serializeTransactionPayload(row, assets)),
     };
 
     try {
@@ -369,7 +398,7 @@ const TransactionsTab = () => {
       return;
     }
 
-    const payload = serializeTransactionPayload(editFormData);
+    const payload = serializeTransactionPayload(editFormData, assets);
 
     try {
       await dbService.updateTransaction(editingId, payload);
@@ -543,6 +572,7 @@ const TransactionsTab = () => {
               {draftRows.map((row, index) => {
                 const draftSelectedAsset = assets.find(a => isSameId(a.id, row.asset_id));
                 const draftSrcAsset = draftSelectedAsset;
+                const isDraftAmountOnly = isAmountOnlyType(row.type);
 
                 return (
                   <React.Fragment key={row.tempId}>
@@ -603,8 +633,8 @@ const TransactionsTab = () => {
                         </select>
                       </td>
                       <td className="px-2 py-2 text-right">
-                        {row.type === 'TRANSFER' ? (
-                          <div className="text-center text-slate-400 font-mono text-xs py-1">-</div>
+                        {isDraftAmountOnly ? (
+                          <AmountDashCell testId={`draft-quantity-dash-${index}`} />
                         ) : (
                           <input
                             type="text"
@@ -617,45 +647,29 @@ const TransactionsTab = () => {
                         )}
                       </td>
                       <td className="px-2 py-2 text-right">
-                        {row.type === 'TRANSFER' ? (
-                          <div className="text-center text-slate-400 font-mono text-xs py-1">-</div>
+                        {isDraftAmountOnly ? (
+                          <AmountDashCell testId={`draft-price-dash-${index}`} />
                         ) : (
                           <input
                             type="text"
                             name="price"
                             data-testid={`draft-price-input-${index}`}
                             value={formatWithCommas(row.price)}
-                            disabled={isCashAsset(draftSelectedAsset) && row.type !== 'EXCHANGE'}
                             onChange={(e) => handleDraftRowChange(row.tempId, 'price', e.target.value.replace(/,/g, ''))}
-                            className={`w-full px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono outline-none focus:ring-1 focus:ring-blue-500 ${
-                              isCashAsset(draftSelectedAsset) && row.type !== 'EXCHANGE' ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-white'
-                            }`}
+                            className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono outline-none focus:ring-1 focus:ring-blue-500"
                           />
                         )}
                       </td>
                       <td className="px-2 py-2 text-right">
-                        {row.type === 'TRANSFER' ? (
-                          <input
-                            type="text"
-                            name="total_amount"
-                            data-testid={`draft-total-input-${index}`}
-                            value={formatWithCommas(row.total_amount)}
-                            onChange={(e) => handleDraftRowChange(row.tempId, 'total_amount', e.target.value.replace(/,/g, ''))}
-                            className="w-full px-2 py-1 text-xs border border-purple-300 rounded bg-purple-50/50 text-right font-mono font-bold outline-none focus:ring-1 focus:ring-purple-500"
-                          />
-                        ) : (
-                          <input
-                            type="text"
-                            name="total_amount"
-                            data-testid={`draft-total-input-${index}`}
-                            value={formatWithCommas(row.total_amount)}
-                            readOnly={row.type === 'EXCHANGE' || isCashAsset(draftSelectedAsset)}
-                            onChange={(e) => handleDraftRowChange(row.tempId, 'total_amount', e.target.value.replace(/,/g, ''))}
-                            className={`w-full px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono font-bold outline-none ${
-                              row.type === 'EXCHANGE' || isCashAsset(draftSelectedAsset) ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : 'bg-white focus:ring-1 focus:ring-blue-500'
-                            }`}
-                          />
-                        )}
+                        <input
+                          type="text"
+                          name="total_amount"
+                          data-testid={`draft-total-input-${index}`}
+                          value={formatWithCommas(row.total_amount)}
+                          readOnly={row.type === 'EXCHANGE'}
+                          onChange={(e) => handleDraftRowChange(row.tempId, 'total_amount', e.target.value.replace(/,/g, ''))}
+                          className={`w-full px-2 py-1 text-xs border rounded text-right font-mono font-bold outline-none ${getTotalAmountInputClassName(row.type)}`}
+                        />
                         <KoreanAmountSubtitle
                           amount={row.total_amount}
                           currency={row.currency}
@@ -788,6 +802,7 @@ const TransactionsTab = () => {
               if (isEditing) {
                 const inlineSelectedAsset = assets.find(a => isSameId(a.id, editFormData.asset_id));
                 const inlineSrcAsset = inlineSelectedAsset;
+                const isInlineAmountOnly = isAmountOnlyType(editFormData.type);
 
                 return (
                   <React.Fragment key={tx.id}>
@@ -858,8 +873,8 @@ const TransactionsTab = () => {
                         </select>
                       </td>
                       <td className="px-2 py-2 text-right">
-                        {editFormData.type === 'TRANSFER' ? (
-                          <div className="text-center text-slate-400 font-mono text-xs py-1">-</div>
+                        {isInlineAmountOnly ? (
+                          <AmountDashCell testId="inline-quantity-dash" />
                         ) : (
                           <input
                             type="text"
@@ -873,48 +888,31 @@ const TransactionsTab = () => {
                         )}
                       </td>
                       <td className="px-2 py-2 text-right">
-                        {editFormData.type === 'TRANSFER' ? (
-                          <div className="text-center text-slate-400 font-mono text-xs py-1">-</div>
+                        {isInlineAmountOnly ? (
+                          <AmountDashCell testId="inline-price-dash" />
                         ) : (
                           <input
                             type="text"
                             name="price"
                             data-testid="inline-price-input"
                             value={formatWithCommas(editFormData.price)}
-                            disabled={isCashAsset(inlineSelectedAsset) && editFormData.type !== 'EXCHANGE'}
                             onChange={(e) => handleInlineInputChange('price', e.target.value.replace(/,/g, ''))}
                             onKeyDown={handleInlineKeyDown}
-                            className={`w-full px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono outline-none focus:ring-1 focus:ring-blue-500 ${
-                              isCashAsset(inlineSelectedAsset) && editFormData.type !== 'EXCHANGE' ? 'bg-slate-100 text-slate-400' : 'bg-white'
-                            }`}
+                            className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono outline-none focus:ring-1 focus:ring-blue-500"
                           />
                         )}
                       </td>
                       <td className="px-2 py-2 text-right">
-                        {editFormData.type === 'TRANSFER' ? (
-                          <input
-                            type="text"
-                            name="total_amount"
-                            data-testid="inline-total-input"
-                            value={formatWithCommas(editFormData.total_amount)}
-                            onChange={(e) => handleInlineInputChange('total_amount', e.target.value.replace(/,/g, ''))}
-                            onKeyDown={handleInlineKeyDown}
-                            className="w-full px-2 py-1 text-xs border border-purple-300 rounded bg-purple-50/50 text-right font-mono font-bold outline-none focus:ring-1 focus:ring-purple-500"
-                          />
-                        ) : (
-                          <input
-                            type="text"
-                            name="total_amount"
-                            data-testid="inline-total-input"
-                            value={formatWithCommas(editFormData.total_amount)}
-                            readOnly={editFormData.type === 'EXCHANGE' || isCashAsset(inlineSelectedAsset)}
-                            onChange={(e) => handleInlineInputChange('total_amount', e.target.value.replace(/,/g, ''))}
-                            onKeyDown={handleInlineKeyDown}
-                            className={`w-full px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono font-bold outline-none ${
-                              editFormData.type === 'EXCHANGE' || isCashAsset(inlineSelectedAsset) ? 'bg-slate-100 text-slate-600' : 'bg-white focus:ring-1 focus:ring-blue-500'
-                            }`}
-                          />
-                        )}
+                        <input
+                          type="text"
+                          name="total_amount"
+                          data-testid="inline-total-input"
+                          value={formatWithCommas(editFormData.total_amount)}
+                          readOnly={editFormData.type === 'EXCHANGE'}
+                          onChange={(e) => handleInlineInputChange('total_amount', e.target.value.replace(/,/g, ''))}
+                          onKeyDown={handleInlineKeyDown}
+                          className={`w-full px-2 py-1 text-xs border rounded text-right font-mono font-bold outline-none ${getTotalAmountInputClassName(editFormData.type)}`}
+                        />
                         <KoreanAmountSubtitle
                           amount={editFormData.total_amount}
                           currency={editFormData.currency}
