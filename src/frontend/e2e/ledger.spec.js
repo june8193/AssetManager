@@ -9,7 +9,7 @@ test.describe('원장 거래 관리 여정', () => {
     const updatedMemo = `${uniqueMemo} 수정됨`;
 
     await page.goto('/db');
-    await expect(page.getByRole('heading', { name: '데이터베이스 관리' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '마스터 관리' })).toBeVisible();
 
     await page.getByRole('button', { name: '거래 내역' }).click();
     await expect(page.getByRole('heading', { name: '신규 거래 다중 입력' })).toBeVisible();
@@ -46,8 +46,11 @@ test.describe('원장 거래 관리 여정', () => {
     await expect(persistedRow).toBeVisible();
 
     // 테스트 데이터 정리 (삭제)
-    page.once('dialog', (dialog) => dialog.accept());
     await persistedRow.getByRole('button', { name: '삭제' }).click();
+    const deleteDialog = page.getByTestId('confirm-dialog');
+    await expect(deleteDialog).toBeVisible();
+    await deleteDialog.getByRole('button', { name: '삭제' }).click();
+    await expect(deleteDialog).not.toBeVisible();
     await expect(persistedRow).toHaveCount(0);
   });
 
@@ -84,8 +87,11 @@ test.describe('원장 거래 관리 여정', () => {
     await expect(persistedRow).toBeVisible();
 
     // 테스트 데이터 정리 (삭제)
-    page.once('dialog', (dialog) => dialog.accept());
     await persistedRow.getByRole('button', { name: '삭제' }).click();
+    const deleteDialog = page.getByTestId('confirm-dialog');
+    await expect(deleteDialog).toBeVisible();
+    await deleteDialog.getByRole('button', { name: '삭제' }).click();
+    await expect(deleteDialog).not.toBeVisible();
     await expect(persistedRow).toHaveCount(0);
   });
 });

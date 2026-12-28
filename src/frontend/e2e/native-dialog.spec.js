@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 test.describe('네이티브 <dialog> 핵심 모달 E2E', () => {
   test('스냅샷 재계산 모달이 :modal top-layer로 열리고 Esc/바깥 클릭 닫기 및 트리거 포커스 복원이 동작한다', async ({ page }) => {
     await page.goto('/db');
-    await expect(page.getByRole('heading', { name: '데이터베이스 관리' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '마스터 관리' })).toBeVisible();
 
     await page.getByRole('button', { name: '스냅샷' }).click();
     const triggerBtn = page.getByRole('button', { name: '스냅샷 재계산' });
@@ -312,10 +312,13 @@ test.describe('네이티브 <dialog> 동적 프리셋·관심종목·시스템 �
     });
 
     await page.goto('/system/settings');
-    await expect(page.getByText('환경 설정 및 서버 관리')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '환경 설정' })).toBeVisible();
 
-    page.once('dialog', (dlg) => dlg.accept());
     await page.getByRole('button', { name: '서버 재시작' }).first().click();
+    const restartConfirm = page.getByTestId('confirm-dialog');
+    await expect(restartConfirm).toBeVisible();
+    await restartConfirm.getByRole('button', { name: '재시작' }).click();
+    await expect(restartConfirm).not.toBeVisible();
 
     const dialog = page.getByRole('dialog', { name: '서버 재기동 중...' });
     await expect(dialog).toBeVisible();

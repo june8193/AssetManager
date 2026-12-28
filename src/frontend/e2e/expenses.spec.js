@@ -72,14 +72,20 @@ test.describe('지출 모니터링 여정', () => {
     await expect(page.getByRole('table').getByRole('row').nth(1)).toBeVisible();
 
     // 4. 테스트 데이터 정리 (업로드된 거래 삭제 및 결제수단 삭제)
-    page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: '현재 조건 전체 삭제' }).click();
+    const clearDialog = page.getByTestId('confirm-dialog');
+    await expect(clearDialog).toBeVisible();
+    await clearDialog.getByRole('button', { name: '삭제' }).click();
+    await expect(clearDialog).not.toBeVisible();
 
     await page.getByRole('button', { name: '결제수단 관리' }).click();
     const persistedPmRow = page.getByRole('row').filter({ hasText: institutionName });
     await expect(persistedPmRow).toBeVisible();
-    page.once('dialog', (dialog) => dialog.accept());
     await persistedPmRow.getByRole('button', { name: /삭제/ }).click();
+    const pmDeleteDialog = page.getByTestId('confirm-dialog');
+    await expect(pmDeleteDialog).toBeVisible();
+    await pmDeleteDialog.getByRole('button', { name: '삭제' }).click();
+    await expect(pmDeleteDialog).not.toBeVisible();
     await expect(persistedPmRow).toHaveCount(0);
   });
 });

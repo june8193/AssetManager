@@ -8,16 +8,20 @@ test.describe('스냅샷 5단계 위저드 여정', () => {
     page.on('dialog', (dialog) => dialog.accept());
 
     await page.goto('/db/snapshots/new');
-    await expect(page.getByRole('heading', { name: '신규 스냅샷 생성' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '스냅샷 생성' })).toBeVisible();
 
     const progressNav = page.getByRole('navigation', { name: '스냅샷 생성 단계' });
     await expect(progressNav).toBeVisible();
     await expect(progressNav.locator('ol > li[aria-current="step"]')).toHaveCount(1);
     await expect(progressNav.locator('ol > li').nth(0)).toHaveAttribute('aria-current', 'step');
 
-    // 1단계: 기본 정보 및 은행 계좌 선택 (시드 은행 계좌가 없으므로 확인 후 3단계로 이동)
+    // 1단계: 기본 정보 및 은행 계좌 선택 (시드 은행 계좌가 없으므로 Confirm 모달에서 건너뛰기 후 3단계로 이동)
     await expect(page.getByRole('heading', { name: '기본 정보 및 은행 계좌 선택' })).toBeVisible();
     await page.getByRole('button', { name: '다음' }).click();
+    const skipDialog = page.getByTestId('confirm-dialog');
+    await expect(skipDialog).toBeVisible();
+    await skipDialog.getByRole('button', { name: '건너뛰기' }).click();
+    await expect(skipDialog).not.toBeVisible();
 
     // 3단계: 증권 계좌 선택 (단계 전환 시 새 단계 제목으로 포커스 이동 및 진행바 갱신)
     const step3Heading = page.getByRole('heading', { name: '증권 계좌 선택' });
@@ -31,12 +35,12 @@ test.describe('스냅샷 5단계 위저드 여정', () => {
     }
     await page.getByRole('button', { name: '다음' }).click();
 
-    // 4단계: 증권사 상세 정보 입력 (max-w-6xl 확장 확인 및 전 거래 유형 입력·예상 예수금 대조)
+    // 4단계: 증권사 상세 정보 입력 (PageShell max-w-7xl 확장 확인 및 전 거래 유형 입력·예상 예수금 대조)
     const step4Heading = page.getByRole('heading', { name: '증권사 상세 정보 입력' });
     await expect(step4Heading).toBeVisible();
     await expect(step4Heading).toBeFocused();
     await expect(progressNav.locator('ol > li').nth(3)).toHaveAttribute('aria-current', 'step');
-    await expect(page.getByTestId('snapshot-wizard-page')).toHaveClass(/max-w-6xl/);
+    await expect(page.getByTestId('snapshot-wizard-page')).toHaveClass(/max-w-7xl/);
 
     // 1) 신규 BUY (삼성전자 2주 × 70,000 = 140,000원)
     const addTxButton = page.getByRole('button', { name: '신규 거래 추가' });

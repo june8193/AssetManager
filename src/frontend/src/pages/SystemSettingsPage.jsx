@@ -651,7 +651,7 @@ const SystemSettingsPage = () => {
                 className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                + 계좌 추가
+                계좌 추가
               </button>
             </div>
 

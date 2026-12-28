@@ -8,8 +8,9 @@ test.describe('대시보드 조회 및 시세 갱신 여정', () => {
     await page.goto('/');
 
     await expect(page.getByRole('heading', { name: '자산 대시보드' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '총 평가 자산' })).toBeVisible();
-    await expect(page.getByText('적용 환율 정보 (USD/KRW)')).toBeVisible();
+    await expect(page.getByTestId('dashboard-kpi-strip')).toBeVisible();
+    await expect(page.getByText('총 평가 자산')).toBeVisible();
+    await expect(page.getByText('적용 환율 (USD/KRW)')).toBeVisible();
     await expect(page.getByText('1,350')).toBeVisible();
     await expect(page.getByText('E2E 종합계좌')).toBeVisible();
 

@@ -193,7 +193,7 @@ const DashboardPage = () => {
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
           {/* 카드 1: 총 평가 자산 */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-start gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">총 평가 자산</span>
               <span className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
@@ -209,7 +209,7 @@ const DashboardPage = () => {
           </div>
 
           {/* 카드 2: 총 투자 원금 */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-start gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">총 투자 원금</span>
               <span className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
@@ -230,7 +230,7 @@ const DashboardPage = () => {
           </div>
 
           {/* 카드 3: 누적 투자 수익 / 수익률 */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-start gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">누적 투자 수익</span>
               <span
@@ -277,7 +277,7 @@ const DashboardPage = () => {
           </div>
 
           {/* 카드 4: 적용 환율 (USD/KRW) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-between gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex flex-col justify-start gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">적용 환율 (USD/KRW)</span>
               <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">

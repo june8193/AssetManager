@@ -68,7 +68,7 @@ describe('SystemSettingsPage Component', () => {
       expect(screen.getByDisplayValue('1234-5678')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /\+ 계좌 추가/i }));
+    fireEvent.click(screen.getByRole('button', { name: /계좌 추가/i }));
 
     const accountInputs = screen.getAllByPlaceholderText(/계좌 번호/i);
     expect(accountInputs.length).toBe(2);

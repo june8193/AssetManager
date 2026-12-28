@@ -123,7 +123,7 @@ const DividendAnalysisPage = () => {
             <DollarSign size={20} />
           </div>
           <div className="min-w-0">
-            <p className="text-xs text-slate-500 font-medium">총 누적 배당금 (KRW 환산)</p>
+            <p className="text-xs text-slate-500 font-medium break-keep">총 누적 배당금 (KRW 환산)</p>
             <p className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">{formatMaskedMoney(total_krw)}</p>
           </div>
         </div>
