@@ -454,5 +454,240 @@ def test_rotate_mcp_api_key_persists_returns_once_and_invalidates_previous_key(
     assert get_res.json()["settings"]["auth"]["mcp_api_key_masked"] == f"****{new_key[-4:]}"
 
 
+REBALANCING_ALERT_TOML_ADDON = """
+# 동적 리밸런싱 신호 감시 및 텔레그램 알림 설정
+[rebalancing_alert]
+enabled = true                  # 알림 활성화 여부
+check_time = "07:30"            # KST (화~토, 미국장 마감 다음날 아침)
+vix_lookback_days = 20          # 최근 N거래일 내 VIX 터치 판정 기간
+confirm_days = 3                # 공포 단계 확정 연속 거래일수
+initial_alert_cooldown_days = 5 # 미확정 1차 알림 재발송 쿨다운 (거래일)
+recovery_mdd_threshold = -2.0   # 환원 개시 MDD 기준 (초과, >)
+recovery_vix_threshold = 20.0   # 환원 개시 VIX 기준 (미만, <)
+recovery_confirm_days = 20      # 환원 안착 연속 거래일수
+
+[[rebalancing_alert.stages]]
+stage = 1                       # 1단계 번호
+name = "조정장"
+mdd_threshold = -9.5            # 이하 (<=)
+vix_threshold = 20.0            # 이상 (>=)
+target_stock_ratio = 80.0
+
+[[rebalancing_alert.stages]]
+stage = 2
+name = "약세장"
+mdd_threshold = -19.0
+vix_threshold = 30.0
+target_stock_ratio = 90.0
+
+[[rebalancing_alert.stages]]
+stage = 3
+name = "패닉/위기"
+mdd_threshold = -29.0
+vix_threshold = 40.0
+target_stock_ratio = 95.0
+"""
+
+
+def test_get_settings_returns_rebalancing_alert_defaults_when_missing(
+    client: TestClient, isolated_settings_env: Path
+):
+    """[rebalancing_alert] 섹션이 없어도 GET API가 정본 기본값을 반환하는지 검증합니다."""
+    response = client.get("/api/v1/system/settings")
+    assert response.status_code == 200
+    alert = response.json()["settings"]["rebalancing_alert"]
+
+    assert alert == {
+        "enabled": True,
+        "check_time": "07:30",
+        "vix_lookback_days": 20,
+        "confirm_days": 3,
+        "initial_alert_cooldown_days": 5,
+        "recovery_mdd_threshold": -2.0,
+        "recovery_vix_threshold": 20.0,
+        "recovery_confirm_days": 20,
+        "stages": [
+            {
+                "stage": 1,
+                "name": "조정장",
+                "mdd_threshold": -9.5,
+                "vix_threshold": 20.0,
+                "target_stock_ratio": 80.0,
+            },
+            {
+                "stage": 2,
+                "name": "약세장",
+                "mdd_threshold": -19.0,
+                "vix_threshold": 30.0,
+                "target_stock_ratio": 90.0,
+            },
+            {
+                "stage": 3,
+                "name": "패닉/위기",
+                "mdd_threshold": -29.0,
+                "vix_threshold": 40.0,
+                "target_stock_ratio": 95.0,
+            },
+        ],
+    }
+
+
+def test_put_and_restore_rebalancing_alert_preserves_toml_comments(
+    client: TestClient, isolated_settings_env: Path
+):
+    """Form 모드 수정 시 TOML 주석을 보존하며 저장/캐시 갱신/백업 복원이 동작하는지 검증합니다."""
+    isolated_settings_env.write_text(
+        SAMPLE_TOML_CONTENT + REBALANCING_ALERT_TOML_ADDON, encoding="utf-8"
+    )
+    get_settings(str(isolated_settings_env), reload=True)
+
+    current = client.get("/api/v1/system/settings").json()["settings"]
+    current["rebalancing_alert"]["enabled"] = False
+    current["rebalancing_alert"]["check_time"] = "08:05"
+    current["rebalancing_alert"]["confirm_days"] = 4
+    current["rebalancing_alert"]["stages"][0]["mdd_threshold"] = -10.5
+    current["rebalancing_alert"]["stages"][0]["target_stock_ratio"] = 82.0
+
+    put_res = client.put(
+        "/api/v1/system/settings",
+        json={"mode": "form", "settings": current},
+    )
+    assert put_res.status_code == 200
+    saved_alert = put_res.json()["settings"]["rebalancing_alert"]
+    assert saved_alert["enabled"] is False
+    assert saved_alert["check_time"] == "08:05"
+    assert saved_alert["confirm_days"] == 4
+    assert saved_alert["stages"][0]["mdd_threshold"] == -10.5
+    assert saved_alert["stages"][0]["target_stock_ratio"] == 82.0
+
+    saved_text = isolated_settings_env.read_text(encoding="utf-8")
+    assert "# 동적 리밸런싱 신호 감시 및 텔레그램 알림 설정" in saved_text
+    assert "# 알림 활성화 여부" in saved_text
+    assert "# 1단계 번호" in saved_text
+    assert get_settings().rebalancing_alert.check_time == "08:05"
+    assert get_settings().rebalancing_alert.enabled is False
+
+    # 백업 복원 확인
+    restore_res = client.post("/api/v1/system/settings/restore")
+    assert restore_res.status_code == 200
+    restored_alert = restore_res.json()["settings"]["rebalancing_alert"]
+    assert restored_alert["enabled"] is True
+    assert restored_alert["check_time"] == "07:30"
+    assert restored_alert["confirm_days"] == 3
+    assert restored_alert["stages"][0]["mdd_threshold"] == -9.5
+    assert get_settings().rebalancing_alert.check_time == "07:30"
+
+
+def test_put_rebalancing_alert_form_mode_adds_section_when_missing(
+    client: TestClient, isolated_settings_env: Path
+):
+    """기존 settings.toml에 [rebalancing_alert]가 없어도 form 저장 시 유효한 TOML로 추가되는지 검증합니다."""
+    current = client.get("/api/v1/system/settings").json()["settings"]
+    current["rebalancing_alert"]["check_time"] = "06:45"
+
+    put_res = client.put(
+        "/api/v1/system/settings",
+        json={"mode": "form", "settings": current},
+    )
+    assert put_res.status_code == 200
+    assert put_res.json()["settings"]["rebalancing_alert"]["check_time"] == "06:45"
+    saved_text = isolated_settings_env.read_text(encoding="utf-8")
+    assert "[rebalancing_alert]" in saved_text
+    assert "[[rebalancing_alert.stages]]" in saved_text
+    assert "# 키움증권 REST API 서비스 URL" in saved_text
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        # check_time 형식 및 범위 오류
+        lambda a: a.update(check_time="24:00"),
+        lambda a: a.update(check_time="07:60"),
+        lambda a: a.update(check_time="7:30"),
+        lambda a: a.update(check_time="invalid"),
+        # 1 미만 일수 필드
+        lambda a: a.update(vix_lookback_days=0),
+        lambda a: a.update(confirm_days=0),
+        lambda a: a.update(initial_alert_cooldown_days=0),
+        lambda a: a.update(recovery_confirm_days=0),
+        # 단계 번호/개수 위반
+        lambda a: a.update(stages=a["stages"][:2]),
+        lambda a: a["stages"][1].update(stage=3) or a["stages"][2].update(stage=2),
+        # MDD 내림차순 위반
+        lambda a: a["stages"][1].update(mdd_threshold=-9.5),
+        lambda a: a["stages"][1].update(mdd_threshold=-5.0),
+        # VIX 오름차순 위반
+        lambda a: a["stages"][1].update(vix_threshold=20.0),
+        lambda a: a["stages"][1].update(vix_threshold=15.0),
+        # 목표 비중 오름차순 및 0~100 범위 위반
+        lambda a: a["stages"][1].update(target_stock_ratio=80.0),
+        lambda a: a["stages"][2].update(target_stock_ratio=101.0),
+        lambda a: a["stages"][0].update(target_stock_ratio=-1.0),
+        # 공백만 있는 단계 명칭 및 lax 타입(bool, float) 거래일수 위반
+        lambda a: a["stages"][0].update(name="   "),
+        lambda a: a.update(confirm_days=True),
+        lambda a: a.update(vix_lookback_days=20.0),
+    ],
+)
+def test_put_rebalancing_alert_validation_returns_422(
+    client: TestClient, isolated_settings_env: Path, mutator
+):
+    """잘못된 rebalancing_alert 설정값에 대해 422 검증 오류를 반환하고 파일을 보존합니다."""
+    orig_content = isolated_settings_env.read_text(encoding="utf-8")
+    current = client.get("/api/v1/system/settings").json()["settings"]
+    mutator(current["rebalancing_alert"])
+
+    res = client.put(
+        "/api/v1/system/settings",
+        json={"mode": "form", "settings": current},
+    )
+    assert res.status_code == 422
+    assert isolated_settings_env.read_text(encoding="utf-8") == orig_content
+
+
+def test_put_rebalancing_alert_raw_mode_validation_returns_422(
+    client: TestClient, isolated_settings_env: Path
+):
+    """Raw 모드에서도 잘못된 rebalancing_alert 값(시각 범위, nan)이면 422 검증 오류를 반환합니다."""
+    orig_content = isolated_settings_env.read_text(encoding="utf-8")
+    for old_val, new_val in (
+        ('check_time = "07:30"', 'check_time = "25:00"'),
+        ("mdd_threshold = -9.5", "mdd_threshold = nan"),
+        ("vix_threshold = 20.0", "vix_threshold = inf"),
+        ("recovery_mdd_threshold = -2.0", "recovery_mdd_threshold = nan"),
+    ):
+        bad_raw = SAMPLE_TOML_CONTENT + REBALANCING_ALERT_TOML_ADDON.replace(old_val, new_val, 1)
+        res = client.put(
+            "/api/v1/system/settings",
+            json={"mode": "raw", "raw_toml": bad_raw},
+        )
+        assert res.status_code == 422, f"{new_val} should return 422, got {res.status_code}"
+        assert isolated_settings_env.read_text(encoding="utf-8") == orig_content
+
+
+def test_settings_toml_example_documents_rebalancing_alert():
+    """settings.toml.example에 [rebalancing_alert] 기본 예시와 한국어 주석이 문서화되어 있는지 검증합니다."""
+    import tomllib
+
+    example_path = Path(__file__).resolve().parents[1] / "settings.toml.example"
+    text = example_path.read_text(encoding="utf-8")
+    parsed = tomllib.loads(text)
+
+    assert "[rebalancing_alert]" in text
+    assert "[[rebalancing_alert.stages]]" in text
+    assert "동적 리밸런싱" in text
+    alert = parsed["rebalancing_alert"]
+    assert alert["enabled"] is True
+    assert alert["check_time"] == "07:30"
+    assert alert["vix_lookback_days"] == 20
+    assert alert["confirm_days"] == 3
+    assert alert["initial_alert_cooldown_days"] == 5
+    assert alert["recovery_mdd_threshold"] == -2.0
+    assert alert["recovery_vix_threshold"] == 20.0
+    assert alert["recovery_confirm_days"] == 20
+    assert len(alert["stages"]) == 3
+
+
+
 
 

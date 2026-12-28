@@ -199,3 +199,123 @@ def test_resolve_app_env_and_is_testing_env(monkeypatch):
     # 알 수 없는 APP_ENV 값도 비테스트 환경에서는 'production'으로 수렴
     monkeypatch.setenv("APP_ENV", "staging")
     assert config.resolve_app_env() == "production"
+
+
+def test_settings_rebalancing_alert_defaults_when_section_missing(tmp_path, monkeypatch):
+    """[rebalancing_alert] 섹션이 없어도 투자 원칙 정본 기본값으로 하위 호환 로드되는지 검증합니다."""
+    settings_file = tmp_path / "legacy_settings.toml"
+    settings_file.write_text(
+        """
+base_url = "https://api.kiwoom.com"
+[database]
+url = "sqlite:///./src/assets.db"
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SETTINGS_PATH", str(settings_file))
+
+    loaded = Settings.load_from_toml()
+    alert = loaded.rebalancing_alert
+
+    assert alert.enabled is True
+    assert alert.check_time == "07:30"
+    assert alert.vix_lookback_days == 20
+    assert alert.confirm_days == 3
+    assert alert.initial_alert_cooldown_days == 5
+    assert alert.recovery_mdd_threshold == -2.0
+    assert alert.recovery_vix_threshold == 20.0
+    assert alert.recovery_confirm_days == 20
+    assert [(s.stage, s.name, s.mdd_threshold, s.vix_threshold, s.target_stock_ratio) for s in alert.stages] == [
+        (1, "조정장", -9.5, 20.0, 80.0),
+        (2, "약세장", -19.0, 30.0, 90.0),
+        (3, "패닉/위기", -29.0, 40.0, 95.0),
+    ]
+
+
+def test_settings_rebalancing_alert_parses_custom_and_partial_values(tmp_path, monkeypatch):
+    """명시적 [rebalancing_alert] 및 부분 설정이 정본 기본값과 병합되어 로드되는지 검증합니다."""
+    full_file = tmp_path / "full_settings.toml"
+    full_file.write_text(
+        """
+base_url = "https://api.kiwoom.com"
+
+[rebalancing_alert]
+enabled = false
+check_time = "08:15"
+vix_lookback_days = 15
+confirm_days = 4
+initial_alert_cooldown_days = 7
+recovery_mdd_threshold = -1.5
+recovery_vix_threshold = 18.0
+recovery_confirm_days = 25
+
+[[rebalancing_alert.stages]]
+stage = 1
+name = "1차 경계"
+mdd_threshold = -10.0
+vix_threshold = 22.0
+target_stock_ratio = 78.0
+
+[[rebalancing_alert.stages]]
+stage = 2
+name = "2차 확대"
+mdd_threshold = -20.0
+vix_threshold = 32.0
+target_stock_ratio = 88.0
+
+[[rebalancing_alert.stages]]
+stage = 3
+name = "3차 총력"
+mdd_threshold = -30.0
+vix_threshold = 42.0
+target_stock_ratio = 96.0
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SETTINGS_PATH", str(full_file))
+    loaded_full = Settings.load_from_toml()
+    alert_full = loaded_full.rebalancing_alert
+
+    assert alert_full.enabled is False
+    assert alert_full.check_time == "08:15"
+    assert alert_full.vix_lookback_days == 15
+    assert alert_full.confirm_days == 4
+    assert alert_full.initial_alert_cooldown_days == 7
+    assert alert_full.recovery_mdd_threshold == -1.5
+    assert alert_full.recovery_vix_threshold == 18.0
+    assert alert_full.recovery_confirm_days == 25
+    assert alert_full.stages[0].name == "1차 경계"
+    assert alert_full.stages[2].target_stock_ratio == 96.0
+
+    # 부분 섹션: 지정한 값만 오버라이드되고 나머지는 기본값 유지
+    partial_file = tmp_path / "partial_settings.toml"
+    partial_file.write_text(
+        """
+[rebalancing_alert]
+enabled = false
+confirm_days = 5
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SETTINGS_PATH", str(partial_file))
+    loaded_partial = Settings.load_from_toml()
+
+    assert loaded_partial.rebalancing_alert.enabled is False
+    assert loaded_partial.rebalancing_alert.confirm_days == 5
+    assert loaded_partial.rebalancing_alert.check_time == "07:30"
+    assert len(loaded_partial.rebalancing_alert.stages) == 3
+
+    # 빈 stages 배열이 명시돼도 정본 3단계 기본값으로 폴백
+    empty_stages_file = tmp_path / "empty_stages_settings.toml"
+    empty_stages_file.write_text(
+        """
+[rebalancing_alert]
+stages = []
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SETTINGS_PATH", str(empty_stages_file))
+    loaded_empty = Settings.load_from_toml()
+    assert len(loaded_empty.rebalancing_alert.stages) == 3
+    assert loaded_empty.rebalancing_alert.stages[0].name == "조정장"
+

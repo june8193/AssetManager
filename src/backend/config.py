@@ -285,6 +285,114 @@ class BackupConfig:
 
 
 @dataclass
+class RebalancingAlertStageConfig:
+    """동적 리밸런싱 공포 단계별 임계값 설정 데이터 클래스입니다."""
+
+    stage: int
+    name: str
+    mdd_threshold: float
+    vix_threshold: float
+    target_stock_ratio: float
+
+
+def default_rebalancing_alert_stages() -> list[RebalancingAlertStageConfig]:
+    """투자 원칙 정본 기본 공포 1~3단계 설정 목록을 반환합니다."""
+    return [
+        RebalancingAlertStageConfig(
+            stage=1,
+            name="조정장",
+            mdd_threshold=-9.5,
+            vix_threshold=20.0,
+            target_stock_ratio=80.0,
+        ),
+        RebalancingAlertStageConfig(
+            stage=2,
+            name="약세장",
+            mdd_threshold=-19.0,
+            vix_threshold=30.0,
+            target_stock_ratio=90.0,
+        ),
+        RebalancingAlertStageConfig(
+            stage=3,
+            name="패닉/위기",
+            mdd_threshold=-29.0,
+            vix_threshold=40.0,
+            target_stock_ratio=95.0,
+        ),
+    ]
+
+
+@dataclass
+class RebalancingAlertConfig:
+    """동적 리밸런싱 신호 감시 및 텔레그램 알림 설정 데이터 클래스입니다."""
+
+    enabled: bool = True
+    check_time: str = "07:30"
+    vix_lookback_days: int = 20
+    confirm_days: int = 3
+    initial_alert_cooldown_days: int = 5
+    recovery_mdd_threshold: float = -2.0
+    recovery_vix_threshold: float = 20.0
+    recovery_confirm_days: int = 20
+    stages: list[RebalancingAlertStageConfig] = field(
+        default_factory=default_rebalancing_alert_stages
+    )
+
+
+def _parse_rebalancing_alert_config(raw_alert: Any) -> RebalancingAlertConfig:
+    """TOML [rebalancing_alert] 딕셔너리를 기본값과 병합하여 RebalancingAlertConfig로 변환합니다.
+
+    Args:
+        raw_alert: TOML 파일에서 파싱된 rebalancing_alert 원시 값
+
+    Returns:
+        기본값 폴백 및 병합이 완료된 RebalancingAlertConfig 인스턴스
+    """
+    if not isinstance(raw_alert, dict):
+        return RebalancingAlertConfig()
+
+    defaults = RebalancingAlertConfig()
+    stages_raw = raw_alert.get("stages")
+    if isinstance(stages_raw, list) and stages_raw:
+        stages: list[RebalancingAlertStageConfig] = [
+            RebalancingAlertStageConfig(
+                stage=int(item["stage"]),
+                name=str(item["name"]),
+                mdd_threshold=float(item["mdd_threshold"]),
+                vix_threshold=float(item["vix_threshold"]),
+                target_stock_ratio=float(item["target_stock_ratio"]),
+            )
+            for item in stages_raw
+            if isinstance(item, dict)
+        ]
+    else:
+        stages = default_rebalancing_alert_stages()
+
+    if not stages:
+        stages = default_rebalancing_alert_stages()
+
+    return RebalancingAlertConfig(
+        enabled=_parse_bool(raw_alert.get("enabled"), defaults.enabled),
+        check_time=str(raw_alert.get("check_time", defaults.check_time)),
+        vix_lookback_days=int(raw_alert.get("vix_lookback_days", defaults.vix_lookback_days)),
+        confirm_days=int(raw_alert.get("confirm_days", defaults.confirm_days)),
+        initial_alert_cooldown_days=int(
+            raw_alert.get("initial_alert_cooldown_days", defaults.initial_alert_cooldown_days)
+        ),
+        recovery_mdd_threshold=float(
+            raw_alert.get("recovery_mdd_threshold", defaults.recovery_mdd_threshold)
+        ),
+        recovery_vix_threshold=float(
+            raw_alert.get("recovery_vix_threshold", defaults.recovery_vix_threshold)
+        ),
+        recovery_confirm_days=int(
+            raw_alert.get("recovery_confirm_days", defaults.recovery_confirm_days)
+        ),
+        stages=stages,
+    )
+
+
+@dataclass
 class Settings:
     """AssetManager 전체 통합 설정 클래스입니다."""
 
@@ -297,6 +405,7 @@ class Settings:
     naver: NaverConfig = field(default_factory=NaverConfig)
     expenses: ExpensesConfig = field(default_factory=ExpensesConfig)
     auth: AuthConfig = field(default_factory=AuthConfig)
+    rebalancing_alert: RebalancingAlertConfig = field(default_factory=RebalancingAlertConfig)
 
     @classmethod
     def load_from_toml(cls, filepath: str | Path | None = None) -> "Settings":
@@ -468,6 +577,11 @@ class Settings:
             public_base_url=auth_public_base_url,
         )
 
+        # 8. Rebalancing Alert
+        rebalancing_alert_config = _parse_rebalancing_alert_config(
+            data.get("rebalancing_alert")
+        )
+
         return cls(
             base_url=base_url,
             ws_url=ws_url,
@@ -478,6 +592,7 @@ class Settings:
             naver=naver_config,
             expenses=expenses_config,
             auth=auth_config,
+            rebalancing_alert=rebalancing_alert_config,
         )
 
 

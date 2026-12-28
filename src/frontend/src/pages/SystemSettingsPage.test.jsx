@@ -458,4 +458,144 @@ describe('SystemSettingsPage Component', () => {
       expect(screen.queryByRole('button', { name: /Gemini Mobile 강제 해제/i })).not.toBeInTheDocument();
     });
   });
+
+  it('동적 리밸런싱 알림 섹션의 기본값을 표시하고 수정 후 form 저장 페이로드에 반영한다', async () => {
+    const updatedSettings = makeSystemSettings({
+      raw_toml: '[rebalancing_alert]\nenabled = false\ncheck_time = "08:15"\n',
+    });
+    installSettingsRoutes({
+      'PUT /api/v1/system/settings': updatedSettings,
+    });
+
+    renderWithProviders(<SystemSettingsPage />);
+
+    expect(await screen.findByText(/동적 리밸런싱 신호 알림/i)).toBeInTheDocument();
+
+    const enabledToggle = screen.getByRole('checkbox', { name: /알림 활성화/i });
+    const checkTimeInput = screen.getByLabelText(/검사 시각/i);
+    const vixLookbackInput = screen.getByLabelText(/VIX 룩백 일수/i);
+    const confirmDaysInput = screen.getByLabelText(/확정 거래일수/i);
+    const cooldownInput = screen.getByLabelText(/미확정 쿨다운/i);
+    const recoveryMddInput = screen.getByLabelText(/환원 MDD 기준/i);
+    const recoveryVixInput = screen.getByLabelText(/환원 VIX 기준/i);
+    const recoveryDaysInput = screen.getByLabelText(/환원 안착 일수/i);
+
+    expect(enabledToggle).toBeChecked();
+    expect(checkTimeInput).toHaveValue('07:30');
+    expect(vixLookbackInput).toHaveValue(20);
+    expect(confirmDaysInput).toHaveValue(3);
+    expect(cooldownInput).toHaveValue(5);
+    expect(recoveryMddInput).toHaveValue(-2);
+    expect(recoveryVixInput).toHaveValue(20);
+    expect(recoveryDaysInput).toHaveValue(20);
+
+    // 1~3단계 기준표 확인 및 1단계 수정
+    const stage1Mdd = screen.getByLabelText(/1단계 MDD 기준/i);
+    const stage1Vix = screen.getByLabelText(/1단계 VIX 기준/i);
+    const stage1Ratio = screen.getByLabelText(/1단계 목표 주식 비중/i);
+    expect(stage1Mdd).toHaveValue(-9.5);
+    expect(stage1Vix).toHaveValue(20);
+    expect(stage1Ratio).toHaveValue(80);
+    expect(screen.getByLabelText(/2단계 MDD 기준/i)).toHaveValue(-19);
+    expect(screen.getByLabelText(/3단계 목표 주식 비중/i)).toHaveValue(95);
+
+    fireEvent.click(enabledToggle);
+    fireEvent.change(checkTimeInput, { target: { value: '08:15' } });
+    fireEvent.change(vixLookbackInput, { target: { value: '15' } });
+    fireEvent.change(confirmDaysInput, { target: { value: '4' } });
+    fireEvent.change(cooldownInput, { target: { value: '7' } });
+    fireEvent.change(recoveryMddInput, { target: { value: '-1.5' } });
+    fireEvent.change(recoveryVixInput, { target: { value: '18' } });
+    fireEvent.change(recoveryDaysInput, { target: { value: '25' } });
+    fireEvent.change(stage1Mdd, { target: { value: '-10.5' } });
+    fireEvent.change(stage1Vix, { target: { value: '22' } });
+    fireEvent.change(stage1Ratio, { target: { value: '82' } });
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^설정 저장$/i })[0]);
+
+    await waitFor(() => {
+      const putReq = fakeHttp.requests.find(
+        (r) => r.method === 'PUT' && r.pathname === '/api/v1/system/settings'
+      );
+      expect(putReq).toBeDefined();
+      expect(putReq.body.mode).toBe('form');
+      expect(putReq.body.settings.rebalancing_alert).toEqual({
+        enabled: false,
+        check_time: '08:15',
+        vix_lookback_days: 15,
+        confirm_days: 4,
+        initial_alert_cooldown_days: 7,
+        recovery_mdd_threshold: -1.5,
+        recovery_vix_threshold: 18,
+        recovery_confirm_days: 25,
+        stages: [
+          {
+            stage: 1,
+            name: '조정장',
+            mdd_threshold: -10.5,
+            vix_threshold: 22,
+            target_stock_ratio: 82,
+          },
+          {
+            stage: 2,
+            name: '약세장',
+            mdd_threshold: -19,
+            vix_threshold: 30,
+            target_stock_ratio: 90,
+          },
+          {
+            stage: 3,
+            name: '패닉/위기',
+            mdd_threshold: -29,
+            vix_threshold: 40,
+            target_stock_ratio: 95,
+          },
+        ],
+      });
+    });
+
+    // 저장 후 Raw TOML 탭으로 전환 시 서버 응답의 최신 raw_toml이 반영됨
+    fireEvent.click(screen.getByRole('tab', { name: /Raw TOML 편집/i }));
+    expect(screen.getByRole('textbox', { name: /raw toml/i }).value).toContain('check_time = "08:15"');
+  });
+
+  it('동적 리밸런싱 알림 422 검증 실패 시 오류 배너를 표시한다', async () => {
+    installSettingsRoutes({
+      'PUT /api/v1/system/settings': {
+        status: 422,
+        body: { detail: 'check_time은 HH:MM(00:00~23:59) 형식이어야 합니다.' },
+      },
+    });
+
+    renderWithProviders(<SystemSettingsPage />);
+
+    const checkTimeInput = await screen.findByLabelText(/검사 시각/i);
+    fireEvent.change(checkTimeInput, { target: { value: '25:00' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /^설정 저장$/i })[0]);
+
+    expect(
+      await screen.findByText(/check_time은 HH:MM\(00:00~23:59\) 형식이어야 합니다\./i)
+    ).toBeInTheDocument();
+  });
+
+  it('동적 리밸런싱 알림 숫자 입력란을 비우면 0이 아니라 null을 전송한다', async () => {
+    installSettingsRoutes();
+    renderWithProviders(<SystemSettingsPage />);
+
+    const recoveryMddInput = await screen.findByLabelText(/환원 MDD 기준/i);
+    const stage1RatioInput = screen.getByLabelText(/1단계 목표 주식 비중/i);
+    fireEvent.change(recoveryMddInput, { target: { value: '' } });
+    fireEvent.change(stage1RatioInput, { target: { value: '' } });
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^설정 저장$/i })[0]);
+
+    await waitFor(() => {
+      const putReq = fakeHttp.requests.find(
+        (r) => r.method === 'PUT' && r.pathname === '/api/v1/system/settings'
+      );
+      expect(putReq).toBeDefined();
+      expect(putReq.body.settings.rebalancing_alert.recovery_mdd_threshold).toBeNull();
+      expect(putReq.body.settings.rebalancing_alert.stages[0].target_stock_ratio).toBeNull();
+    });
+  });
 });

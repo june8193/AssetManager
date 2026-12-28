@@ -48,3 +48,35 @@ viewer_emails = ["family@example.com"]
 mcp_api_key = ""                               # 시스템 설정 UI 또는 CLI로 발급
 dev_auth_bypass = false                        # 운영 환경에서는 항상 false 유지 (APP_ENV=production 시 무시됨)
 
+# 동적 리밸런싱 신호 감시 및 텔레그램 알림 설정
+[rebalancing_alert]
+enabled = true                  # 알림 활성화 여부
+check_time = "07:30"            # KST (화~토, 미국장 마감 다음날 아침)
+vix_lookback_days = 20          # 최근 N거래일 내 VIX 터치 판정 기간
+confirm_days = 3                # 공포 단계 확정 연속 거래일수
+initial_alert_cooldown_days = 5 # 미확정 1차 알림 재발송 쿨다운 (거래일)
+recovery_mdd_threshold = -2.0   # 환원 개시 MDD 기준 (%, 초과 >)
+recovery_vix_threshold = 20.0   # 환원 개시 VIX 기준 (미만 <)
+recovery_confirm_days = 20      # 환원 안착 연속 거래일수
+
+[[rebalancing_alert.stages]]
+stage = 1
+name = "조정장"
+mdd_threshold = -9.5            # 이하 (<=)
+vix_threshold = 20.0            # 이상 (>=)
+target_stock_ratio = 80.0       # 목표 주식 비중 (%)
+
+[[rebalancing_alert.stages]]
+stage = 2
+name = "약세장"
+mdd_threshold = -19.0
+vix_threshold = 30.0
+target_stock_ratio = 90.0
+
+[[rebalancing_alert.stages]]
+stage = 3
+name = "패닉/위기"
+mdd_threshold = -29.0
+vix_threshold = 40.0
+target_stock_ratio = 95.0
+

@@ -21,7 +21,45 @@ import {
 } from 'lucide-react';
 import { systemService } from '../services/systemService';
 import AuthSettingsSection from '../components/settings/AuthSettingsSection';
+import RebalancingAlertSettingsSection from '../components/settings/RebalancingAlertSettingsSection';
 import NativeDialog from '../components/NativeDialog';
+
+const toNumberOrNull = (raw) => {
+  if (raw === null || raw === undefined || String(raw).trim() === '') {
+    return null;
+  }
+  return Number(raw);
+};
+
+const EMPTY_REBALANCING_ALERT = {
+  enabled: true,
+  check_time: '07:30',
+  vix_lookback_days: 20,
+  confirm_days: 3,
+  initial_alert_cooldown_days: 5,
+  recovery_mdd_threshold: -2.0,
+  recovery_vix_threshold: 20.0,
+  recovery_confirm_days: 20,
+  stages: [],
+};
+
+const serializeRebalancingAlert = (alert) => ({
+  enabled: Boolean(alert.enabled),
+  check_time: String(alert.check_time).trim(),
+  vix_lookback_days: toNumberOrNull(alert.vix_lookback_days),
+  confirm_days: toNumberOrNull(alert.confirm_days),
+  initial_alert_cooldown_days: toNumberOrNull(alert.initial_alert_cooldown_days),
+  recovery_mdd_threshold: toNumberOrNull(alert.recovery_mdd_threshold),
+  recovery_vix_threshold: toNumberOrNull(alert.recovery_vix_threshold),
+  recovery_confirm_days: toNumberOrNull(alert.recovery_confirm_days),
+  stages: alert.stages.map((stage) => ({
+    stage: toNumberOrNull(stage.stage),
+    name: String(stage.name).trim(),
+    mdd_threshold: toNumberOrNull(stage.mdd_threshold),
+    vix_threshold: toNumberOrNull(stage.vix_threshold),
+    target_stock_ratio: toNumberOrNull(stage.target_stock_ratio),
+  })),
+});
 
 /**
  * 환경 설정 및 서버 관리 컴포넌트
@@ -85,6 +123,7 @@ const SystemSettingsPage = () => {
       client_id: '',
       client_secret: '',
     },
+    rebalancing_alert: EMPTY_REBALANCING_ALERT,
   });
 
   // Raw TOML 원문 상태
@@ -142,6 +181,16 @@ const SystemSettingsPage = () => {
           client_id: s.naver?.client_id || '',
           client_secret: s.naver?.client_secret || '',
         },
+        rebalancing_alert: s.rebalancing_alert
+          ? {
+              ...EMPTY_REBALANCING_ALERT,
+              ...s.rebalancing_alert,
+              enabled: Boolean(s.rebalancing_alert.enabled),
+              stages: Array.isArray(s.rebalancing_alert.stages)
+                ? s.rebalancing_alert.stages.map((stage) => ({ ...stage }))
+                : [],
+            }
+          : EMPTY_REBALANCING_ALERT,
       });
 
       if (s.auth) {
@@ -279,6 +328,7 @@ const SystemSettingsPage = () => {
               client_id: formData.naver.client_id.trim(),
               client_secret: formData.naver.client_secret.trim(),
             },
+            rebalancing_alert: serializeRebalancingAlert(formData.rebalancing_alert),
           },
         };
       }
@@ -885,6 +935,16 @@ const SystemSettingsPage = () => {
               </div>
             </div>
           </div>
+
+          <RebalancingAlertSettingsSection
+            value={formData.rebalancing_alert}
+            onChange={(nextAlert) =>
+              setFormData((prev) => ({
+                ...prev,
+                rebalancing_alert: nextAlert,
+              }))
+            }
+          />
 
           <AuthSettingsSection
             initialAuth={authData}

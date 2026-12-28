@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 import tomlkit
 from tomlkit.items import AoT
@@ -174,6 +175,24 @@ def get_backup_filepath(settings_path: Optional[Path] = None) -> Path:
     return base_path.with_name(f"{base_path.name}.bak")
 
 
+def _validation_error_status(err: Exception) -> int:
+    """검증 예외의 오류 위치에 따라 HTTP 상태 코드(422 또는 400)를 반환합니다.
+
+    기존 설정 섹션의 400 계약을 유지하고 rebalancing_alert 검증 오류에는 422를 반환합니다.
+
+    Args:
+        err: 검증 단계에서 발생한 예외 객체
+
+    Returns:
+        rebalancing_alert 필드 오류면 422, 그 외에는 400 HTTP 상태 코드
+    """
+    if isinstance(err, ValidationError) and any(
+        "rebalancing_alert" in item.get("loc", ()) for item in err.errors()
+    ):
+        return status.HTTP_422_UNPROCESSABLE_CONTENT
+    return status.HTTP_400_BAD_REQUEST
+
+
 def _validate_toml_doc(doc: tomlkit.TOMLDocument) -> SystemSettingsData:
     """TOMLDocument를 SystemSettingsData로 파싱·검증하고 [auth] 섹션을 마스킹 상태로 변환합니다."""
     parsed_dict = doc.unwrap()
@@ -236,6 +255,34 @@ def read_system_settings() -> SystemSettingsResponse:
     )
 
 
+def _sync_toml_aot(parent, key: str, items: list, assign_fn) -> None:
+    """TOML 문서의 AoT(Array of Tables) 항목을 주석을 보존하며 in-place 동기화합니다.
+
+    Args:
+        parent: AoT를 소유하는 상위 TOML 문서 또는 테이블
+        key: AoT 키 이름
+        items: 반영할 도메인 항목 목록
+        assign_fn: 개별 TOML 테이블에 항목 필드를 대입하는 콜백
+    """
+    if key not in parent or not isinstance(parent[key], AoT):
+        aot = tomlkit.aot()
+        parent[key] = aot
+    else:
+        aot = parent[key]
+
+    common_len = min(len(aot), len(items))
+    for i in range(common_len):
+        assign_fn(aot[i], items[i])
+
+    while len(aot) > len(items):
+        aot.pop()
+
+    for item in items[common_len:]:
+        t = tomlkit.table()
+        assign_fn(t, item)
+        aot.append(t)
+
+
 def _apply_form_to_toml_doc(
     doc: tomlkit.TOMLDocument, settings_data: SystemSettingsData
 ) -> None:
@@ -276,31 +323,37 @@ def _apply_form_to_toml_doc(
     doc["naver"]["client_id"] = settings_data.naver.client_id
     doc["naver"]["client_secret"] = settings_data.naver.client_secret
 
+    # [rebalancing_alert]
+    alert = settings_data.rebalancing_alert
+    if "rebalancing_alert" not in doc or not isinstance(doc["rebalancing_alert"], dict):
+        doc["rebalancing_alert"] = tomlkit.table()
+    alert_table = doc["rebalancing_alert"]
+    alert_table["enabled"] = alert.enabled
+    alert_table["check_time"] = alert.check_time
+    alert_table["vix_lookback_days"] = alert.vix_lookback_days
+    alert_table["confirm_days"] = alert.confirm_days
+    alert_table["initial_alert_cooldown_days"] = alert.initial_alert_cooldown_days
+    alert_table["recovery_mdd_threshold"] = alert.recovery_mdd_threshold
+    alert_table["recovery_vix_threshold"] = alert.recovery_vix_threshold
+    alert_table["recovery_confirm_days"] = alert.recovery_confirm_days
+
+    def _assign_stage(target, stage) -> None:
+        target["stage"] = stage.stage
+        target["name"] = stage.name
+        target["mdd_threshold"] = stage.mdd_threshold
+        target["vix_threshold"] = stage.vix_threshold
+        target["target_stock_ratio"] = stage.target_stock_ratio
+
+    _sync_toml_aot(alert_table, "stages", alert.stages, _assign_stage)
+
     # [[accounts]]
-    if "accounts" not in doc or not isinstance(doc["accounts"], AoT):
-        aot = tomlkit.aot()
-        doc["accounts"] = aot
-    else:
-        aot = doc["accounts"]
+    def _assign_account(target, acc) -> None:
+        target["broker"] = acc.broker
+        target["account"] = acc.account
+        target["app_key"] = acc.app_key
+        target["secret_key"] = acc.secret_key
 
-    common_len = min(len(aot), len(settings_data.accounts))
-    for i in range(common_len):
-        acc = settings_data.accounts[i]
-        aot[i]["broker"] = acc.broker
-        aot[i]["account"] = acc.account
-        aot[i]["app_key"] = acc.app_key
-        aot[i]["secret_key"] = acc.secret_key
-
-    while len(aot) > len(settings_data.accounts):
-        aot.pop()
-
-    for acc in settings_data.accounts[common_len:]:
-        t = tomlkit.table()
-        t["broker"] = acc.broker
-        t["account"] = acc.account
-        t["app_key"] = acc.app_key
-        t["secret_key"] = acc.secret_key
-        aot.append(t)
+    _sync_toml_aot(doc, "accounts", settings_data.accounts, _assign_account)
 
 
 def _load_existing_toml_doc(filepath: Path) -> tomlkit.TOMLDocument:
@@ -446,7 +499,7 @@ def update_system_settings(
             _validate_toml_doc(doc)
         except Exception as e:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=_validation_error_status(e),
                 detail=f"설정 유효성 검증 실패: {str(e)}",
             )
         new_whitelist = _extract_auth_emails(doc)
@@ -467,7 +520,7 @@ def update_system_settings(
                 settings_data = SystemSettingsData.model_validate(request.settings)
             except Exception as e:
                 raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
+                    status_code=_validation_error_status(e),
                     detail=f"설정 유효성 검증 실패: {str(e)}",
                 )
 
@@ -485,7 +538,7 @@ def update_system_settings(
             _validate_toml_doc(verify_doc)
         except Exception as e:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=_validation_error_status(e),
                 detail=f"설정 직렬화 후 검증 실패: {str(e)}",
             )
         new_whitelist = _extract_auth_emails(doc)

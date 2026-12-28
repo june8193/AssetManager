@@ -1,8 +1,27 @@
 # -*- coding: utf-8 -*-
 """시스템 설정(settings.toml) 관리용 Pydantic 스키마 모듈입니다."""
 
+import re
 from typing import List, Union, Optional, Literal, Dict, Any
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from ..config import RebalancingAlertConfig, default_rebalancing_alert_stages
+
+_CHECK_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _default_rebalancing_alert_stage_settings() -> List["RebalancingAlertStageSetting"]:
+    """config.py 정본 기본 공포 1~3단계를 Pydantic 스키마 목록으로 변환합니다."""
+    return [
+        RebalancingAlertStageSetting(
+            stage=s.stage,
+            name=s.name,
+            mdd_threshold=s.mdd_threshold,
+            vix_threshold=s.vix_threshold,
+            target_stock_ratio=s.target_stock_ratio,
+        )
+        for s in default_rebalancing_alert_stages()
+    ]
 
 
 class AccountSettingItem(BaseModel):
@@ -68,6 +87,142 @@ class NaverSettingSection(BaseModel):
 
     client_id: str = Field(default="", description="네이버 클라이언트 ID")
     client_secret: str = Field(default="", description="네이버 클라이언트 시크릿")
+
+
+class RebalancingAlertStageSetting(BaseModel):
+    """동적 리밸런싱 공포 단계별 임계값 스키마입니다."""
+
+    stage: int = Field(..., ge=1, description="공포 단계 번호")
+    name: str = Field(..., min_length=1, description="단계 명칭")
+    mdd_threshold: float = Field(
+        ..., allow_inf_nan=False, description="진입 MDD 임계값 (%, 이하)"
+    )
+    vix_threshold: float = Field(
+        ..., allow_inf_nan=False, description="진입 VIX 임계값 (이상)"
+    )
+    target_stock_ratio: float = Field(
+        ..., ge=0.0, le=100.0, allow_inf_nan=False, description="목표 주식 비중 (%)"
+    )
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        """단계 명칭이 공백만으로 이루어지지 않았는지 검증합니다.
+
+        Args:
+            v: 검증할 단계 명칭 문자열
+
+        Returns:
+            앞뒤 공백이 제거된 단계 명칭
+        """
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("단계 명칭(name)은 공백만으로 구성할 수 없습니다.")
+        return cleaned
+
+
+class RebalancingAlertSettingSection(BaseModel):
+    """동적 리밸런싱 신호 감시 및 텔레그램 알림 설정 섹션 스키마입니다."""
+
+    enabled: bool = Field(default=RebalancingAlertConfig.enabled, description="알림 활성화 여부")
+    check_time: str = Field(
+        default=RebalancingAlertConfig.check_time,
+        description="일일 검사 시각 (KST, HH:MM)",
+    )
+    vix_lookback_days: int = Field(
+        default=RebalancingAlertConfig.vix_lookback_days,
+        ge=1,
+        description="최근 N거래일 내 VIX 터치 판정 기간",
+    )
+    confirm_days: int = Field(
+        default=RebalancingAlertConfig.confirm_days,
+        ge=1,
+        description="공포 단계 확정 연속 거래일수",
+    )
+    initial_alert_cooldown_days: int = Field(
+        default=RebalancingAlertConfig.initial_alert_cooldown_days,
+        ge=1,
+        description="미확정 1차 알림 재발송 쿨다운 거래일수",
+    )
+    recovery_mdd_threshold: float = Field(
+        default=RebalancingAlertConfig.recovery_mdd_threshold,
+        allow_inf_nan=False,
+        description="환원 개시 MDD 기준 (%, 초과)",
+    )
+    recovery_vix_threshold: float = Field(
+        default=RebalancingAlertConfig.recovery_vix_threshold,
+        allow_inf_nan=False,
+        description="환원 개시 VIX 기준 (미만)",
+    )
+    recovery_confirm_days: int = Field(
+        default=RebalancingAlertConfig.recovery_confirm_days,
+        ge=1,
+        description="환원 안착 연속 거래일수",
+    )
+    stages: List[RebalancingAlertStageSetting] = Field(
+        default_factory=_default_rebalancing_alert_stage_settings,
+        description="공포 1~3단계 임계값 목록",
+    )
+
+    @field_validator(
+        "vix_lookback_days",
+        "confirm_days",
+        "initial_alert_cooldown_days",
+        "recovery_confirm_days",
+        mode="before",
+    )
+    @classmethod
+    def validate_strict_positive_int(cls, v: Any) -> Any:
+        """거래일수 필드에 불리언 또는 비정수 실수가 암묵 변환되지 않도록 검증합니다.
+
+        Args:
+            v: 검증할 거래일수 입력 값
+
+        Returns:
+            검증을 통과한 정수 값
+        """
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError("거래일수 필드는 1 이상의 정수여야 합니다.")
+        return v
+
+    @field_validator("check_time")
+    @classmethod
+    def validate_check_time(cls, v: str) -> str:
+        """검사 시각이 HH:MM(00:00~23:59) 형식인지 검증합니다.
+
+        Args:
+            v: 검증할 검사 시각 문자열
+
+        Returns:
+            검증을 통과한 HH:MM 문자열
+        """
+        if not isinstance(v, str) or not _CHECK_TIME_PATTERN.match(v):
+            raise ValueError("check_time은 HH:MM(00:00~23:59) 형식이어야 합니다.")
+        return v
+
+    @model_validator(mode="after")
+    def validate_stages_monotonicity(self) -> "RebalancingAlertSettingSection":
+        """공포 1~3단계의 번호 및 임계값 단조성을 검증합니다.
+
+        Returns:
+            단조성 검증을 통과한 RebalancingAlertSettingSection 인스턴스
+        """
+        if len(self.stages) != 3 or [s.stage for s in self.stages] != [1, 2, 3]:
+            raise ValueError("stages는 1, 2, 3단계 순서로 정확히 3개여야 합니다.")
+        for prev, curr in zip(self.stages, self.stages[1:]):
+            if prev.mdd_threshold <= curr.mdd_threshold:
+                raise ValueError(
+                    "stages의 mdd_threshold는 상위 단계일수록 엄격히 더 낮아야 합니다(내림차순)."
+                )
+            if prev.vix_threshold >= curr.vix_threshold:
+                raise ValueError(
+                    "stages의 vix_threshold는 상위 단계일수록 엄격히 더 높아야 합니다(오름차순)."
+                )
+            if prev.target_stock_ratio >= curr.target_stock_ratio:
+                raise ValueError(
+                    "stages의 target_stock_ratio는 상위 단계일수록 엄격히 더 높아야 합니다(오름차순)."
+                )
+        return self
 
 
 class AuthSettingSection(BaseModel):
@@ -143,6 +298,10 @@ class SystemSettingsData(BaseModel):
     )
     naver: NaverSettingSection = Field(
         default_factory=NaverSettingSection, description="네이버 API 설정"
+    )
+    rebalancing_alert: RebalancingAlertSettingSection = Field(
+        default_factory=RebalancingAlertSettingSection,
+        description="동적 리밸런싱 신호 알림 설정",
     )
     auth: Optional[AuthSettingSection] = Field(
         default=None, description="인증 및 접근 제어 상태 (읽기 전용 마스킹 포함)"
