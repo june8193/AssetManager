@@ -62,6 +62,12 @@ class AsyncKiwoomClient:
         return self._auth_manager
 
     @property
+    def accounts_config(self) -> Dict[str, Dict[str, Any]]:
+        """인증 관리자에 등록된 계좌별 인증 설정 맵을 반환합니다."""
+        auth = self._get_auth_manager()
+        return getattr(auth, "accounts_config", {}) or {}
+
+    @property
     def base_url(self) -> str:
         """API 기본 URL을 반환합니다."""
         if self._base_url:

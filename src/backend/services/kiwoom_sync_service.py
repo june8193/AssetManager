@@ -1,15 +1,12 @@
 # -*- coding: utf-8 -*-
 """키움증권 REST API를 통해 거래내역 및 체결내역을 동기화하는 서비스 모듈입니다."""
 
-import asyncio
 import logging
 import datetime
 import re
-from typing import NamedTuple
-import httpx
+from typing import NamedTuple, Protocol
 from sqlalchemy.orm import Session
 from ..models import Account, Asset, Transaction
-from src.kiwoom.auth import KiwoomAuthManager
 from src.kiwoom.client import AsyncKiwoomClient
 
 logger = logging.getLogger("KiwoomTransactionService")
@@ -283,7 +280,7 @@ def _find_cross_source_duplicate_indices(
 def _find_existing_by_external_id(
     db: Session,
     account_id: int,
-    asset_id: int,
+    asset_id: int | None,
     tx_date: datetime.date,
     ext_id: str,
     tx_type: str | None = None,
@@ -293,7 +290,7 @@ def _find_existing_by_external_id(
     Args:
         db (Session): SQLAlchemy 데이터베이스 세션.
         account_id (int): 계좌 ID.
-        asset_id (int): 자산 ID.
+        asset_id (int | None): 자산 ID (환전 중복 조회 등 자산 무관 조회 시 None).
         tx_date (datetime.date): 거래 일자.
         ext_id (str): 기준 external_id 문자열.
         tx_type (str | None, optional): 거래 유형 필터 (지정 시 해당 유형만 조회). 기본값 None.
@@ -304,13 +301,150 @@ def _find_existing_by_external_id(
     candidate_ids = _get_candidate_external_ids(ext_id, tx_date)
     query = db.query(Transaction).filter(
         Transaction.account_id == account_id,
-        Transaction.asset_id == asset_id,
         Transaction.transaction_date == tx_date,
         Transaction.external_id.in_(candidate_ids),
     )
+    if asset_id is not None:
+        query = query.filter(Transaction.asset_id == asset_id)
     if tx_type is not None:
         query = query.filter(Transaction.type == tx_type)
     return query.first()
+
+
+def _extract_execution_meta(exe: dict) -> tuple[str | None, str | None]:
+    """체결 응답 항목에서 주문/체결 번호와 체결 시각 문자열을 공통 추출합니다.
+
+    Args:
+        exe (dict): 국내/해외 체결 API 단일 응답 항목.
+
+    Returns:
+        tuple[str | None, str | None]: (external_id 문자열 또는 None, 시각 문자열 또는 None).
+    """
+    ext_id = exe.get("ord_no") or exe.get("cntr_no")
+    tm_str = exe.get("cntr_tm") or exe.get("trde_tm") or exe.get("ord_tm")
+    return (str(ext_id) if ext_id else None, tm_str)
+
+
+def _parse_domestic_executions(
+    executions: list[dict],
+    trade_date: datetime.date,
+) -> list[dict]:
+    """국내 주식 당일 체결 내역(ka10076)을 내부 거래 후보 딕셔너리 리스트로 정규화합니다.
+
+    Args:
+        executions (list[dict]): ka10076 응답 체결 항목 목록.
+        trade_date (datetime.date): 체결 기준 일자.
+
+    Returns:
+        list[dict]: 정규화된 거래 후보 딕셔너리 목록.
+    """
+    parsed: list[dict] = []
+    for exe in executions:
+        ext_id, tm_str = _extract_execution_meta(exe)
+        parsed.append({
+            "date": trade_date,
+            "traded_at": _parse_traded_at(trade_date, tm_str),
+            "ticker": exe.get("stk_cd"),
+            "name": exe.get("stk_nm"),
+            "type": "BUY" if "매수" in exe.get("io_tp_nm", "") else "SELL",
+            "quantity": _safe_float(exe.get("cntr_qty")),
+            "price": _safe_float(exe.get("cntr_pric")),
+            "currency": "KRW",
+            "external_id": ext_id,
+            "memo": "키움 자동저장 (체결)",
+        })
+    return parsed
+
+
+def _parse_overseas_executions(
+    executions: list[dict],
+    trade_date: datetime.date,
+    is_retroactive: bool = False,
+) -> list[dict]:
+    """미국 주식 체결 내역(ust21510)을 내부 거래 후보 딕셔너리 리스트로 정규화합니다.
+
+    Args:
+        executions (list[dict]): ust21510 응답 체결 항목 목록.
+        trade_date (datetime.date): 체결 조회 일자.
+        is_retroactive (bool, optional): 소급 조회 여부. 기본값 False.
+
+    Returns:
+        list[dict]: 정규화된 해외 체결 거래 후보 목록 (수량 0 이하 제외).
+    """
+    memo = "키움 자동저장 (해외체결 소급)" if is_retroactive else "키움 자동저장 (해외체결)"
+    parsed: list[dict] = []
+    for exe in executions:
+        qty = _safe_float(exe.get("cntr_qty"))
+        if qty <= 0:
+            continue
+        slby_nm = exe.get("slby_tp_nm") or exe.get("io_tp_nm") or ""
+        slby_tp = str(exe.get("slby_tp", ""))
+        is_buy = "매수" in slby_nm or slby_tp == "2"
+        price_val = _safe_float(exe.get("cntr_uv") or exe.get("cntr_pric"))
+        ext_id, tm_str = _extract_execution_meta(exe)
+        parsed.append({
+            "date": trade_date,
+            "traded_at": _parse_traded_at(trade_date, tm_str),
+            "ticker": exe.get("stk_cd"),
+            "name": exe.get("frgn_stk_nm") or exe.get("stk_nm"),
+            "type": "BUY" if is_buy else "SELL",
+            "quantity": qty,
+            "price": price_val,
+            "total_amount": qty * price_val,
+            "currency": "USD",
+            "external_id": ext_id,
+            "memo": memo,
+        })
+    return parsed
+
+
+class _ManualMatchRule(NamedTuple):
+    """수동 입력 거래 1:1 매칭 허용 오차 규칙."""
+
+    total_amount_tol: float | None = None
+    quantity_tol: float | None = None
+
+    def matches(self, candidate: Transaction, qty: float, price: float, total_amount: float) -> bool:
+        """수동 거래 후보가 파싱된 거래와 매칭 규칙상 일치하는지 판정합니다."""
+        if self.total_amount_tol is not None or self.quantity_tol is not None:
+            amount_ok = (
+                self.total_amount_tol is not None
+                and abs(candidate.total_amount - total_amount) < self.total_amount_tol
+            )
+            qty_ok = (
+                self.quantity_tol is not None
+                and abs(candidate.quantity - qty) < self.quantity_tol
+            )
+            return amount_ok or qty_ok
+        return (
+            candidate.quantity == qty
+            and candidate.price == price
+            and candidate.total_amount == total_amount
+        )
+
+
+_EXACT_MATCH_RULE = _ManualMatchRule()
+_EXCHANGE_MATCH_RULE = _ManualMatchRule(total_amount_tol=10.0, quantity_tol=0.01)
+
+
+class _ResolvedTransaction(NamedTuple):
+    """단일 4단계 적재 파이프라인에 전달할 해석 완료 거래 명세."""
+
+    tx_type: str
+    tx_date: datetime.date
+    asset_id: int
+    asset_label: str
+    quantity: float
+    price: float
+    total_amount: float
+    currency: str
+    memo: str
+    external_id: str | None
+    traded_at: str | None
+    match_rule: _ManualMatchRule
+    target_asset_id: int | None = None
+    exchange_rate: float | None = None
+    parent_external_id: str | None = None
 
 
 def _is_valid_domestic_ledger_trade(
@@ -352,27 +486,73 @@ def _is_valid_domestic_ledger_trade(
     return True
 
 
+class KiwoomSyncGateway(Protocol):
+    """키움 거래·원장 동기화에 필요한 외부 게이트웨이 어댑터 인터페이스."""
+
+    @property
+    def accounts_config(self) -> dict[str, dict]:
+        """설정 파일에 등록된 계좌별 인증 설정 맵을 반환합니다."""
+        ...
+
+    async def throttle(self) -> None:
+        """연속 API 호출 사이에 스로틀링 지연을 적용합니다."""
+        ...
+
+    async def get_valid_token(self, account_name: str | None = None) -> str:
+        """계좌명에 대응하는 유효한 접근 토큰을 반환합니다."""
+        ...
+
+    async def get_domestic_executions(
+        self,
+        token: str | None = None,
+    ) -> list[dict]:
+        """국내 주식 당일 체결 내역을 조회합니다."""
+        ...
+
+    async def get_overseas_executions(
+        self,
+        target_date: str | None = None,
+        token: str | None = None,
+    ) -> list[dict]:
+        """미국 주식 체결 내역을 조회합니다."""
+        ...
+
+    async def get_comprehensive_ledger(
+        self,
+        start_dt: str,
+        end_dt: str,
+        token: str | None = None,
+    ) -> list[dict]:
+        """종합거래내역을 연속조회로 수집합니다."""
+        ...
+
+    async def aclose(self) -> None:
+        """내부 통신 리소스를 정리합니다."""
+        ...
+
+
 class KiwoomTransactionService:
     """키움증권 계좌의 당일 체결 내역 및 배당금 입금 내역을 DB에 자동 저장하는 서비스 클래스입니다.
 
-    이 클래원은 키움증권 REST API를 호출하여 최신 거래(매수/매도/배당) 내역을 수집하고,
+    이 클래스는 주입된 키움 게이트웨이 어댑터를 통해 최신 거래(매수/매도/배당/환전) 내역을 수집하고,
     DB의 자산 정보 유효성 검증 및 중복 적재 방지 처리를 수행합니다.
     """
 
-    def __init__(self, request_delay: float = KIWOOM_API_REQUEST_DELAY_SEC):
+    def __init__(
+        self,
+        gateway: KiwoomSyncGateway | None = None,
+        request_delay: float = KIWOOM_API_REQUEST_DELAY_SEC,
+    ):
         """KiwoomTransactionService 인스턴스를 초기화합니다.
 
         Args:
-            request_delay: 연속 API 호출 사이의 스로틀링 지연 시간(초). 기본값 0.25초.
+            gateway: 키움 외부 통신 게이트웨이 어댑터 (미지정 시 AsyncKiwoomClient 기본 생성).
+            request_delay: 기본 게이트웨이 생성 시 사용할 연속 API 호출 스로틀링 지연 시간(초). 기본값 0.25초.
         """
-        self.auth_manager = KiwoomAuthManager()
-        self.base_url = self.auth_manager.base_url if self.auth_manager.base_url else "https://api.kiwoom.com"
-        self.request_delay = request_delay
-
-    async def _throttle(self) -> None:
-        """연속적인 키움 REST API 호출 사이에 지연을 두어 Rate Limit(429) 발생을 방지합니다."""
-        if self.request_delay > 0:
-            await asyncio.sleep(self.request_delay)
+        self._owns_gateway = gateway is None
+        self.gateway: KiwoomSyncGateway = (
+            gateway if gateway is not None else AsyncKiwoomClient(request_delay=request_delay)
+        )
 
     async def sync_transactions(self, db: Session, days: int = 7) -> dict:
         """키움증권 Open API를 통해 거래내역 및 체결내역을 동기화하여 DB에 저장합니다.
@@ -402,25 +582,27 @@ class KiwoomTransactionService:
         unregistered_list = []
         failed_accounts_list = []
 
-        today_str = datetime.date.today().strftime("%Y%m%d")
-        start_date_str = (datetime.date.today() - datetime.timedelta(days=days - 1)).strftime("%Y%m%d")
+        today = datetime.date.today()
+        today_str = today.strftime("%Y%m%d")
+        start_date_str = (today - datetime.timedelta(days=days - 1)).strftime("%Y%m%d")
+        accounts_config = self.gateway.accounts_config
 
         has_called_api = False
-        async with httpx.AsyncClient() as http_client:
+        try:
             for account in accounts:
-                if isinstance(self.auth_manager.accounts_config, dict) and self.auth_manager.accounts_config:
-                    if account.name not in self.auth_manager.accounts_config:
+                if isinstance(accounts_config, dict) and accounts_config:
+                    if account.name not in accounts_config:
                         logger.info(f"계좌 {account.name}은(는) settings.toml에 설정 정보가 없어 자동동기화 대상에서 제외(스킵)합니다.")
                         continue
 
                 if has_called_api:
-                    await self._throttle()
+                    await self.gateway.throttle()
                 has_called_api = True
 
                 logger.info(f"계좌 동기화 시작: {account.name} (ID: {account.id})")
                 try:
                     # 해당 계좌에 대응하는 토큰 발급
-                    token = await self.auth_manager.get_valid_token(account.name)
+                    token = await self.gateway.get_valid_token(account.name)
                 except Exception as e:
                     logger.error(f"계좌 {account.name} 인증 토큰 획득 실패 (동기화 생략): {e}")
                     failed_accounts_list.append({
@@ -435,103 +617,41 @@ class KiwoomTransactionService:
                     # ... 데이터 수집 및 DB 저장 로직 ...
                     if days == 1:
                         # 당일 동기화 (체결요청 + 당일 배당금)
-                        domestic_executions = await self._fetch_domestic_executions(token, client=http_client)
-                        for exe in domestic_executions:
-                            ext_id = exe.get("ord_no") or exe.get("cntr_no")
-                            tm_str = exe.get("cntr_tm") or exe.get("trde_tm") or exe.get("ord_tm")
-                            raw_transactions.append({
-                                "date": datetime.date.today(),
-                                "traded_at": _parse_traded_at(datetime.date.today(), tm_str),
-                                "ticker": exe.get("stk_cd"),
-                                "name": exe.get("stk_nm"),
-                                "type": "BUY" if "매수" in exe.get("io_tp_nm", "") else "SELL",
-                                "quantity": _safe_float(exe.get("cntr_qty")),
-                                "price": _safe_float(exe.get("cntr_pric")),
-                                "currency": "KRW",
-                                "external_id": str(ext_id) if ext_id else None,
-                                "memo": f"키움 자동저장 (체결)"
-                            })
+                        domestic_executions = await self.gateway.get_domestic_executions(token=token)
+                        raw_transactions.extend(_parse_domestic_executions(domestic_executions, today))
 
                         # 미국 주식은 시차(한국 밤~익일 새벽)를 고려하여 어제(T-1)와 오늘(T) 2일치를 조회
-                        for d_offset in OVERSEAS_REALTIME_DAY_OFFSETS:
-                            await self._throttle()
-                            dt_obj = datetime.date.today() - datetime.timedelta(days=d_offset)
-                            dt_str = dt_obj.strftime("%Y%m%d")
-                            overseas_executions = await self._fetch_overseas_executions(token, target_date=dt_str, client=http_client)
-                            for exe in overseas_executions:
-                                qty = _safe_float(exe.get("cntr_qty"))
-                                if qty <= 0:
-                                    continue
-                                slby_nm = exe.get("slby_tp_nm") or exe.get("io_tp_nm") or ""
-                                slby_tp = str(exe.get("slby_tp", ""))
-                                is_buy = "매수" in slby_nm or slby_tp == "2"
-                                price_val = _safe_float(exe.get("cntr_uv") or exe.get("cntr_pric"))
-                                ext_id = exe.get("ord_no") or exe.get("cntr_no")
-                                tm_str = exe.get("cntr_tm") or exe.get("trde_tm") or exe.get("ord_tm")
+                        raw_transactions.extend(
+                            await self._collect_overseas_transactions(
+                                token, today, OVERSEAS_REALTIME_DAY_OFFSETS, is_retroactive=False
+                            )
+                        )
 
-                                raw_transactions.append({
-                                    "date": dt_obj,
-                                    "traded_at": _parse_traded_at(dt_obj, tm_str),
-                                    "ticker": exe.get("stk_cd"),
-                                    "name": exe.get("frgn_stk_nm") or exe.get("stk_nm"),
-                                    "type": "BUY" if is_buy else "SELL",
-                                    "quantity": qty,
-                                    "price": price_val,
-                                    "total_amount": qty * price_val,
-                                    "currency": "USD",
-                                    "external_id": str(ext_id) if ext_id else None,
-                                    "memo": f"키움 자동저장 (해외체결)"
-                                })
-
-                        await self._throttle()
-                        daily_ledger = await self._fetch_comprehensive_ledger(token, today_str, today_str, client=http_client)
+                        await self.gateway.throttle()
+                        daily_ledger = await self.gateway.get_comprehensive_ledger(today_str, today_str, token=token)
                         raw_transactions.extend(self._parse_ledger_entries(daily_ledger, is_retroactive=False))
                     else:
-                        ledger_data = await self._fetch_comprehensive_ledger(token, start_date_str, today_str, client=http_client)
+                        ledger_data = await self.gateway.get_comprehensive_ledger(start_date_str, today_str, token=token)
                         raw_transactions.extend(self._parse_ledger_entries(ledger_data, is_retroactive=True))
 
-                        for d in range(days):
-                            await self._throttle()
-                            dt_obj = datetime.date.today() - datetime.timedelta(days=d)
-                            dt_str = dt_obj.strftime("%Y%m%d")
-                            overseas_exes = await self._fetch_overseas_executions(token, target_date=dt_str, client=http_client)
-                            for exe in overseas_exes:
-                                qty = _safe_float(exe.get("cntr_qty"))
-                                if qty <= 0:
-                                    continue
-                                slby_nm = exe.get("slby_tp_nm") or exe.get("io_tp_nm") or ""
-                                slby_tp = str(exe.get("slby_tp", ""))
-                                is_buy = "매수" in slby_nm or slby_tp == "2"
-                                price_val = _safe_float(exe.get("cntr_uv") or exe.get("cntr_pric"))
-                                ext_id = exe.get("ord_no") or exe.get("cntr_no")
-                                tm_str = exe.get("cntr_tm") or exe.get("trde_tm") or exe.get("ord_tm")
-
-                                raw_transactions.append({
-                                    "date": dt_obj,
-                                    "traded_at": _parse_traded_at(dt_obj, tm_str),
-                                    "ticker": exe.get("stk_cd"),
-                                    "name": exe.get("frgn_stk_nm") or exe.get("stk_nm"),
-                                    "type": "BUY" if is_buy else "SELL",
-                                    "quantity": qty,
-                                    "price": price_val,
-                                    "total_amount": qty * price_val,
-                                    "currency": "USD",
-                                    "external_id": str(ext_id) if ext_id else None,
-                                    "memo": f"키움 자동저장 (해외체결 소급)"
-                                })
+                        raw_transactions.extend(
+                            await self._collect_overseas_transactions(
+                                token, today, range(days), is_retroactive=True
+                            )
+                        )
 
                     # 소급 국내 매매 교차 중복 사전 판별 (1단계 external_id 선필터링 + 2단계 그룹 합계/1:1 소비 가드)
                     cross_source_skip_indices = _find_cross_source_duplicate_indices(
                         db, account.id, raw_transactions
                     )
 
-                    # DB 적재 및 검증 처리
+                    # DB 적재 및 검증 처리 (일반·환전 단일 4단계 파이프라인)
                     success_count = 0
-                    seen_ext_ids = set()
+                    seen_ext_ids: set[str] = set()
                     # 기존 DB에 이미 존재해 스킵된 부모 INTEREST와 이번 배치에서 적재·매칭된 부모 INTEREST를 추적해
                     # 과거 배당 소급 조회 시 파생 TAX 이중 차감을 방지합니다.
-                    skipped_parent_ext_ids = set()
-                    handled_parent_ext_ids = set()
+                    skipped_parent_ext_ids: set[str] = set()
+                    handled_parent_ext_ids: set[str] = set()
                     for idx, tx_data in enumerate(raw_transactions):
                         ext_id = tx_data.get("external_id")
                         if ext_id:
@@ -543,145 +663,19 @@ class KiwoomTransactionService:
                         if idx in cross_source_skip_indices:
                             continue
 
-                        if tx_data["type"] == "EXCHANGE":
-                            if self._sync_exchange_transaction(db, account, tx_data, unregistered_list, synced_list):
-                                success_count += 1
+                        resolved = self._resolve_transaction(db, tx_data, unregistered_list)
+                        if resolved is None:
                             continue
 
-                        ticker = normalize_ticker(tx_data.get("ticker"))
-                        if not ticker:
-                            continue
-
-                        asset = db.query(Asset).filter(Asset.ticker == ticker).first()
-                        if not asset:
-                            unregistered_list.append({
-                                "ticker": ticker,
-                                "name": tx_data["name"],
-                                "type": tx_data["type"],
-                                "quantity": tx_data["quantity"],
-                                "price": tx_data["price"],
-                                "total_amount": tx_data.get("total_amount", tx_data["price"]),
-                                "currency": tx_data.get("currency", "USD" if asset and asset.country == "US" else "KRW"),
-                                "traded_at": tx_data.get("traded_at")
-                            })
-                            logger.warning(f"미등록 자산 발견으로 저장 생략: {ticker} ({tx_data['name']})")
-                            continue
-
-                        if asset.country == "US" and tx_data["type"] not in ["TAX"]:
-                            tx_data["currency"] = "USD"
-
-                        total_amt = tx_data.get("total_amount")
-                        if total_amt is None:
-                            total_amt = tx_data["quantity"] * tx_data["price"] if tx_data["type"] in ["BUY", "SELL"] else tx_data["price"]
-
-                        parent_ext_id = tx_data.get("parent_external_id")
-                        if parent_ext_id:
-                            if parent_ext_id in skipped_parent_ext_ids:
-                                logger.info(
-                                    f"부모 배당·분배금({parent_ext_id})이 이미 존재하여 스킵되었으므로 파생 배당세 저장 스킵: {asset.name} ({ext_id})"
-                                )
-                                continue
-                            if parent_ext_id not in handled_parent_ext_ids and _find_existing_by_external_id(
-                                db, account.id, asset.id, tx_data["date"], parent_ext_id, tx_type="INTEREST"
-                            ):
-                                logger.info(
-                                    f"DB에 부모 배당·분배금({parent_ext_id})이 이미 존재하므로 파생 배당세 저장 스킵: {asset.name} ({ext_id})"
-                                )
-                                continue
-
-                        # 1) 동일 체결번호(external_id)가 이미 DB에 존재하는 경우 -> 100% 중복 스킵
-                        if ext_id:
-                            exists_by_ext_id = _find_existing_by_external_id(
-                                db, account.id, asset.id, tx_data["date"], ext_id
-                            )
-                            if exists_by_ext_id:
-                                if tx_data["type"] == "INTEREST" and exists_by_ext_id.type == "INTEREST":
-                                    skipped_parent_ext_ids.add(ext_id)
-                                logger.info(f"이미 존재(체결번호 중복)하여 저장 스킵: {asset.name} ({ext_id})")
-                                continue
-
-                        # 2) 수동 입력 거래중 1:1 매칭 가능한 건(external_id가 NULL인 MANUAL 거래) 찾기
-                        manual_candidates = db.query(Transaction).filter(
-                            Transaction.account_id == account.id,
-                            Transaction.asset_id == asset.id,
-                            Transaction.transaction_date == tx_data["date"],
-                            Transaction.type == tx_data["type"],
-                            Transaction.source == "MANUAL",
-                            Transaction.external_id.is_(None)
-                        ).all()
-
-                        manual_tx = next(
-                            (
-                                m for m in manual_candidates
-                                if m.quantity == tx_data["quantity"]
-                                and m.price == tx_data["price"]
-                                and m.total_amount == total_amt
-                            ),
-                            None
-                        )
-
-                        if manual_tx:
-                            manual_tx.external_id = ext_id
-                            manual_tx.source = "AUTO_KIWOOM"
-                            if tx_data["type"] == "INTEREST" and ext_id:
-                                handled_parent_ext_ids.add(ext_id)
+                        if self._persist_transaction(
+                            db,
+                            account,
+                            resolved,
+                            synced_list,
+                            skipped_parent_ext_ids,
+                            handled_parent_ext_ids,
+                        ):
                             success_count += 1
-                            synced_list.append({
-                                "type": tx_data["type"],
-                                "asset_name": asset.name,
-                                "quantity": tx_data["quantity"],
-                                "price": tx_data["price"],
-                                "total_amount": total_amt,
-                                "currency": tx_data["currency"],
-                                "is_manual_matched": True,
-                                "traded_at": tx_data.get("traded_at")
-                            })
-                            logger.info(f"기존 수동 거래와 키움 체결 매칭 완료: {asset.name} ({ext_id})")
-                            continue
-
-                        # 3) external_id도 없고 수동 거래 매칭 대상도 없는 경우: 단순 중복 체크
-                        if not ext_id:
-                            exists_legacy = db.query(Transaction).filter(
-                                Transaction.account_id == account.id,
-                                Transaction.asset_id == asset.id,
-                                Transaction.transaction_date == tx_data["date"],
-                                Transaction.type == tx_data["type"],
-                                Transaction.quantity == tx_data["quantity"],
-                                Transaction.price == tx_data["price"],
-                                Transaction.total_amount == total_amt
-                            ).first()
-                            if exists_legacy:
-                                logger.info(f"이미 존재하는 거래내역으로 저장 스킵: {asset.name} ({tx_data['date']})")
-                                continue
-
-                        # 4) 신규 거래 적재(Insert)
-                        new_tx = Transaction(
-                            account_id=account.id,
-                            asset_id=asset.id,
-                            transaction_date=tx_data["date"],
-                            type=tx_data["type"],
-                            quantity=tx_data["quantity"],
-                            price=tx_data["price"],
-                            total_amount=total_amt,
-                            currency=tx_data["currency"],
-                            memo=tx_data["memo"],
-                            source="AUTO_KIWOOM",
-                            external_id=ext_id
-                        )
-                        db.add(new_tx)
-                        if tx_data["type"] == "INTEREST" and ext_id:
-                            handled_parent_ext_ids.add(ext_id)
-                        success_count += 1
-                        synced_list.append({
-                            "type": tx_data["type"],
-                            "asset_name": asset.name,
-                            "quantity": tx_data["quantity"],
-                            "price": tx_data["price"],
-                            "total_amount": total_amt,
-                            "currency": tx_data["currency"],
-                            "is_manual_matched": False,
-                            "traded_at": tx_data.get("traded_at")
-                        })
 
                     if success_count > 0:
                         db.commit()
@@ -696,6 +690,9 @@ class KiwoomTransactionService:
                         "error": str(e)
                     })
                     continue
+        finally:
+            if self._owns_gateway:
+                await self.gateway.aclose()
 
         return {
             "status": "success",
@@ -706,139 +703,267 @@ class KiwoomTransactionService:
             "failed_accounts": failed_accounts_list
         }
 
-    def _sync_exchange_transaction(
+    async def _collect_overseas_transactions(
+        self,
+        token: str,
+        today: datetime.date,
+        day_offsets: list[int] | range,
+        is_retroactive: bool,
+    ) -> list[dict]:
+        """지정된 일자 오프셋 목록을 순회하며 해외 체결 내역을 수집·정규화합니다."""
+        collected: list[dict] = []
+        for offset in day_offsets:
+            await self.gateway.throttle()
+            dt_obj = today - datetime.timedelta(days=offset)
+            executions = await self.gateway.get_overseas_executions(
+                target_date=dt_obj.strftime("%Y%m%d"),
+                token=token,
+            )
+            collected.extend(
+                _parse_overseas_executions(executions, dt_obj, is_retroactive=is_retroactive)
+            )
+        return collected
+
+    @staticmethod
+    def _build_synced_record(resolved: _ResolvedTransaction, is_manual_matched: bool) -> dict:
+        """동기화 결과 응답용 단일 거래 요약 딕셔너리를 생성합니다."""
+        return {
+            "type": resolved.tx_type,
+            "asset_name": resolved.asset_label,
+            "quantity": resolved.quantity,
+            "price": resolved.price,
+            "total_amount": resolved.total_amount,
+            "currency": resolved.currency,
+            "is_manual_matched": is_manual_matched,
+            "traded_at": resolved.traded_at,
+        }
+
+    def _resolve_transaction(
+        self,
+        db: Session,
+        tx_data: dict,
+        unregistered_list: list,
+    ) -> _ResolvedTransaction | None:
+        """원시 거래 딕셔너리의 자산을 조회하고 4단계 적재 파이프라인 입력 명세로 변환합니다.
+
+        미등록 자산은 unregistered_list에 누적하고 None을 반환합니다.
+        """
+        if tx_data["type"] == "EXCHANGE":
+            source_ticker = normalize_ticker(tx_data.get("source_ticker"))
+            target_ticker = normalize_ticker(tx_data.get("target_ticker"))
+            source_asset = db.query(Asset).filter(Asset.ticker == source_ticker).first()
+            target_asset = db.query(Asset).filter(Asset.ticker == target_ticker).first()
+            if not source_asset or not target_asset:
+                missing_ticker = source_ticker if not source_asset else target_ticker
+                unregistered_list.append({
+                    "ticker": missing_ticker,
+                    "name": tx_data.get("name", "환전 예수금"),
+                    "type": "EXCHANGE",
+                    "quantity": tx_data["quantity"],
+                    "price": tx_data["price"],
+                    "total_amount": tx_data["total_amount"],
+                    "currency": tx_data["currency"],
+                    "traded_at": tx_data.get("traded_at"),
+                })
+                logger.warning(f"환전 필수 현금 자산 미등록으로 저장 생략: {source_ticker} -> {target_ticker}")
+                return None
+
+            return _ResolvedTransaction(
+                tx_type="EXCHANGE",
+                tx_date=tx_data["date"],
+                asset_id=source_asset.id,
+                target_asset_id=target_asset.id,
+                asset_label=f"{source_asset.name} ➔ {target_asset.name}",
+                quantity=tx_data["quantity"],
+                price=tx_data["price"],
+                total_amount=tx_data["total_amount"],
+                currency=tx_data["currency"],
+                exchange_rate=tx_data.get("exchange_rate"),
+                memo=tx_data["memo"],
+                external_id=tx_data.get("external_id"),
+                traded_at=tx_data.get("traded_at"),
+                match_rule=_EXCHANGE_MATCH_RULE,
+            )
+
+        ticker = normalize_ticker(tx_data.get("ticker"))
+        if not ticker:
+            return None
+
+        asset = db.query(Asset).filter(Asset.ticker == ticker).first()
+        if not asset:
+            unregistered_list.append({
+                "ticker": ticker,
+                "name": tx_data["name"],
+                "type": tx_data["type"],
+                "quantity": tx_data["quantity"],
+                "price": tx_data["price"],
+                "total_amount": tx_data.get("total_amount", tx_data["price"]),
+                "currency": tx_data.get("currency", "KRW"),
+                "traded_at": tx_data.get("traded_at"),
+            })
+            logger.warning(f"미등록 자산 발견으로 저장 생략: {ticker} ({tx_data['name']})")
+            return None
+
+        currency = tx_data.get("currency", "KRW")
+        if asset.country == "US" and tx_data["type"] != "TAX":
+            currency = "USD"
+
+        total_amt = tx_data.get("total_amount")
+        if total_amt is None:
+            total_amt = (
+                tx_data["quantity"] * tx_data["price"]
+                if tx_data["type"] in ("BUY", "SELL")
+                else tx_data["price"]
+            )
+
+        return _ResolvedTransaction(
+            tx_type=tx_data["type"],
+            tx_date=tx_data["date"],
+            asset_id=asset.id,
+            asset_label=asset.name,
+            quantity=tx_data["quantity"],
+            price=tx_data["price"],
+            total_amount=total_amt,
+            currency=currency,
+            memo=tx_data["memo"],
+            external_id=tx_data.get("external_id"),
+            traded_at=tx_data.get("traded_at"),
+            match_rule=_EXACT_MATCH_RULE,
+            parent_external_id=tx_data.get("parent_external_id"),
+        )
+
+    def _persist_transaction(
         self,
         db: Session,
         account: Account,
-        tx_data: dict,
-        unregistered_list: list,
-        synced_list: list
+        resolved: _ResolvedTransaction,
+        synced_list: list,
+        skipped_parent_ext_ids: set[str],
+        handled_parent_ext_ids: set[str],
     ) -> bool:
-        """개별 환전(EXCHANGE) 트랜잭션의 유효성 검증, 중복 검사 및 DB 저장을 처리합니다.
+        """단일 4단계 파이프라인(외부ID 중복·수동매칭·레거시 중복·신규 적재)으로 거래를 DB에 반영합니다.
 
         Args:
-            db (Session): SQLAlchemy 세션
-            account (Account): 동기화 대상 계좌
-            tx_data (dict): 파싱된 환전 거래 딕셔너리
-            unregistered_list (list): 미등록 자산 목록 누적 리스트
-            synced_list (list): 동기화 성공 내역 누적 리스트
+            db (Session): SQLAlchemy 세션.
+            account (Account): 동기화 대상 계좌.
+            resolved (_ResolvedTransaction): 해석 완료된 거래 명세.
+            synced_list (list): 동기화 성공 내역 누적 리스트.
+            skipped_parent_ext_ids (set[str]): 기존 DB에 존재해 스킵된 부모 배당 external_id 집합.
+            handled_parent_ext_ids (set[str]): 이번 배치에서 적재·매칭된 부모 배당 external_id 집합.
 
         Returns:
-            bool: 신규 적재 또는 기존 수동 거래 매칭 성공 여부
+            bool: 신규 적재 또는 기존 수동 거래 매칭 성공 여부.
         """
-        source_ticker = normalize_ticker(tx_data.get("source_ticker"))
-        target_ticker = normalize_ticker(tx_data.get("target_ticker"))
-        source_asset = db.query(Asset).filter(Asset.ticker == source_ticker).first()
-        target_asset = db.query(Asset).filter(Asset.ticker == target_ticker).first()
+        ext_id = resolved.external_id
+        is_exchange = resolved.tx_type == "EXCHANGE"
+        is_interest = resolved.tx_type == "INTEREST"
 
-        if not source_asset or not target_asset:
-            missing_name = source_ticker if not source_asset else target_ticker
-            unregistered_list.append({
-                "ticker": missing_name,
-                "name": tx_data.get("name", "환전 예수금"),
-                "type": "EXCHANGE",
-                "quantity": tx_data["quantity"],
-                "price": tx_data["price"],
-                "total_amount": tx_data["total_amount"],
-                "currency": tx_data["currency"],
-                "traded_at": tx_data.get("traded_at")
-            })
-            logger.warning(f"환전 필수 현금 자산 미등록으로 저장 생략: {source_ticker} -> {target_ticker}")
-            return False
-
-        ext_id = tx_data.get("external_id")
-
-        # 1) 동일 거래번호(external_id) 중복 체크
-        if ext_id:
-            candidate_ids = _get_candidate_external_ids(ext_id, tx_data["date"])
-            exists_by_ext_id = db.query(Transaction).filter(
-                Transaction.account_id == account.id,
-                Transaction.type == "EXCHANGE",
-                Transaction.transaction_date == tx_data["date"],
-                Transaction.external_id.in_(candidate_ids)
-            ).first()
-            if exists_by_ext_id:
-                logger.info(f"이미 존재(환전 거래번호 중복)하여 저장 스킵: {ext_id}")
+        if resolved.parent_external_id:
+            if resolved.parent_external_id in skipped_parent_ext_ids:
+                logger.info(
+                    f"부모 배당·분배금({resolved.parent_external_id})이 이미 존재하여 스킵되었으므로 "
+                    f"파생 배당세 저장 스킵: {resolved.asset_label} ({ext_id})"
+                )
+                return False
+            if resolved.parent_external_id not in handled_parent_ext_ids and _find_existing_by_external_id(
+                db,
+                account.id,
+                resolved.asset_id,
+                resolved.tx_date,
+                resolved.parent_external_id,
+                tx_type="INTEREST",
+            ):
+                logger.info(
+                    f"DB에 부모 배당·분배금({resolved.parent_external_id})이 이미 존재하므로 "
+                    f"파생 배당세 저장 스킵: {resolved.asset_label} ({ext_id})"
+                )
                 return False
 
-        # 2) 수동 입력 환전 거래 중 1:1 매칭 가능한 건 찾기
-        manual_candidates = db.query(Transaction).filter(
+        # 1) 동일 외부 식별자(external_id) 중복 체크
+        if ext_id:
+            exists_by_ext_id = _find_existing_by_external_id(
+                db,
+                account.id,
+                None if is_exchange else resolved.asset_id,
+                resolved.tx_date,
+                ext_id,
+                tx_type="EXCHANGE" if is_exchange else None,
+            )
+            if exists_by_ext_id:
+                if is_interest and exists_by_ext_id.type == "INTEREST":
+                    skipped_parent_ext_ids.add(ext_id)
+                logger.info(
+                    f"이미 존재({'환전 거래번호' if is_exchange else '체결번호'} 중복)하여 저장 스킵: "
+                    f"{resolved.asset_label} ({ext_id})"
+                )
+                return False
+
+        # 2) 수동 입력 거래(MANUAL, external_id IS NULL) 1:1 매칭
+        manual_query = db.query(Transaction).filter(
             Transaction.account_id == account.id,
-            Transaction.asset_id == source_asset.id,
-            Transaction.target_asset_id == target_asset.id,
-            Transaction.transaction_date == tx_data["date"],
-            Transaction.type == "EXCHANGE",
+            Transaction.asset_id == resolved.asset_id,
+            Transaction.transaction_date == resolved.tx_date,
+            Transaction.type == resolved.tx_type,
             Transaction.source == "MANUAL",
-            Transaction.external_id.is_(None)
-        ).all()
+            Transaction.external_id.is_(None),
+        )
+        if resolved.target_asset_id is not None:
+            manual_query = manual_query.filter(Transaction.target_asset_id == resolved.target_asset_id)
 
         manual_tx = next(
             (
-                m for m in manual_candidates
-                if abs(m.total_amount - tx_data["total_amount"]) < 10.0
-                or abs(m.quantity - tx_data["quantity"]) < 0.01
+                m for m in manual_query.all()
+                if resolved.match_rule.matches(m, resolved.quantity, resolved.price, resolved.total_amount)
             ),
-            None
+            None,
         )
-
         if manual_tx:
             manual_tx.external_id = ext_id
             manual_tx.source = "AUTO_KIWOOM"
-            synced_list.append({
-                "type": "EXCHANGE",
-                "asset_name": f"{source_asset.name} ➔ {target_asset.name}",
-                "quantity": tx_data["quantity"],
-                "price": tx_data["price"],
-                "total_amount": tx_data["total_amount"],
-                "currency": tx_data["currency"],
-                "is_manual_matched": True,
-                "traded_at": tx_data.get("traded_at")
-            })
-            logger.info(f"기존 수동 환전 거래와 키움 체결 매칭 완료: {ext_id}")
+            if is_interest and ext_id:
+                handled_parent_ext_ids.add(ext_id)
+            synced_list.append(self._build_synced_record(resolved, is_manual_matched=True))
+            logger.info(f"기존 수동 거래와 키움 체결 매칭 완료: {resolved.asset_label} ({ext_id})")
             return True
 
-        # 3) external_id 없고 수동 매칭 대상도 없는 경우 단순 중복 체크
+        # 3) external_id 없고 수동 매칭 대상도 없는 경우 레거시 단순 중복 체크
         if not ext_id:
-            exists_legacy = db.query(Transaction).filter(
+            legacy_query = db.query(Transaction).filter(
                 Transaction.account_id == account.id,
-                Transaction.asset_id == source_asset.id,
-                Transaction.target_asset_id == target_asset.id,
-                Transaction.transaction_date == tx_data["date"],
-                Transaction.type == "EXCHANGE",
-                Transaction.quantity == tx_data["quantity"],
-                Transaction.total_amount == tx_data["total_amount"]
-            ).first()
-            if exists_legacy:
-                logger.info(f"이미 존재하는 환전 거래로 저장 스킵: {tx_data['date']}")
+                Transaction.asset_id == resolved.asset_id,
+                Transaction.transaction_date == resolved.tx_date,
+                Transaction.type == resolved.tx_type,
+                Transaction.quantity == resolved.quantity,
+                Transaction.total_amount == resolved.total_amount,
+            )
+            if resolved.target_asset_id is not None:
+                legacy_query = legacy_query.filter(Transaction.target_asset_id == resolved.target_asset_id)
+            else:
+                legacy_query = legacy_query.filter(Transaction.price == resolved.price)
+            if legacy_query.first():
+                logger.info(f"이미 존재하는 거래내역으로 저장 스킵: {resolved.asset_label} ({resolved.tx_date})")
                 return False
 
-        # 4) 신규 환전 거래 생성
+        # 4) 신규 거래 적재(Insert)
         new_tx = Transaction(
             account_id=account.id,
-            asset_id=source_asset.id,
-            target_asset_id=target_asset.id,
-            transaction_date=tx_data["date"],
-            type="EXCHANGE",
-            quantity=tx_data["quantity"],
-            price=tx_data["price"],
-            total_amount=tx_data["total_amount"],
-            currency=tx_data["currency"],
-            exchange_rate=tx_data.get("exchange_rate"),
-            memo=tx_data["memo"],
+            asset_id=resolved.asset_id,
+            target_asset_id=resolved.target_asset_id,
+            transaction_date=resolved.tx_date,
+            type=resolved.tx_type,
+            quantity=resolved.quantity,
+            price=resolved.price,
+            total_amount=resolved.total_amount,
+            currency=resolved.currency,
+            exchange_rate=resolved.exchange_rate,
+            memo=resolved.memo,
             source="AUTO_KIWOOM",
-            external_id=ext_id
+            external_id=ext_id,
         )
         db.add(new_tx)
-        synced_list.append({
-            "type": "EXCHANGE",
-            "asset_name": f"{source_asset.name} ➔ {target_asset.name}",
-            "quantity": tx_data["quantity"],
-            "price": tx_data["price"],
-            "total_amount": tx_data["total_amount"],
-            "currency": tx_data["currency"],
-            "is_manual_matched": False,
-            "traded_at": tx_data.get("traded_at")
-        })
+        if is_interest and ext_id:
+            handled_parent_ext_ids.add(ext_id)
+        synced_list.append(self._build_synced_record(resolved, is_manual_matched=False))
         return True
 
     def _parse_ledger_entries(self, ledger_entries: list, is_retroactive: bool = False) -> list:
@@ -1013,184 +1138,3 @@ class KiwoomTransactionService:
                 })
 
         return raw_txs
-
-    async def _post_api_with_headers(
-        self,
-        url: str,
-        headers: dict,
-        payload: dict,
-        client: httpx.AsyncClient | None = None
-    ) -> tuple[dict, dict[str, str]]:
-        """키움 API POST 요청을 수행하고 응답 JSON과 정규화된 헤더를 함께 반환합니다.
-
-        Args:
-            url (str): API 엔드포인트 URL
-            headers (dict): 요청 헤더
-            payload (dict): 요청 바디 (JSON)
-            client (httpx.AsyncClient | None, optional): 재사용할 HTTP 클라이언트. 기본값 None.
-
-        Returns:
-            tuple[dict, dict[str, str]]: (파싱된 JSON 응답, 소문자 키 응답 헤더 딕셔너리)
-        """
-        api_id = headers.get("api-id", "")
-        auth_header = headers.get("authorization", "")
-        token = auth_header.replace("Bearer ", "", 1) if auth_header.startswith("Bearer ") else auth_header
-        extra_headers = {
-            k: v for k, v in headers.items()
-            if k.lower() not in ("content-type", "api-id", "authorization")
-        }
-
-        kiwoom_client = AsyncKiwoomClient(
-            auth_manager=self.auth_manager,
-            http_client=client,
-            base_url=self.base_url,
-        )
-        try:
-            return await kiwoom_client.post_with_headers(
-                url,
-                api_id=api_id,
-                payload=payload,
-                token=token,
-                extra_headers=extra_headers or None,
-                timeout=15.0,
-                max_attempts=3,
-            )
-        finally:
-            if client is None:
-                await kiwoom_client.aclose()
-
-    async def _post_api(
-        self,
-        url: str,
-        headers: dict,
-        payload: dict,
-        client: httpx.AsyncClient | None = None
-    ) -> dict:
-        """키움 API POST 요청을 단일 비동기 키움 클라이언트를 통해 수행합니다.
-
-        Args:
-            url (str): API 엔드포인트 URL
-            headers (dict): 요청 헤더
-            payload (dict): 요청 바디 (JSON)
-            client (httpx.AsyncClient | None, optional): 재사용할 HTTP 클라이언트. 기본값 None.
-
-        Returns:
-            dict: 파싱된 JSON 응답 딕셔너리
-        """
-        data, _ = await self._post_api_with_headers(url, headers=headers, payload=payload, client=client)
-        return data
-
-    async def _fetch_domestic_executions(self, token: str, client: httpx.AsyncClient | None = None) -> list:
-        """국내 주식 당일 체결 내역을 조회합니다 (ka10076)."""
-        url = f"{self.base_url}/api/dostk/acnt"
-        headers = {
-            "Content-Type": "application/json;charset=UTF-8",
-            "api-id": "ka10076",
-            "authorization": f"Bearer {token}"
-        }
-        payload = {
-            "qry_tp": "0",   # 전체
-            "sell_tp": "0",  # 전체
-            "stex_tp": "0"   # 통합
-        }
-        data = await self._post_api(url, headers=headers, payload=payload, client=client)
-        if data.get("return_code") in [0, "0"]:
-            return data.get("cntr", [])
-        return []
-
-    async def _fetch_overseas_executions(
-        self,
-        token: str,
-        target_date: str | None = None,
-        client: httpx.AsyncClient | None = None
-    ) -> list:
-        """미국 주식 체결 내역을 조회합니다 (ust21510).
-        
-        Args:
-            token (str): Bearer 인증 토큰
-            target_date (str | None, optional): 조회일자 (YYYYMMDD 형식). 생략 시 당일 체결 조회.
-            client (httpx.AsyncClient | None, optional): 재사용할 HTTP 비동기 클라이언트
-        """
-        url = f"{self.base_url}/api/us/acnt"
-        headers = {
-            "Content-Type": "application/json;charset=UTF-8",
-            "api-id": "ust21510",
-            "authorization": f"Bearer {token}"
-        }
-        payload = {
-            "qry_tp": "0",  # 전체
-            "sell_tp": "0"  # 전체
-        }
-        if target_date:
-            payload["ord_dt"] = target_date
-
-        data = await self._post_api(url, headers=headers, payload=payload, client=client)
-        if data.get("return_code") in [0, "0"]:
-            return data.get("result_list", [])
-        return []
-
-    async def _fetch_comprehensive_ledger(
-        self,
-        token: str,
-        start_dt: str,
-        end_dt: str,
-        client: httpx.AsyncClient | None = None,
-        max_pages: int = 20,
-    ) -> list:
-        """종합거래내역을 연속조회(cont-yn/next-key)로 모두 수집합니다 (kt00015).
-
-        Args:
-            token (str): Bearer 인증 토큰.
-            start_dt (str): 조회 시작일자 (YYYYMMDD).
-            end_dt (str): 조회 종료일자 (YYYYMMDD).
-            client (httpx.AsyncClient | None, optional): 재사용할 HTTP 비동기 클라이언트.
-            max_pages (int, optional): 무한루프 방지용 최대 페이지 상한. 기본값 20.
-
-        Returns:
-            list: 모든 페이지에서 순서대로 병합된 trst_ovrl_trde_prps_array 항목 리스트.
-        """
-        url = f"{self.base_url}/api/dostk/acnt"
-        payload = {
-            "strt_dt": start_dt,
-            "end_dt": end_dt,
-            "tp": "0",             # 전체
-            "gds_tp": "0",         # 전체
-            "dmst_stex_tp": "%",   # 전체
-            "qry_sort_tp": "2"     # 과거거래순
-        }
-
-        entries: list = []
-        cont_yn = "N"
-        next_key = ""
-
-        for page in range(max_pages):
-            if page > 0:
-                await self._throttle()
-
-            headers = {
-                "Content-Type": "application/json;charset=UTF-8",
-                "api-id": "kt00015",
-                "authorization": f"Bearer {token}",
-                "cont-yn": cont_yn,
-                "next-key": next_key,
-            }
-            data, res_headers = await self._post_api_with_headers(
-                url,
-                headers=headers,
-                payload=payload,
-                client=client,
-            )
-            if data.get("return_code") not in [0, "0"]:
-                break
-
-            entries.extend(data.get("trst_ovrl_trde_prps_array") or [])
-
-            res_cont_yn = res_headers.get("cont-yn", "")
-            res_next_key = res_headers.get("next-key", "")
-            if res_cont_yn != "Y" or not res_next_key.strip():
-                break
-
-            cont_yn = "Y"
-            next_key = res_next_key
-
-        return entries

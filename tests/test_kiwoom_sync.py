@@ -15,7 +15,7 @@ from src.backend.services.kiwoom_sync_service import (
 def mock_sync_throttle_sleep():
     """동기화 테스트 중 스로틀링 대기로 인한 시간 지연을 방지하고 호출 횟수를 검증합니다."""
     with patch(
-        "src.backend.services.kiwoom_sync_service.asyncio.sleep",
+        "src.kiwoom.client.asyncio.sleep",
         new_callable=AsyncMock,
     ) as mock_sleep:
         yield mock_sleep
@@ -101,7 +101,7 @@ def setup_test_data(db_session: Session):
     }
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_transactions_multi_accounts(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -250,17 +250,17 @@ async def test_sync_transactions_api_endpoint(mock_sync, client):
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager.get_valid_token")
-async def test_sync_transactions_account_failure_reporting(mock_get_token, setup_test_data, db_session: Session):
+@patch("src.kiwoom.auth.KiwoomAuthManager")
+async def test_sync_transactions_account_failure_reporting(mock_auth_class, setup_test_data, db_session: Session):
     """특정 계좌 동기화 중 예외 발생 시 failed_accounts 목록에 담겨 반환되는지 검증합니다."""
-    # 토큰 발급 시 예외 발생시킴
-    mock_get_token.side_effect = Exception("인증 토큰 오류 발생")
-
-    service = KiwoomTransactionService()
-    service.auth_manager.accounts_config = {
+    mock_auth = mock_auth_class.return_value
+    mock_auth.accounts_config = {
         "5526-9093": {"app_key": "k1", "secret_key": "s1"},
         "6066-7729": {"app_key": "k2", "secret_key": "s2"}
     }
+    mock_auth.get_valid_token = AsyncMock(side_effect=Exception("인증 토큰 오류 발생"))
+
+    service = KiwoomTransactionService()
     result = await service.sync_transactions(db_session, days=1)
 
     assert result["status"] == "success"
@@ -271,7 +271,7 @@ async def test_sync_transactions_account_failure_reporting(mock_get_token, setup
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 async def test_sync_transactions_skips_unconfigured_accounts(
     mock_auth_class, db_session: Session, setup_test_data
 ):
@@ -300,9 +300,9 @@ async def test_sync_transactions_skips_unconfigured_accounts(
 
     service = KiwoomTransactionService()
 
-    with patch.object(service, "_fetch_domestic_executions", new_callable=AsyncMock, return_value=[]), \
-         patch.object(service, "_fetch_overseas_executions", new_callable=AsyncMock, return_value=[]), \
-         patch.object(service, "_fetch_comprehensive_ledger", new_callable=AsyncMock, return_value=[]):
+    with patch.object(service.gateway, "get_domestic_executions", new_callable=AsyncMock, return_value=[]), \
+         patch.object(service.gateway, "get_overseas_executions", new_callable=AsyncMock, return_value=[]), \
+         patch.object(service.gateway, "get_comprehensive_ledger", new_callable=AsyncMock, return_value=[]):
         result = await service.sync_transactions(db_session, days=1)
 
     # 6106-8763은 failed_accounts에 포함되지 않아야 함
@@ -317,7 +317,7 @@ async def test_sync_transactions_skips_unconfigured_accounts(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_with_a_prefix_ticker(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -366,7 +366,7 @@ async def test_sync_with_a_prefix_ticker(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_binding_manual_transaction(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -435,7 +435,7 @@ async def test_sync_binding_manual_transaction(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_split_executions(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -497,7 +497,7 @@ async def test_sync_split_executions(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_transactions_traded_at_field(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -612,7 +612,7 @@ def test_parse_traded_at_helper():
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_overseas_dividend_and_tax(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -698,7 +698,7 @@ async def test_sync_overseas_dividend_and_tax(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_exchange_transaction_with_settlement(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -780,7 +780,7 @@ async def test_sync_exchange_transaction_with_settlement(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_exchange_transaction_manual_match(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -873,7 +873,7 @@ async def test_sync_exchange_transaction_manual_match(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_exchange_transaction_sell_usd(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -942,7 +942,7 @@ async def test_sync_exchange_transaction_sell_usd(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_overseas_executions_days_1_includes_yesterday(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -1026,7 +1026,7 @@ async def test_sync_overseas_executions_days_1_includes_yesterday(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_exchange_transactions_different_dates_same_trde_no(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -1099,7 +1099,7 @@ async def test_sync_exchange_transactions_different_dates_same_trde_no(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_exchange_legacy_external_id_backward_compatibility(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -1176,7 +1176,7 @@ async def test_sync_exchange_legacy_external_id_backward_compatibility(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_dividend_different_dates_and_legacy_compatibility(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -1271,7 +1271,7 @@ async def test_sync_dividend_different_dates_and_legacy_compatibility(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_overseas_stock_ignored_from_ledger_only_us_api_saved(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -1372,7 +1372,7 @@ async def test_sync_retroactive_overseas_stock_ignored_from_ledger_only_us_api_s
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_filters_foreign_or_zero_amount_variations(
     mock_post, mock_auth_class, db_session: Session, setup_test_data
@@ -1474,7 +1474,7 @@ async def test_sync_retroactive_filters_foreign_or_zero_amount_variations(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_transactions_throttles_consecutive_requests_for_multi_days(
     mock_post,
@@ -1516,7 +1516,7 @@ async def test_sync_transactions_throttles_consecutive_requests_for_multi_days(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_transactions_recovers_from_429_via_backoff_retry(
     mock_post,
@@ -1642,7 +1642,7 @@ def _make_httpx_json_response(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_transactions_kt00015_pagination_merges_multiple_pages(
     mock_post,
@@ -1719,7 +1719,7 @@ async def test_sync_transactions_kt00015_pagination_merges_multiple_pages(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_transactions_kt00015_pagination_stops_at_max_pages(
     mock_post,
@@ -1763,7 +1763,7 @@ async def test_sync_transactions_kt00015_pagination_stops_at_max_pages(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_transactions_kt00015_pagination_stops_on_error_code_and_blank_next_key(
     mock_post,
@@ -1860,7 +1860,7 @@ def _make_kt00015_mock_post(items: list[dict]):
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_domestic_etf_distribution_realtime_and_idempotency(
     mock_post,
@@ -1945,7 +1945,7 @@ async def test_sync_domestic_etf_distribution_realtime_and_idempotency(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_domestic_etf_distribution_retroactive_and_exclusions(
     mock_post,
@@ -2071,7 +2071,7 @@ async def test_sync_domestic_etf_distribution_retroactive_and_exclusions(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_domestic_dividend_withholding_tax_split_and_idempotency(
     mock_post,
@@ -2178,7 +2178,7 @@ async def test_sync_domestic_dividend_withholding_tax_split_and_idempotency(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_domestic_dividend_withholding_tax_guard_for_existing_parent(
     mock_post,
@@ -2285,7 +2285,7 @@ async def test_sync_domestic_dividend_withholding_tax_guard_for_existing_parent(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_overseas_dividend_ignores_incm_resi_tax_and_keeps_separate_tax_row(
     mock_post,
@@ -2458,7 +2458,7 @@ def _make_split_kodex_kospi100_ledger_items() -> list[dict]:
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_single_order_cross_source_dedup(
     mock_post,
@@ -2546,7 +2546,7 @@ async def test_sync_retroactive_domestic_single_order_cross_source_dedup(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_split_execution_cross_source_dedup(
     mock_post,
@@ -2597,7 +2597,7 @@ async def test_sync_retroactive_domestic_split_execution_cross_source_dedup(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_partial_match_consumes_one_to_one_and_is_idempotent(
     mock_post,
@@ -2695,7 +2695,7 @@ async def test_sync_retroactive_domestic_partial_match_consumes_one_to_one_and_i
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_legacy_null_external_id_cross_source_dedup(
     mock_post,
@@ -2755,7 +2755,7 @@ async def test_sync_retroactive_domestic_legacy_null_external_id_cross_source_de
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_split_execution_inserts_when_no_prior_exec_and_is_idempotent(
     mock_post,
@@ -2801,7 +2801,7 @@ async def test_sync_retroactive_domestic_split_execution_inserts_when_no_prior_e
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_duplicate_ext_id_in_batch_still_blocked(
     mock_post,
@@ -2853,7 +2853,7 @@ async def test_sync_retroactive_domestic_duplicate_ext_id_in_batch_still_blocked
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_trade_excludes_proc_tm(
     mock_post,
@@ -2905,7 +2905,7 @@ async def test_sync_retroactive_domestic_trade_excludes_proc_tm(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_domestic_trade_uses_trde_tm_or_cntr_tm(
     mock_post,
@@ -2977,7 +2977,7 @@ async def test_sync_retroactive_domestic_trade_uses_trde_tm_or_cntr_tm(
 
 
 @pytest.mark.asyncio
-@patch("src.backend.services.kiwoom_sync_service.KiwoomAuthManager")
+@patch("src.kiwoom.auth.KiwoomAuthManager")
 @patch("httpx.AsyncClient.post")
 async def test_sync_retroactive_ledger_keeps_proc_tm_for_non_trade_entries(
     mock_post,
