@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 화이트리스트 이메일 제거 시 단일 인터페이스로 해당 이메일의 웹 세션과 OAuth 연결·토큰이 함께 원자적으로 폐기된다.
 - [ ] `/mcp` Bearer 인증이 통합 인터페이스를 통해 정적 API 키와 OAuth 액세스 토큰을 판별하며 수동 인증 체이닝이 제거된다.
