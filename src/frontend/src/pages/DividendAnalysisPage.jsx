@@ -195,7 +195,7 @@ const DividendAnalysisPage = () => {
                   tickFormatter={(v) => (isMasked ? '***' : `₩${v / 10000}만`)}
                 />
                 <Tooltip
-                  formatter={(val) => (isMasked ? maskValue(val) : `₩${val.toLocaleString()}`)}
+                  formatter={(val) => formatMaskedMoney(val)}
                   contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0' }}
                 />
                 <Legend />
@@ -283,7 +283,7 @@ const DividendAnalysisPage = () => {
                       <td className="px-4 py-3.5 text-right tabular-nums">
                         {stock.current_price > 0 ? formatMaskedMoney(stock.current_price, symbol) : '-'}
                         <span className="block text-xs text-slate-400 tabular-nums">
-                          {stock.buy_price > 0 ? (isMasked ? `(${maskValue(stock.buy_price)})` : `(${symbol}${stock.buy_price.toLocaleString()})`) : '(-)'}
+                          {stock.buy_price > 0 ? `(${formatMaskedMoney(stock.buy_price, symbol)})` : '(-)'}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-right tabular-nums">

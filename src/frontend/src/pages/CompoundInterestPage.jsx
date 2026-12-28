@@ -290,7 +290,7 @@ const CompoundInterestPage = () => {
               </div>
             ) : snapshotStats && snapshotStats.has_enough_data ? (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3 bg-slate-50 rounded-xl p-3 text-xs">
+                <div className="grid grid-cols-2 gap-3 bg-slate-50 rounded-xl p-3 text-xs tabular-nums">
                   <div className="space-y-1">
                     <span className="text-slate-400 block font-medium">연평균 수익률 (기하)</span>
                     <span className="font-bold text-slate-800 text-sm">{snapshotStats.annual_roi_avg.toFixed(2)}%</span>

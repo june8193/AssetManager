@@ -851,7 +851,7 @@ export default function MarketAnalysisPage() {
                       {comparisonData?.map((row) => (
                         <tr key={row.year} className="hover:bg-slate-50/50 transition-colors">
                           <td className="px-6 py-5 text-center">
-                            <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-100 text-slate-800 font-black text-sm shadow-inner">
+                            <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-100 text-slate-800 font-bold text-sm tabular-nums shadow-inner">
                               {row.year}
                             </span>
                           </td>

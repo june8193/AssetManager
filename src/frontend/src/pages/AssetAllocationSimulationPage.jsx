@@ -1066,7 +1066,7 @@ const AssetAllocationSimulationPage = () => {
                     <th className="px-3 py-4 text-right">S&P500 누적수익률</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50 text-xs">
+                <tbody className="divide-y divide-slate-50 text-xs tabular-nums">
                   {combinedTableData.map((item, idx) => {
                     const isPositivePortRet = item.portfolio_return >= 0;
                     const isPositivePortCum = item.portfolio_cumulative >= 0;
@@ -1161,7 +1161,7 @@ const AssetAllocationSimulationPage = () => {
                     <th className="px-3 py-2 text-right">S&P 500</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50 text-xs">
+                <tbody className="divide-y divide-slate-50 text-xs tabular-nums">
                   {combinedTableData.map((item, idx) => {
                     const isPositivePortRet = item.portfolio_return >= 0;
                     const isPositiveSpRet = item.benchmark_return >= 0;
