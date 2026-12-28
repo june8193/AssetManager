@@ -39,6 +39,7 @@ export default defineConfig({
         ...process.env,
         PYTHONUTF8: '1',
         APP_ENV: 'e2e',
+        DEV_AUTH_BYPASS: 'true',
         ASSET_MANAGER_BACKEND_PORT: backendPort,
         ASSET_MANAGER_DB_URL: `sqlite:///${e2eDbPath}`,
         ASSET_MANAGER_MARKET_ADAPTER: 'fake',
