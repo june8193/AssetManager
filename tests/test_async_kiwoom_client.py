@@ -492,7 +492,7 @@ async def test_async_kiwoom_client_get_comprehensive_ledger_pagination_and_throt
 
 @pytest.mark.asyncio
 async def test_async_kiwoom_client_get_comprehensive_ledger_stops_on_limit_error_and_blank_next_key():
-    """종합거래내역(kt00015)가 max_pages 상한, 공백 next-key, 비정상 return_code에서 중단되는지 검증합니다."""
+    """종합거래내역(kt00015)가 기본 max_pages(20) 상한, 공백 next-key, 중간 페이지 오류에서 중단되는지 검증합니다."""
     calls = {"count": 0}
 
     def always_continue_handler(request: httpx.Request) -> httpx.Response:
@@ -505,14 +505,19 @@ async def test_async_kiwoom_client_get_comprehensive_ledger_stops_on_limit_error
 
     auth = _make_mock_auth(token="tok")
     async with httpx.AsyncClient(transport=httpx.MockTransport(always_continue_handler)) as http_client:
-        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client, request_delay=0.0)
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client, request_delay=0.25)
         with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
-            entries = await client.get_comprehensive_ledger("20261201", "20261224", max_pages=2)
-    assert entries == [{"p": 1}, {"p": 2}]
-    assert calls["count"] == 2
-    mock_sleep.assert_not_awaited()
+            entries = await client.get_comprehensive_ledger("20261201", "20261224")
+    assert len(entries) == 20
+    assert entries[0] == {"p": 1}
+    assert entries[-1] == {"p": 20}
+    assert calls["count"] == 20
+    assert mock_sleep.await_count == 19
+
+    blank_calls = {"count": 0}
 
     def blank_key_handler(request: httpx.Request) -> httpx.Response:
+        blank_calls["count"] += 1
         return httpx.Response(
             200,
             headers={"Cont-Yn": "Y", "Next-Key": "   "},
@@ -523,18 +528,29 @@ async def test_async_kiwoom_client_get_comprehensive_ledger_stops_on_limit_error
         client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client, request_delay=0.0)
         entries = await client.get_comprehensive_ledger("20261201", "20261224")
     assert entries == [{"p": 1}]
+    assert blank_calls["count"] == 1
 
-    def error_handler(request: httpx.Request) -> httpx.Response:
+    mid_error_calls = {"count": 0}
+
+    def mid_error_handler(request: httpx.Request) -> httpx.Response:
+        mid_error_calls["count"] += 1
+        if mid_error_calls["count"] == 1:
+            return httpx.Response(
+                200,
+                headers={"Cont-Yn": "Y", "Next-Key": "KEY_2"},
+                json={"return_code": 0, "trst_ovrl_trde_prps_array": [{"p": 1}]},
+            )
         return httpx.Response(
             200,
             headers={"Cont-Yn": "Y", "Next-Key": "SHOULD_STOP"},
             json={"return_code": -1, "trst_ovrl_trde_prps_array": [{"p": 99}]},
         )
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(error_handler)) as http_client:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(mid_error_handler)) as http_client:
         client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client, request_delay=0.0)
         entries = await client.get_comprehensive_ledger("20261201", "20261224")
-    assert entries == []
+    assert entries == [{"p": 1}]
+    assert mid_error_calls["count"] == 2
 
 
 @pytest.mark.asyncio
