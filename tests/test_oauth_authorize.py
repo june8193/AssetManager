@@ -348,10 +348,10 @@ def test_authorize_consent_screen_csrf_and_approve_issues_code(
 ):
     """화이트리스트(viewer 포함) 사용자가 동의 화면에서 승인 시 CSRF 검증 후 5분 만료 SHA-256 해시 코드를 발급합니다."""
     import datetime
+    import hashlib
     from src.backend.models import OAuthAuthorizationCode
     from src.backend.services import auth_service
     from src.backend.services.auth_service import create_auth_session
-    from src.backend.services.oauth_service import hash_oauth_secret
 
     monkeypatch.setattr(auth_service, "resolve_app_env", lambda: "production")
     auth_cfg = _build_auth_config(public_base_url="https://asset.example.com")
@@ -417,7 +417,7 @@ def test_authorize_consent_screen_csrf_and_approve_issues_code(
     code_rows = db_session.query(OAuthAuthorizationCode).all()
     assert len(code_rows) == 1
     code_row = code_rows[0]
-    assert code_row.code_hash == hash_oauth_secret(raw_code)
+    assert code_row.code_hash == hashlib.sha256(raw_code.encode("utf-8")).hexdigest()
     assert code_row.code_hash != raw_code
     assert code_row.client_id == registered.client_id
     assert code_row.user_email == "viewer@example.com"

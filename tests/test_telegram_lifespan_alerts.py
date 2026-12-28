@@ -27,7 +27,7 @@ def test_should_start_telegram_disabled_in_development():
     """개발 환경(APP_ENV=development)에서는 bot_token이나 enabled가 있어도 항상 False여야 합니다."""
     config = TelegramConfig(bot_token="test_token", enabled=True)
     with patch.dict("os.environ", {"APP_ENV": "development"}, clear=False):
-        with patch("src.backend.main.is_in_testing_environment", return_value=False):
+        with patch("src.backend.config.is_testing_env", return_value=False):
             assert should_start_telegram(config) is False
 
 
@@ -35,7 +35,7 @@ def test_should_start_telegram_disabled_when_token_empty():
     """봇 토큰이 비어있으면 production이거나 enabled가 True여도 False여야 합니다."""
     config = TelegramConfig(bot_token="", enabled=True)
     with patch.dict("os.environ", {"APP_ENV": "production"}, clear=False):
-        with patch("src.backend.main.is_in_testing_environment", return_value=False):
+        with patch("src.backend.config.is_testing_env", return_value=False):
             assert should_start_telegram(config) is False
 
 
@@ -43,7 +43,7 @@ def test_should_start_telegram_enabled_in_production_with_valid_token():
     """운영 환경(APP_ENV=production)이고 유효한 토큰이 있으면 True를 반환해야 합니다."""
     config = TelegramConfig(bot_token="valid_token", enabled=False)
     with patch.dict("os.environ", {"APP_ENV": "production"}, clear=False):
-        with patch("src.backend.main.is_in_testing_environment", return_value=False):
+        with patch("src.backend.config.is_testing_env", return_value=False):
             assert should_start_telegram(config) is True
 
 
@@ -51,8 +51,17 @@ def test_should_start_telegram_enabled_by_explicit_flag_with_valid_token():
     """enabled=True이고 유효한 토큰이 있으며 개발/테스트 환경이 아니면 True를 반환해야 합니다."""
     config = TelegramConfig(bot_token="valid_token", enabled=True)
     with patch.dict("os.environ", {"APP_ENV": ""}, clear=False):
-        with patch("src.backend.main.is_in_testing_environment", return_value=False):
+        with patch("src.backend.config.is_testing_env", return_value=False):
             assert should_start_telegram(config) is True
+
+
+def test_should_start_telegram_disabled_when_app_env_unset_or_unknown_and_not_enabled():
+    """APP_ENV가 미지정 또는 알 수 없는 값이고 enabled=False이면 봇을 자동 기동하지 않아야 합니다."""
+    config = TelegramConfig(bot_token="valid_token", enabled=False)
+    for app_env in ("", "staging"):
+        with patch.dict("os.environ", {"APP_ENV": app_env}, clear=False):
+            with patch("src.backend.config.is_testing_env", return_value=False):
+                assert should_start_telegram(config) is False
 
 
 # ============================================================================

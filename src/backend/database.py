@@ -2,15 +2,14 @@ from sqlalchemy import create_engine, MetaData
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.pool import StaticPool
 import os
-import sys
 from pathlib import Path
 
-from .config import Settings
+from .config import Settings, is_testing_env, resolve_app_env
 
 # 프로젝트 루트 디렉토리 계산
 BASE_DIR = Path(__file__).parent.parent.parent
 
-IS_TESTING = "pytest" in sys.modules
+IS_TESTING = is_testing_env()
 
 def load_database_url():
     """통합 설정(Settings)에서 데이터베이스 URL을 로드합니다."""
@@ -27,7 +26,7 @@ def load_database_url():
         return custom_db_url
 
     # 2. 개발 환경(APP_ENV=development)인 경우 개발용 DB 사용
-    if os.getenv("APP_ENV") == "development":
+    if resolve_app_env() == "development":
         dev_db_path = BASE_DIR / "src" / "dev_assets.db"
         return f"sqlite:///{dev_db_path}"
 

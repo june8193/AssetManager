@@ -7,18 +7,16 @@ import datetime
 import hashlib
 import hmac
 import json
-import os
 import secrets
-import sys
 import time
-from typing import Literal
+from typing import Callable, Literal
 from urllib.parse import urlencode, urlsplit
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from ..config import AuthConfig, get_settings, normalize_email
+from ..config import AppEnv, AuthConfig, _normalize_email_list, get_settings, normalize_email, resolve_app_env
 from ..database import get_db
-from ..models import AuthSession
+from ..models import AuthSession, utc_now_naive
 
 
 PUBLIC_API_PATHS: frozenset[str] = frozenset({
@@ -56,7 +54,6 @@ GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 
 AuthRole = Literal["admin", "viewer", "mcp"]
 AuthMethod = Literal["session", "dev_bypass", "mcp_api_key", "oauth_bearer"]
-AppEnv = Literal["production", "development", "e2e", "pytest"]
 
 
 @dataclass(frozen=True)
@@ -72,21 +69,16 @@ class AuthContext:
     session_id: int | None = None
 
 
-def _utc_now_naive() -> datetime.datetime:
-    """SQLite DateTime 컬럼과 호환되는 UTC naive 현재 시각을 반환합니다."""
-    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-
-
-def hash_session_token(raw_token: str) -> str:
-    """원문 세션 토큰을 SHA-256 16진수 다이제스트로 변환합니다.
+def hash_token_sha256(raw_value: str) -> str:
+    """원문 토큰 또는 시크릿 문자열을 SHA-256 16진수 다이제스트로 변환합니다.
 
     Args:
-        raw_token: 쿠키에 저장되는 원문 세션 토큰
+        raw_value: 해시할 원문 문자열
 
     Returns:
         64자리 SHA-256 해시 문자열
     """
-    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    return hashlib.sha256(raw_value.encode("utf-8")).hexdigest()
 
 
 def create_auth_session(
@@ -110,9 +102,9 @@ def create_auth_session(
     Returns:
         (원문 세션 토큰, 저장된 AuthSession 객체) 튜플
     """
-    current_time = now or _utc_now_naive()
+    current_time = now or utc_now_naive()
     raw_token = secrets.token_urlsafe(32)
-    token_hash = hash_session_token(raw_token)
+    token_hash = hash_token_sha256(raw_token)
     normalized_email = normalize_email(email)
     expires_at = current_time + datetime.timedelta(days=max(1, int(ttl_days)))
 
@@ -138,7 +130,7 @@ def _find_session_by_token(
     """원문 세션 토큰을 검증·해시하여 일치하는 AuthSession 레코드를 조회합니다."""
     if not raw_token or not isinstance(raw_token, str):
         return None
-    token_hash = hash_session_token(raw_token)
+    token_hash = hash_token_sha256(raw_token)
     return db.query(AuthSession).filter(AuthSession.token_hash == token_hash).first()
 
 
@@ -165,7 +157,7 @@ def authenticate_session_token(
     if session_row is None:
         return None
 
-    current_time = now or _utc_now_naive()
+    current_time = now or utc_now_naive()
     if session_row.revoked_at is not None or session_row.expires_at <= current_time:
         return None
 
@@ -205,63 +197,70 @@ def revoke_session_by_token(
     if session_row is None or session_row.revoked_at is not None:
         return False
 
-    session_row.revoked_at = now or _utc_now_naive()
+    session_row.revoked_at = now or utc_now_naive()
     db.commit()
     return True
 
 
-def revoke_sessions_for_emails(
+@dataclass(frozen=True)
+class RevocationSummary:
+    """이메일 기준 연쇄 자격 폐기 결과를 담는 불변 데이터 클래스입니다."""
+
+    sessions: int = 0
+    oauth_connections: int = 0
+
+
+def revoke_credentials_for_emails(
     db: Session,
     emails: set[str] | list[str],
     now: datetime.datetime | None = None,
-) -> int:
-    """지정된 이메일 목록에 연결된 모든 활성 세션을 DB에서 즉시 폐기합니다.
+) -> RevocationSummary:
+    """지정된 이메일 목록의 활성 웹 세션과 OAuth 연결·토큰을 단일 트랜잭션으로 폐기합니다.
+
+    중간 오류가 발생하면 전체 트랜잭션을 롤백해 부분 폐기로 인한 상태 불일치를 방지합니다.
 
     Args:
         db: SQLAlchemy 세션
-        emails: 세션을 폐기할 이메일 목록
+        emails: 자격을 폐기할 이메일 목록
         now: 폐기 기준 시각 (테스트 주입용)
 
     Returns:
-        폐기 처리된 활성 세션 레코드 수
+        폐기된 웹 세션 수와 OAuth 연결 수를 담은 RevocationSummary
     """
-    normalized = {normalize_email(e) for e in emails if isinstance(e, str) and normalize_email(e)}
+    normalized = set(_normalize_email_list(list(emails)))
     if not normalized:
-        return 0
+        return RevocationSummary()
 
-    current_time = now or _utc_now_naive()
-    active_sessions = (
-        db.query(AuthSession)
-        .filter(
-            AuthSession.email.in_(normalized),
-            AuthSession.revoked_at.is_(None),
+    from . import oauth_service
+
+    current_time = now or utc_now_naive()
+    try:
+        active_sessions = (
+            db.query(AuthSession)
+            .filter(
+                AuthSession.email.in_(normalized),
+                AuthSession.revoked_at.is_(None),
+            )
+            .all()
         )
-        .all()
-    )
-    if not active_sessions:
-        return 0
+        for row in active_sessions:
+            row.revoked_at = current_time
 
-    for row in active_sessions:
-        row.revoked_at = current_time
-    db.commit()
-    return len(active_sessions)
+        revoked_oauth_count = oauth_service.revoke_oauth_connections_for_emails(
+            db,
+            normalized,
+            current_time=current_time,
+        )
 
-
-def resolve_app_env() -> AppEnv:
-    """현재 애플리케이션 실행 환경을 판별합니다.
-
-    APP_ENV 환경변수가 명시되지 않은 경우 pytest 실행 중이면 'pytest',
-    그 외에는 Fail-Closed 보장을 위해 'production'으로 간주합니다.
-
-    Returns:
-        'production', 'development', 'e2e', 'pytest' 중 하나
-    """
-    app_env = os.environ.get("APP_ENV", "").strip().lower()
-    if app_env in ("production", "development", "e2e"):
-        return app_env
-    if "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST") is not None:
-        return "pytest"
-    return "production"
+        if active_sessions or revoked_oauth_count:
+            db.commit()
+        return RevocationSummary(
+            sessions=len(active_sessions),
+            oauth_connections=revoked_oauth_count,
+        )
+    except Exception:
+        db.rollback()
+        raise
 
 
 def get_auth_settings() -> AuthConfig:
@@ -286,19 +285,22 @@ def _resolve_dev_bypass_role(request: Request) -> Literal["admin", "viewer"]:
     return "viewer" if candidate == "viewer" else "admin"
 
 
-def authenticate_mcp_api_key(
+def _extract_bearer_token(authorization_header: str | None) -> str | None:
+    """Authorization 헤더에서 Bearer 토큰 문자열을 추출합니다."""
+    if not authorization_header:
+        return None
+    scheme, _, token = authorization_header.strip().partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    cleaned = token.strip()
+    return cleaned or None
+
+
+def _authenticate_mcp_api_key(
     provided_key: str | None,
     auth_config: AuthConfig,
 ) -> AuthContext | None:
-    """/mcp Authorization Bearer 정적 키를 상수 시간 비교로 검증하여 MCP 인증 컨텍스트를 반환합니다.
-
-    Args:
-        provided_key: 요청 Authorization Bearer 헤더에서 추출한 키 문자열
-        auth_config: 현재 AuthConfig 설정
-
-    Returns:
-        유효한 키이면 role='mcp' AuthContext, 미설정·누락·불일치 시 None
-    """
+    """/mcp Authorization Bearer 정적 키를 상수 시간 비교로 검증하여 MCP 인증 컨텍스트를 반환합니다."""
     expected_key = (auth_config.mcp_api_key or "").strip()
     candidate = (provided_key or "").strip()
     if not expected_key or not candidate:
@@ -313,6 +315,49 @@ def authenticate_mcp_api_key(
         role="mcp",
         auth_method="mcp_api_key",
     )
+
+
+def authenticate_bearer_token(
+    authorization_header: str | None,
+    *,
+    auth_config: AuthConfig,
+    session_factory: Callable[[], Session],
+) -> AuthContext | None:
+    """Authorization Bearer 헤더를 정적 MCP API 키 또는 OAuth 2.1 액세스 토큰으로 통합 검증합니다.
+
+    정적 mcp_api_key를 우선 상수 시간 비교로 검증하며, 불일치 시에만 DB 세션을 열어
+    OAuth 2.1 Access Token을 검증하고 세션을 안전하게 닫습니다.
+
+    Args:
+        authorization_header: HTTP Authorization 헤더 원문
+        auth_config: 현재 AuthConfig 설정
+        session_factory: OAuth 토큰 조회용 SQLAlchemy 세션 팩토리
+
+    Returns:
+        유효한 인증 수단이면 AuthContext, 누락·형식 오류·만료·폐기 시 None
+    """
+    bearer_token = _extract_bearer_token(authorization_header)
+    if bearer_token is None:
+        return None
+
+    api_key_ctx = _authenticate_mcp_api_key(
+        provided_key=bearer_token,
+        auth_config=auth_config,
+    )
+    if api_key_ctx is not None:
+        return api_key_ctx
+
+    from . import oauth_service
+
+    db = session_factory()
+    try:
+        return oauth_service.authenticate_oauth_access_token(
+            db,
+            access_token=bearer_token,
+            auth_config=auth_config,
+        )
+    finally:
+        db.close()
 
 
 def resolve_auth_context(

@@ -23,7 +23,13 @@ from ..models import (
     OAuthToken,
     utc_now_naive,
 )
-from .auth_service import AuthContext, b64url_encode, sign_signed_json_token, verify_signed_json_token
+from .auth_service import (
+    AuthContext,
+    b64url_encode,
+    hash_token_sha256,
+    sign_signed_json_token,
+    verify_signed_json_token,
+)
 
 
 DCR_UNUSED_TTL_HOURS = 24
@@ -101,11 +107,6 @@ class ValidatedAuthorizeParams:
     state: str | None
     resource: str | None
     scope: str
-
-
-def hash_oauth_secret(raw_value: str) -> str:
-    """OAuth 시크릿 또는 토큰 원문을 SHA-256 16진수 다이제스트로 변환합니다."""
-    return hashlib.sha256(raw_value.encode("utf-8")).hexdigest()
 
 
 def _extract_origin(url: str) -> str | None:
@@ -274,7 +275,7 @@ def create_oauth_client(
     secret_hash: str | None = None
     if auth_method == "client_secret_post":
         raw_secret = secrets.token_urlsafe(32)
-        secret_hash = hash_oauth_secret(raw_secret)
+        secret_hash = hash_token_sha256(raw_secret)
 
     client_row = OAuthClient(
         client_id=client_id,
@@ -532,7 +533,7 @@ def issue_authorization_code(
     current_time = now or utc_now_naive()
     raw_code = secrets.token_urlsafe(32)
     code_row = OAuthAuthorizationCode(
-        code_hash=hash_oauth_secret(raw_code),
+        code_hash=hash_token_sha256(raw_code),
         client_id=validated.client.client_id,
         user_email=user_email,
         redirect_uri=validated.redirect_uri,
@@ -576,7 +577,7 @@ def _verify_token_client_credentials(
         if (
             not cleaned_secret
             or not client_row.client_secret_hash
-            or not hmac.compare_digest(hash_oauth_secret(cleaned_secret), client_row.client_secret_hash)
+            or not hmac.compare_digest(hash_token_sha256(cleaned_secret), client_row.client_secret_hash)
         ):
             raise OAuthTokenError("invalid_client", "client_secret 인증에 실패했습니다.", status_code=401)
 
@@ -605,7 +606,7 @@ def _issue_oauth_token_pair(
     access_row = OAuthToken(
         connection_id=connection.id,
         token_type="access",
-        token_hash=hash_oauth_secret(raw_access),
+        token_hash=hash_token_sha256(raw_access),
         created_at=current_time,
         expires_at=current_time + datetime.timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS),
         revoked_at=None,
@@ -614,7 +615,7 @@ def _issue_oauth_token_pair(
     refresh_row = OAuthToken(
         connection_id=connection.id,
         token_type="refresh",
-        token_hash=hash_oauth_secret(raw_refresh),
+        token_hash=hash_token_sha256(raw_refresh),
         created_at=current_time,
         expires_at=current_time + datetime.timedelta(days=REFRESH_TOKEN_TTL_DAYS),
         revoked_at=None,
@@ -669,7 +670,7 @@ def exchange_authorization_code(
 
     code_row = (
         db.query(OAuthAuthorizationCode)
-        .filter(OAuthAuthorizationCode.code_hash == hash_oauth_secret(cleaned_code))
+        .filter(OAuthAuthorizationCode.code_hash == hash_token_sha256(cleaned_code))
         .first()
     )
     if code_row is None or code_row.client_id != client_row.client_id:
@@ -739,6 +740,42 @@ def revoke_oauth_connection(
         token_row.revoked_at = revoked_at
 
 
+def revoke_oauth_connections_for_emails(
+    db: Session,
+    normalized_emails: set[str],
+    *,
+    current_time: datetime.datetime | None = None,
+) -> int:
+    """정규화된 이메일 집합에 속한 활성 OAuth 연결과 토큰을 현재 트랜잭션 내에서 폐기 표시합니다.
+
+    트랜잭션 원자성을 호출자(예: auth_service.revoke_credentials_for_emails)가 제어할 수 있도록
+    이 함수는 commit()을 수행하지 않습니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        normalized_emails: 정규화된(소문자·공백 제거) 이메일 집합
+        current_time: 폐기 기준 시각 (생략 시 현재 UTC 시각)
+
+    Returns:
+        폐기 표시된 활성 OAuthConnection 레코드 수
+    """
+    if not normalized_emails:
+        return 0
+
+    revoked_at = current_time or utc_now_naive()
+    active_connections = (
+        db.query(OAuthConnection)
+        .filter(
+            OAuthConnection.user_email.in_(normalized_emails),
+            OAuthConnection.revoked_at.is_(None),
+        )
+        .all()
+    )
+    for conn in active_connections:
+        revoke_oauth_connection(db, conn, current_time=revoked_at)
+    return len(active_connections)
+
+
 def _ensure_whitelisted_connection(
     db: Session,
     *,
@@ -786,7 +823,7 @@ def refresh_oauth_token(
     token_row = (
         db.query(OAuthToken)
         .filter(
-            OAuthToken.token_hash == hash_oauth_secret(cleaned_refresh),
+            OAuthToken.token_hash == hash_token_sha256(cleaned_refresh),
             OAuthToken.token_type == "refresh",
         )
         .first()
@@ -859,7 +896,7 @@ def revoke_oauth_token(
 
     token_row = (
         db.query(OAuthToken)
-        .filter(OAuthToken.token_hash == hash_oauth_secret(cleaned_token))
+        .filter(OAuthToken.token_hash == hash_token_sha256(cleaned_token))
         .first()
     )
     if token_row is None or token_row.connection is None:
@@ -910,7 +947,7 @@ def authenticate_oauth_access_token(
     token_row = (
         db.query(OAuthToken)
         .filter(
-            OAuthToken.token_hash == hash_oauth_secret(cleaned_token),
+            OAuthToken.token_hash == hash_token_sha256(cleaned_token),
             OAuthToken.token_type == "access",
         )
         .first()
@@ -1031,40 +1068,3 @@ def revoke_oauth_connection_by_id(
     db.commit()
     db.refresh(connection)
     return connection
-
-
-def revoke_oauth_connections_for_emails(
-    db: Session,
-    emails: set[str] | list[str],
-    now: datetime.datetime | None = None,
-) -> int:
-    """지정된 이메일 목록에 속한 모든 활성 OAuth 연결과 토큰을 연쇄적으로 즉시 폐기합니다.
-
-    Args:
-        db: SQLAlchemy 세션
-        emails: OAuth 연결을 폐기할 이메일 목록
-        now: 폐기 기준 시각 (테스트 주입용)
-
-    Returns:
-        폐기 처리된 활성 OAuthConnection 레코드 수
-    """
-    normalized = {normalize_email(e) for e in emails if isinstance(e, str) and normalize_email(e)}
-    if not normalized:
-        return 0
-
-    current_time = now or utc_now_naive()
-    active_connections = (
-        db.query(OAuthConnection)
-        .filter(
-            OAuthConnection.user_email.in_(normalized),
-            OAuthConnection.revoked_at.is_(None),
-        )
-        .all()
-    )
-    if not active_connections:
-        return 0
-
-    for conn in active_connections:
-        revoke_oauth_connection(db, conn, current_time=current_time)
-    db.commit()
-    return len(active_connections)

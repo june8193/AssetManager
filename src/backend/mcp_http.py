@@ -16,8 +16,8 @@ from src.mcp.main import mcp
 from .config import AuthConfig
 from .database import SessionLocal
 from .market import MarketDataProvider, create_default_market_provider, get_market_provider
-from .services.auth_service import AuthContext, authenticate_mcp_api_key, get_auth_settings
-from .services.oauth_service import authenticate_oauth_access_token, resolve_public_base_url
+from .services.auth_service import authenticate_bearer_token, get_auth_settings
+from .services.oauth_service import resolve_public_base_url
 from .services.rate_limiter import (
     SlidingWindowRateLimiter,
     extract_client_ip,
@@ -33,17 +33,6 @@ async def mcp_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """FastAPI lifespan 내에서 Streamable HTTP MCP 세션 매니저를 초기화·종료합니다."""
     async with mcp_http_app.lifespan(app):
         yield
-
-
-def _extract_bearer_token(authorization_header: str | None) -> str | None:
-    """Authorization 헤더에서 Bearer 토큰 문자열을 추출합니다."""
-    if not authorization_header:
-        return None
-    scheme, _, token = authorization_header.strip().partition(" ")
-    if scheme.lower() != "bearer":
-        return None
-    cleaned = token.strip()
-    return cleaned or None
 
 
 def _resolve_dependency(app: FastAPI, dependency: Callable[[], _T]) -> _T:
@@ -86,23 +75,13 @@ class McpAsgiEndpoint:
             await resp(scope, receive, send)
             return
 
-        # 2. Authorization: Bearer <token> 병행 인증 (정적 mcp_api_key 우선, 그 외 OAuth Access Token)
+        # 2. Authorization: Bearer <token> 통합 인증 (정적 mcp_api_key 우선, 그 외 OAuth Access Token)
         auth_config: AuthConfig = _resolve_dependency(self._app, get_auth_settings)
-        bearer_token = _extract_bearer_token(request.headers.get("authorization"))
-        auth_ctx: AuthContext | None = authenticate_mcp_api_key(
-            provided_key=bearer_token,
+        auth_ctx = authenticate_bearer_token(
+            request.headers.get("authorization"),
             auth_config=auth_config,
+            session_factory=SessionLocal,
         )
-        if auth_ctx is None and bearer_token is not None:
-            db = SessionLocal()
-            try:
-                auth_ctx = authenticate_oauth_access_token(
-                    db,
-                    access_token=bearer_token,
-                    auth_config=auth_config,
-                )
-            finally:
-                db.close()
 
         if auth_ctx is None:
             public_base_url = resolve_public_base_url(request=request, auth_config=auth_config)

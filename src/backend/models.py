@@ -500,6 +500,11 @@ class SimulationPreset(Base):
     updated_at = Column(DateTime, default=datetime.datetime.now, onupdate=datetime.datetime.now)
 
 
+def utc_now_naive() -> datetime.datetime:
+    """SQLite DateTime 컬럼과 호환되는 UTC naive 현재 시각을 반환합니다."""
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+
 class AuthSession(Base):
     """사용자 인증 세션 모델입니다.
 
@@ -522,18 +527,9 @@ class AuthSession(Base):
     email = Column(String(255), index=True, nullable=False)
     name = Column(String(255), nullable=True)
     picture = Column(String(1024), nullable=True)
-    created_at = Column(
-        DateTime,
-        default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),
-        nullable=False,
-    )
+    created_at = Column(DateTime, default=utc_now_naive, nullable=False)
     expires_at = Column(DateTime, index=True, nullable=False)
     revoked_at = Column(DateTime, nullable=True)
-
-
-def utc_now_naive() -> datetime.datetime:
-    """SQLite DateTime 컬럼과 호환되는 UTC naive 현재 시각을 반환합니다."""
-    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
 
 class OAuthClient(Base):

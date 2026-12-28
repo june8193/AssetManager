@@ -7,11 +7,49 @@ settings.toml 파일과 환경 변수를 통합하여 텔레그램, 네이버 AP
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
+import sys
 import tomllib
 from typing import Any, Literal
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+AppEnv = Literal["production", "development", "e2e", "pytest"]
+
+
+def is_testing_env() -> bool:
+    """현재 실행 환경이 pytest 테스트 환경인지 확인합니다.
+
+    Returns:
+        pytest 실행 중이거나 PYTEST_CURRENT_TEST 환경변수가 존재하면 True
+    """
+    return "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST") is not None
+
+
+def _read_app_env_raw() -> str:
+    """APP_ENV 환경변수를 공백 제거·소문자 형태로 반환합니다."""
+    return os.environ.get("APP_ENV", "").strip().lower()
+
+
+def is_explicit_production_env() -> bool:
+    """APP_ENV 환경변수가 명시적으로 'production'으로 설정되었는지 반환합니다."""
+    return _read_app_env_raw() == "production"
+
+
+def resolve_app_env() -> AppEnv:
+    """현재 애플리케이션 실행 환경을 판별합니다.
+
+    APP_ENV 환경변수가 명시되지 않은 경우 pytest 실행 중이면 'pytest',
+    그 외에는 Fail-Closed 보장을 위해 'production'으로 간주합니다.
+
+    Returns:
+        'production', 'development', 'e2e', 'pytest' 중 하나
+    """
+    app_env = _read_app_env_raw()
+    if app_env in ("production", "development", "e2e"):
+        return app_env
+    if is_testing_env():
+        return "pytest"
+    return "production"
 
 
 def resolve_settings_path(filepath: str | Path | None = None) -> Path:

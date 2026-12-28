@@ -176,3 +176,26 @@ def test_async_client_uses_injected_settings_without_file_io(tmp_path, monkeypat
     )
     client = AsyncKiwoomClient(settings=injected)
     assert client.base_url == "https://custom.kiwoom.com"
+
+
+def test_resolve_app_env_and_is_testing_env(monkeypatch):
+    """단일 실행 환경 판별(is_testing_env, resolve_app_env)이 우선순위와 Fail-Closed 기본값을 준수하는지 검증합니다."""
+    from src.backend import config
+
+    # 명시적 APP_ENV는 최우선 적용
+    for env_name in ("production", "development", "e2e"):
+        monkeypatch.setenv("APP_ENV", f"  {env_name.upper()} ")
+        assert config.resolve_app_env() == env_name
+
+    # APP_ENV 미지정 시 pytest 환경이면 'pytest'
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setattr(config, "is_testing_env", lambda: True)
+    assert config.resolve_app_env() == "pytest"
+
+    # APP_ENV 미지정 및 비테스트 환경이면 Fail-Closed 'production'
+    monkeypatch.setattr(config, "is_testing_env", lambda: False)
+    assert config.resolve_app_env() == "production"
+
+    # 알 수 없는 APP_ENV 값도 비테스트 환경에서는 'production'으로 수렴
+    monkeypatch.setenv("APP_ENV", "staging")
+    assert config.resolve_app_env() == "production"

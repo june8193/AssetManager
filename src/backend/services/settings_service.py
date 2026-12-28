@@ -22,8 +22,7 @@ from ..schemas.settings import (
     SystemSettingsResponse,
     SystemSettingsUpdateRequest,
 )
-from .auth_service import AuthContext, revoke_sessions_for_emails
-from .oauth_service import revoke_oauth_connections_for_emails
+from .auth_service import AuthContext, revoke_credentials_for_emails
 from ...kiwoom.auth import KiwoomAuthManager
 
 
@@ -383,8 +382,7 @@ def _revoke_removed_whitelist_sessions(
         return
     removed_emails = old_whitelist.all_emails - new_whitelist.all_emails
     if removed_emails:
-        revoke_sessions_for_emails(db, removed_emails)
-        revoke_oauth_connections_for_emails(db, removed_emails)
+        revoke_credentials_for_emails(db, removed_emails)
 
 
 def _backup_and_write_toml(filepath: Path, new_raw_toml: str) -> None:

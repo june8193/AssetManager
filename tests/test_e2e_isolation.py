@@ -32,7 +32,9 @@ def test_create_default_market_provider_uses_fake_adapter_when_env_set(
 
 def test_e2e_env_disables_telegram_and_background_tasks(monkeypatch):
     """APP_ENV=e2e일 때 텔레그램 및 백그라운드 태스크 기동이 차단되는지 검증합니다."""
-    monkeypatch.setattr(main, "is_in_testing_environment", lambda: False)
+    from src.backend import config
+
+    monkeypatch.setattr(config, "is_testing_env", lambda: False)
     monkeypatch.setenv("APP_ENV", "e2e")
 
     assert main.should_start_telegram() is False

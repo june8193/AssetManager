@@ -387,3 +387,65 @@ mcp_api_key = "test-mcp-bearer-key"
     assert db_session.get(AuthSession, coadmin_session.id).revoked_at is not None
     assert db_session.get(OAuthConnection, coadmin_conn_id).revoked_at is not None
     assert db_session.get(OAuthConnection, admin_conn_id).revoked_at is None
+
+
+def test_revoke_credentials_for_emails_is_atomic(db_session, monkeypatch):
+    """이메일 기준 연쇄 자격 폐기가 단일 트랜잭션으로 동작하며 중간 실패 시 세션 폐기도 롤백됩니다."""
+    import datetime
+    import pytest
+    from src.backend.models import AuthSession
+    from src.backend.services import oauth_service
+    from src.backend.services.auth_service import revoke_credentials_for_emails
+
+    cfg = _build_auth_config()
+    now = datetime.datetime(2026, 12, 28, 12, 0, 0)
+
+    _, target_session = create_auth_session(db_session, "viewer@example.com", "Viewer", None, now=now)
+    _, keep_session = create_auth_session(db_session, "admin@example.com", "Admin", None, now=now)
+    target_conn_id, _ = _create_user_oauth_connection(
+        db_session,
+        auth_config=cfg,
+        client_name="Viewer Target App",
+        user_email="viewer@example.com",
+    )
+    keep_conn_id, _ = _create_user_oauth_connection(
+        db_session,
+        auth_config=cfg,
+        client_name="Admin Keep App",
+        user_email="admin@example.com",
+    )
+
+    # 1. OAuth 폐기 중 오류 발생 시 웹 세션 폐기도 함께 롤백되어야 함
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated oauth revocation failure")
+
+    monkeypatch.setattr(oauth_service, "revoke_oauth_connection", _boom)
+    with pytest.raises(RuntimeError, match="simulated oauth revocation failure"):
+        revoke_credentials_for_emails(db_session, ["  VIEWER@Example.COM "], now=now)
+
+    db_session.expire_all()
+    assert db_session.get(AuthSession, target_session.id).revoked_at is None
+    assert db_session.get(OAuthConnection, target_conn_id).revoked_at is None
+    target_tokens_before = db_session.query(OAuthToken).filter(OAuthToken.connection_id == target_conn_id).all()
+    assert all(tok.revoked_at is None for tok in target_tokens_before)
+
+    # 2. 정상 실행 시 대상 세션·연결·토큰만 원자적으로 폐기되고 반환값으로 집계됨
+    monkeypatch.undo()
+    summary = revoke_credentials_for_emails(db_session, ["  VIEWER@Example.COM "], now=now)
+    assert summary.sessions == 1
+    assert summary.oauth_connections == 1
+
+    db_session.expire_all()
+    assert db_session.get(AuthSession, target_session.id).revoked_at == now
+    assert db_session.get(OAuthConnection, target_conn_id).revoked_at == now
+    target_tokens_after = db_session.query(OAuthToken).filter(OAuthToken.connection_id == target_conn_id).all()
+    assert all(tok.revoked_at == now for tok in target_tokens_after)
+
+    # 비대상 계정 자격은 그대로 유지됨
+    assert db_session.get(AuthSession, keep_session.id).revoked_at is None
+    assert db_session.get(OAuthConnection, keep_conn_id).revoked_at is None
+
+    # 3. 빈 목록 또는 이미 폐기된 이메일 재호출 시 0건 반환
+    assert revoke_credentials_for_emails(db_session, ["   "], now=now).sessions == 0
+    assert revoke_credentials_for_emails(db_session, ["viewer@example.com"], now=now).sessions == 0
+    assert revoke_credentials_for_emails(db_session, ["viewer@example.com"], now=now).oauth_connections == 0

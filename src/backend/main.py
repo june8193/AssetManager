@@ -5,13 +5,13 @@ from contextlib import asynccontextmanager
 import asyncio
 import os
 from pathlib import Path
-import sys
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from .database import engine
+from . import config as app_config
 from .config import TelegramConfig, get_settings
 from .mcp_http import McpAsgiEndpoint, mcp_lifespan
 from .services.auth_service import require_api_auth
@@ -51,24 +51,15 @@ from .routers import (
 
 
 
-def is_in_testing_environment() -> bool:
-    """현재 실행 환경이 테스트 환경(pytest 등)인지 확인합니다.
-
-    Returns:
-        테스트 환경이면 True, 아니면 False
-    """
-    return "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST") is not None
-
-
 def should_start_background_tasks() -> bool:
     """백그라운드 주기적 태스크 매니저 기동 여부를 검사합니다.
 
     Returns:
         기동 가능하면 True, 테스트 또는 E2E 환경이면 False
     """
-    if is_in_testing_environment():
+    if app_config.is_testing_env():
         return False
-    return os.environ.get("APP_ENV", "").lower() != "e2e"
+    return app_config.resolve_app_env() != "e2e"
 
 
 def should_start_telegram(telegram_config: TelegramConfig | None = None) -> bool:
@@ -78,7 +69,7 @@ def should_start_telegram(telegram_config: TelegramConfig | None = None) -> bool
     1. 테스트 환경(pytest 실행 중 또는 PYTEST_CURRENT_TEST 환경변수 존재)인 경우 절대 기동하지 않습니다.
     2. 개발/E2E 환경(APP_ENV=development|e2e)인 경우 절대 기동하지 않습니다 (409 Conflict 원천 방지).
     3. 봇 토큰이 비어있는 경우 기동하지 않습니다.
-    4. telegram_config.enabled가 True이거나 APP_ENV가 'production'인 경우 기동합니다.
+    4. telegram_config.enabled가 True이거나 APP_ENV가 명시적으로 'production'인 경우 기동합니다.
 
     Args:
         telegram_config: 텔레그램 설정 객체 (생략 시 get_settings().telegram 사용)
@@ -86,10 +77,10 @@ def should_start_telegram(telegram_config: TelegramConfig | None = None) -> bool
     Returns:
         기동 조건 충족 시 True, 그 외 False
     """
-    if is_in_testing_environment():
+    if app_config.is_testing_env():
         return False
 
-    app_env = os.environ.get("APP_ENV", "").lower()
+    app_env = app_config.resolve_app_env()
     if app_env in ("development", "e2e"):
         return False
 
@@ -99,8 +90,7 @@ def should_start_telegram(telegram_config: TelegramConfig | None = None) -> bool
     if not telegram_config.bot_token:
         return False
 
-    is_production = app_env == "production"
-    return telegram_config.enabled or is_production
+    return telegram_config.enabled or app_config.is_explicit_production_env()
 
 
 @asynccontextmanager
