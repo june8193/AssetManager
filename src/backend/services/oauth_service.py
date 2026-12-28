@@ -9,7 +9,7 @@ import json
 import re
 import secrets
 import time
-from typing import Literal
+from typing import Literal, TypedDict
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Request
@@ -303,6 +303,107 @@ def parse_client_redirect_uris(client_row: OAuthClient) -> list[str]:
     except (json.JSONDecodeError, TypeError):
         pass
     return []
+
+
+class OAuthClientSummary(TypedDict):
+    """시크릿 원문·해시가 제외된 OAuth 클라이언트 조회용 구조체입니다."""
+
+    id: int
+    client_id: str
+    client_name: str
+    redirect_uris: list[str]
+    token_endpoint_auth_method: str
+    has_client_secret: bool
+    created_by_email: str | None
+    created_at: datetime.datetime
+    last_used_at: datetime.datetime | None
+
+
+def serialize_oauth_client(client_row: OAuthClient) -> OAuthClientSummary:
+    """OAuthClient 레코드를 시크릿 원문·해시가 제외된 조회용 구조체로 변환합니다.
+
+    Args:
+        client_row: 변환할 OAuthClient ORM 객체
+
+    Returns:
+        시크릿이 제외된 클라이언트 메타데이터 딕셔너리
+    """
+    return {
+        "id": client_row.id,
+        "client_id": client_row.client_id,
+        "client_name": client_row.client_name,
+        "redirect_uris": parse_client_redirect_uris(client_row),
+        "token_endpoint_auth_method": client_row.token_endpoint_auth_method,
+        "has_client_secret": bool(client_row.client_secret_hash),
+        "created_by_email": client_row.created_by_email,
+        "created_at": client_row.created_at,
+        "last_used_at": client_row.last_used_at,
+    }
+
+
+def list_oauth_clients(
+    db: Session,
+    *,
+    is_dynamic: bool,
+) -> list[OAuthClientSummary]:
+    """지정한 등록 방식의 OAuth 클라이언트 목록을 시크릿 없이 최신 생성순으로 조회합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        is_dynamic: 동적 등록(DCR) 여부 필터
+
+    Returns:
+        시크릿이 제외된 클라이언트 메타데이터 목록
+    """
+    rows = (
+        db.query(OAuthClient)
+        .filter(OAuthClient.is_dynamic.is_(is_dynamic))
+        .order_by(OAuthClient.created_at.desc(), OAuthClient.id.desc())
+        .all()
+    )
+    return [serialize_oauth_client(row) for row in rows]
+
+
+def delete_oauth_client(
+    db: Session,
+    *,
+    client_id: str,
+    is_dynamic: bool,
+) -> bool:
+    """OAuth 클라이언트와 연관된 인가 코드·연결·토큰을 함께 삭제합니다.
+
+    SQLite의 PRAGMA foreign_keys 설정과 무관하게 고아 레코드가 남지 않도록
+    OAuthAuthorizationCode를 명시적으로 삭제한 뒤 클라이언트를 삭제합니다.
+
+    Args:
+        db: SQLAlchemy 세션
+        client_id: 삭제할 OAuth 클라이언트 식별자
+        is_dynamic: 동적 등록(DCR) 여부 필터
+
+    Returns:
+        삭제했으면 True, 조건에 맞는 클라이언트가 없으면 False
+    """
+    cleaned_client_id = (client_id or "").strip()
+    if not cleaned_client_id:
+        return False
+
+    client_row = (
+        db.query(OAuthClient)
+        .filter(
+            OAuthClient.client_id == cleaned_client_id,
+            OAuthClient.is_dynamic.is_(is_dynamic),
+        )
+        .first()
+    )
+    if client_row is None:
+        return False
+
+    db.query(OAuthAuthorizationCode).filter(
+        OAuthAuthorizationCode.client_id == cleaned_client_id,
+    ).delete(synchronize_session=False)
+    db.delete(client_row)
+    db.commit()
+    return True
 
 
 def build_oauth_redirect_url(redirect_uri: str, params: dict[str, str | None]) -> str:

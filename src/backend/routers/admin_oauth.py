@@ -8,15 +8,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import OAuthClient
 from ..schemas.oauth import OAuthConnectionResponse, OAuthConnectionRevokeResponse
 from ..services.auth_service import AuthContext
 from ..services.oauth_service import (
     OAuthValidationError,
     create_oauth_client,
+    delete_oauth_client,
+    list_oauth_clients,
     list_oauth_connections,
-    parse_client_redirect_uris,
     revoke_oauth_connection_by_id,
+    serialize_oauth_client,
 )
 
 
@@ -69,34 +70,14 @@ def _require_admin_context(request: Request) -> AuthContext:
     return auth_ctx
 
 
-def _to_admin_client_payload(row: OAuthClient) -> AdminOAuthClientResponse:
-    """OAuthClient ORM 모델을 시크릿이 제외된 응답 스키마로 변환합니다."""
-    return AdminOAuthClientResponse(
-        id=row.id,
-        client_id=row.client_id,
-        client_name=row.client_name,
-        redirect_uris=parse_client_redirect_uris(row),
-        token_endpoint_auth_method=row.token_endpoint_auth_method,
-        has_client_secret=bool(row.client_secret_hash),
-        created_by_email=row.created_by_email,
-        created_at=row.created_at,
-        last_used_at=row.last_used_at,
-    )
-
-
 @router.get("", response_model=list[AdminOAuthClientResponse])
 def list_preregistered_oauth_clients(
     _: AuthContext = Depends(_require_admin_context),
     db: Session = Depends(get_db),
 ) -> list[AdminOAuthClientResponse]:
     """사전 등록된 OAuth 클라이언트 목록을 조회합니다 (시크릿 미포함)."""
-    rows = (
-        db.query(OAuthClient)
-        .filter(OAuthClient.is_dynamic.is_(False))
-        .order_by(OAuthClient.created_at.desc(), OAuthClient.id.desc())
-        .all()
-    )
-    return [_to_admin_client_payload(row) for row in rows]
+    rows = list_oauth_clients(db, is_dynamic=False)
+    return [AdminOAuthClientResponse(**row) for row in rows]
 
 
 @router.post(
@@ -125,9 +106,8 @@ def create_preregistered_oauth_client(
             detail=exc.description,
         ) from exc
 
-    base_payload = _to_admin_client_payload(client_row)
     return AdminOAuthClientCreateResponse(
-        **base_payload.model_dump(),
+        **serialize_oauth_client(client_row),
         client_secret=raw_secret or "",
     )
 
@@ -139,22 +119,12 @@ def delete_preregistered_oauth_client(
     db: Session = Depends(get_db),
 ) -> AdminOAuthClientDeleteResponse:
     """사전 등록된 OAuth 클라이언트를 삭제합니다."""
-    client_row = (
-        db.query(OAuthClient)
-        .filter(
-            OAuthClient.client_id == client_id,
-            OAuthClient.is_dynamic.is_(False),
-        )
-        .first()
-    )
-    if client_row is None:
+    if not delete_oauth_client(db, client_id=client_id, is_dynamic=False):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="OAuth 클라이언트를 찾을 수 없습니다.",
         )
 
-    db.delete(client_row)
-    db.commit()
     return AdminOAuthClientDeleteResponse(status="deleted", client_id=client_id)
 
 

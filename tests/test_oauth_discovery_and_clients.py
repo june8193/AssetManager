@@ -375,3 +375,148 @@ def test_admin_oauth_clients_rejects_viewer_mcp_and_unauthenticated(client: Test
     # 3. 레거시 X-API-Key 및 Bearer 토큰 -> 401 (REST /api/* 세션 쿠키 전용)
     mcp_headers = {"X-API-Key": cfg.mcp_api_key}
     assert client.get("/api/admin/oauth-clients", headers=mcp_headers).status_code == 401
+
+
+def test_admin_oauth_client_delete_invalidates_tokens_and_codes_and_protects_dcr(
+    client: TestClient,
+    db_session,
+    monkeypatch,
+):
+    """사전 등록 클라이언트 삭제 시 연관 인가 코드·연결·토큰이 모두 정리되고 DCR 클라이언트는 삭제되지 않습니다."""
+    import hashlib
+    from src.backend.models import OAuthAuthorizationCode, OAuthConnection, OAuthToken
+    from src.backend.services.auth_service import b64url_encode, create_auth_session
+    from src.backend.services.oauth_service import (
+        AuthorizeRequestParams,
+        OAuthClientCredentials,
+        create_oauth_client,
+        exchange_authorization_code,
+        issue_authorization_code,
+        validate_authorize_request,
+    )
+
+    monkeypatch.setenv("APP_ENV", "production")
+    cfg = _build_auth_config(public_base_url="https://asset.example.com")
+    app.dependency_overrides[get_auth_settings] = lambda: cfg
+
+    admin_token, _ = create_auth_session(
+        db_session,
+        email="admin@example.com",
+        name="Admin User",
+        picture=None,
+    )
+    cookies = {cfg.session_cookie_name: admin_token}
+
+    # 1. 사전 등록 클라이언트 2개 및 DCR 클라이언트 1개 생성 (정렬 순서 확인용)
+    first_resp = client.post(
+        "/api/admin/oauth-clients",
+        json={"client_name": "First Client", "redirect_uris": ["https://first.example.com/cb"]},
+        cookies=cookies,
+    )
+    second_resp = client.post(
+        "/api/admin/oauth-clients",
+        json={"client_name": "Second Client", "redirect_uris": ["https://second.example.com/cb"]},
+        cookies=cookies,
+    )
+    assert first_resp.status_code == 201
+    assert second_resp.status_code == 201
+    first_data = first_resp.json()
+    second_data = second_resp.json()
+
+    dcr_row, _ = create_oauth_client(
+        db_session,
+        client_name="Dynamic Client",
+        redirect_uris=["https://dyn.example.com/cb"],
+        is_dynamic=True,
+        token_endpoint_auth_method="none",
+    )
+
+    # 목록은 최신 생성순으로 반환되며 DCR 클라이언트는 제외됨
+    list_resp = client.get("/api/admin/oauth-clients", cookies=cookies)
+    assert list_resp.status_code == 200
+    assert [item["client_id"] for item in list_resp.json()] == [
+        second_data["client_id"],
+        first_data["client_id"],
+    ]
+
+    # 2. First Client에 인가 코드 2건(사용된 1건 + 미사용 1건)과 연결/Access/Refresh 토큰 발급
+    verifier = "client-delete-verifier-123456789012345678901234567890"
+    challenge = b64url_encode(hashlib.sha256(verifier.encode("ascii")).digest())
+    validated = validate_authorize_request(
+        db_session,
+        params=AuthorizeRequestParams(
+            client_id=first_data["client_id"],
+            redirect_uri="https://first.example.com/cb",
+            response_type="code",
+            code_challenge=challenge,
+            code_challenge_method="S256",
+            scope="mcp",
+        ),
+        public_base_url="https://asset.example.com",
+    )
+    used_code = issue_authorization_code(db_session, validated=validated, user_email="admin@example.com")
+    token_payload = exchange_authorization_code(
+        db_session,
+        auth_config=cfg,
+        credentials=OAuthClientCredentials(
+            client_id=first_data["client_id"],
+            client_secret=first_data["client_secret"],
+        ),
+        code=used_code,
+        redirect_uri="https://first.example.com/cb",
+        code_verifier=verifier,
+        public_base_url="https://asset.example.com",
+    )
+    access_token = str(token_payload["access_token"])
+    refresh_token = str(token_payload["refresh_token"])
+
+    # 미사용 인가 코드 추가 발급
+    issue_authorization_code(db_session, validated=validated, user_email="admin@example.com")
+
+    # 3. DCR 클라이언트 ID 삭제 시도는 404이며 실제로 삭제되지 않음
+    dcr_del_resp = client.delete(f"/api/admin/oauth-clients/{dcr_row.client_id}", cookies=cookies)
+    assert dcr_del_resp.status_code == 404
+
+    # 4. First Client 삭제 -> 200, 연관 연결·토큰·인가코드 모두 정리
+    del_resp = client.delete(f"/api/admin/oauth-clients/{first_data['client_id']}", cookies=cookies)
+    assert del_resp.status_code == 200
+    assert del_resp.json() == {"status": "deleted", "client_id": first_data["client_id"]}
+
+    db_session.expire_all()
+    assert (
+        db_session.query(OAuthConnection)
+        .filter(OAuthConnection.client_id == first_data["client_id"])
+        .count()
+        == 0
+    )
+    assert db_session.query(OAuthToken).count() == 0
+    assert (
+        db_session.query(OAuthAuthorizationCode)
+        .filter(OAuthAuthorizationCode.client_id == first_data["client_id"])
+        .count()
+        == 0
+    )
+
+    # 5. 삭제된 클라이언트의 Access Token(/mcp) 및 Refresh Token(/oauth/token) 즉시 거부
+    mcp_resp = client.post(
+        "/mcp",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+    )
+    assert mcp_resp.status_code == 401
+
+    refresh_resp = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": first_data["client_id"],
+            "client_secret": first_data["client_secret"],
+        },
+    )
+    assert refresh_resp.status_code == 401
+
+    # 6. Second Client는 그대로 유지됨
+    assert [item["client_id"] for item in client.get("/api/admin/oauth-clients", cookies=cookies).json()] == [
+        second_data["client_id"]
+    ]
