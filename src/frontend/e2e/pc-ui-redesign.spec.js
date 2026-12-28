@@ -22,6 +22,22 @@ function createScreenshotDir() {
   return dir;
 }
 
+const MOCK_REBALANCING_CONFIG = {
+  enabled: true,
+  check_time: '07:30',
+  vix_lookback_days: 20,
+  confirm_days: 3,
+  initial_alert_cooldown_days: 5,
+  recovery_mdd_threshold: -2.0,
+  recovery_vix_threshold: 20.0,
+  recovery_confirm_days: 20,
+  stages: [
+    { stage: 1, name: '조정장', mdd_threshold: -9.5, vix_threshold: 20.0, target_stock_ratio: 80.0 },
+    { stage: 2, name: '약세장', mdd_threshold: -19.0, vix_threshold: 30.0, target_stock_ratio: 90.0 },
+    { stage: 3, name: '패닉/위기', mdd_threshold: -29.0, vix_threshold: 40.0, target_stock_ratio: 95.0 },
+  ],
+};
+
 /**
  * PC 웹 UI 리디자인(A안: 슬림 사이드바 + 상단 Sub-Nav 탭 + 클린 라이트) 종합 Playwright E2E
  */
@@ -88,11 +104,18 @@ test.describe('PC 웹 UI 리디자인 종합 E2E 및 시각 검증', () => {
     await expect(subNav.getByRole('link', { name: '리스크 관리' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: '포트폴리오 분석' })).toHaveAttribute('aria-current', 'page');
 
-    // URL 직접 진입 및 새로고침 후 활성 상태 유지
+    // 새로고침 후 활성 상태 유지
     await page.reload();
     await expect(subNav.getByRole('link', { name: '리스크 관리' })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: '포트폴리오 분석' })).toHaveAttribute('aria-current', 'page');
     await expect(page).toHaveTitle(/리스크 관리/);
+
+    // URL 직접 진입(/dividend) 시에도 사이드바·Sub-Nav 활성 상태 및 document.title 동기화 확인
+    await page.goto('/dividend');
+    await expect(page.getByRole('heading', { name: '배당 분석' })).toBeVisible();
+    await expect(subNav.getByRole('link', { name: '배당 분석' })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.getByRole('link', { name: '포트폴리오 분석' })).toHaveAttribute('aria-current', 'page');
+    await expect(page).toHaveTitle(/배당 분석/);
 
     // 프로필 팝오버 열기/Esc 닫기 및 업데이트 내역·법적 링크 노출
     const profileTrigger = page.getByRole('button', { name: '프로필 메뉴' });
@@ -182,15 +205,32 @@ test.describe('PC 웹 UI 리디자인 종합 E2E 및 시각 검증', () => {
     await expect(accountBtn).toHaveAttribute('aria-expanded', 'true');
     await accountBtn.scrollIntoViewIfNeeded();
 
-    const badgeContrast = await accountBtn.getByText('키움증권').evaluate((el) => {
-      const style = getComputedStyle(el);
-      return {
-        color: style.color,
-        bg: style.backgroundColor,
+    const badgeContrastRatio = await accountBtn.getByText('키움증권').evaluate((el) => {
+      const toRgb = (cssColor) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 1, 1);
+        ctx.fillStyle = cssColor;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        return [r, g, b];
       };
+      const luminance = ([r, g, b]) => {
+        const toLinear = (v) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+      };
+      const style = getComputedStyle(el);
+      const l1 = luminance(toRgb(style.color));
+      const l2 = luminance(toRgb(style.backgroundColor));
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     });
-    expect(badgeContrast.color).not.toBe(badgeContrast.bg);
-    expect(badgeContrast.color).not.toBe('rgb(255, 255, 255)');
+    expect(badgeContrastRatio).toBeGreaterThanOrEqual(4.5);
 
     await page.screenshot({
       path: path.join(screenshotDir, '02_dashboard_expanded_1280x800.png'),
@@ -316,21 +356,7 @@ test.describe('PC 웹 UI 리디자인 종합 E2E 및 시각 검증', () => {
             last_event_type: null,
             last_event_at: null,
           },
-          thresholds: {
-            enabled: true,
-            check_time: '07:30',
-            vix_lookback_days: 20,
-            confirm_days: 3,
-            initial_alert_cooldown_days: 5,
-            recovery_mdd_threshold: -2.0,
-            recovery_vix_threshold: 20.0,
-            recovery_confirm_days: 20,
-            stages: [
-              { stage: 1, name: '조정장', mdd_threshold: -9.5, vix_threshold: 20.0, target_stock_ratio: 80.0 },
-              { stage: 2, name: '약세장', mdd_threshold: -19.0, vix_threshold: 30.0, target_stock_ratio: 90.0 },
-              { stage: 3, name: '패닉/위기', mdd_threshold: -29.0, vix_threshold: 40.0, target_stock_ratio: 95.0 },
-            ],
-          },
+          thresholds: MOCK_REBALANCING_CONFIG,
         }),
       })
     );
@@ -360,21 +386,7 @@ test.describe('PC 웹 UI 리디자인 종합 E2E 및 시각 검증', () => {
             backup: { interval_hours: 24, path: './backups', max_files: 7 },
             telegram: { enabled: false, bot_token: 'DUMMY_TOKEN', storage_dir: './storage', allowed_user_ids: [] },
             naver: { client_id: 'DUMMY_NAVER_ID', client_secret: 'DUMMY_NAVER_SECRET' },
-            rebalancing_alert: {
-              enabled: true,
-              check_time: '07:30',
-              vix_lookback_days: 20,
-              confirm_days: 3,
-              initial_alert_cooldown_days: 5,
-              recovery_mdd_threshold: -2.0,
-              recovery_vix_threshold: 20.0,
-              recovery_confirm_days: 20,
-              stages: [
-                { stage: 1, name: '조정장', mdd_threshold: -9.5, vix_threshold: 20.0, target_stock_ratio: 80.0 },
-                { stage: 2, name: '약세장', mdd_threshold: -19.0, vix_threshold: 30.0, target_stock_ratio: 90.0 },
-                { stage: 3, name: '패닉/위기', mdd_threshold: -29.0, vix_threshold: 40.0, target_stock_ratio: 95.0 },
-              ],
-            },
+            rebalancing_alert: MOCK_REBALANCING_CONFIG,
             auth: {
               google_client_id: 'dummy-client.apps.googleusercontent.com',
               google_client_secret_masked: '****0000',
@@ -421,6 +433,7 @@ test.describe('PC 웹 UI 리디자인 종합 E2E 및 시각 검증', () => {
     await nav.getByRole('link', { name: '포트폴리오 분석' }).click();
     await expect(page).toHaveURL(/\/ratios\/check$/);
     await expect(page.getByRole('heading', { name: '자산 비중 점검' })).toBeVisible();
+    await expect(page.getByText('포트폴리오 루트')).toBeVisible();
     await page.screenshot({
       path: path.join(screenshotDir, '10_ratios_check_1280x800.png'),
       fullPage: false,

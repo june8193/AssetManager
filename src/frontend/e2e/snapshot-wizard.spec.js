@@ -5,8 +5,6 @@ import { test, expect } from '@playwright/test';
  */
 test.describe('스냅샷 5단계 위저드 여정', () => {
   test('기본정보 확인부터 증권 계좌 정산 및 최종 스냅샷 저장까지 완료한다', async ({ page }) => {
-    page.on('dialog', (dialog) => dialog.accept());
-
     await page.goto('/db/snapshots/new');
     await expect(page.getByRole('heading', { name: '스냅샷 생성' })).toBeVisible();
 
