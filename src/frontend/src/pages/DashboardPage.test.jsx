@@ -1,4 +1,4 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, afterEach } from 'vitest';
 import DashboardPage from './DashboardPage';
 import { installFakeFetch } from '../test/fakeHttp';
@@ -70,6 +70,7 @@ describe('DashboardPage', () => {
 
   afterEach(() => {
     fakeHttp?.restore();
+    localStorage.clear();
   });
 
   it('새로고침 버튼이 정상적으로 렌더링되고 클릭 시 /api/dashboard/refresh를 호출한다', async () => {
@@ -245,5 +246,136 @@ describe('DashboardPage', () => {
       const relation = orderedHeadings[i].compareDocumentPosition(orderedHeadings[i + 1]);
       expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+  });
+
+  it('대시보드 전체에 h1이 정확히 1개만 존재하고 PageHeader로 렌더링된다', async () => {
+    installDashboardRoutes();
+    renderWithProviders(<DashboardPage />);
+
+    await screen.findByText('총 평가 자산');
+    const h1Elements = screen.getAllByRole('heading', { level: 1 });
+    expect(h1Elements).toHaveLength(1);
+    expect(h1Elements[0]).toHaveTextContent('자산 대시보드');
+  });
+
+  it('최상단이 흰색 4열 컴팩트 KPI 카드 스트립으로 렌더링되고 모든 금액·수익률·환율에 tabular-nums와 마스킹이 적용된다', async () => {
+    installDashboardRoutes();
+    const { container, unmount } = renderWithProviders(<DashboardPage />);
+
+    await screen.findByText('총 평가 자산');
+    const kpiStrip = screen.getByTestId('dashboard-kpi-strip');
+    expect(kpiStrip.className).toContain('grid');
+    expect(kpiStrip.className).toContain('lg:grid-cols-4');
+    expect(kpiStrip.className).not.toContain('bg-gradient-to-br');
+
+    expect(within(kpiStrip).getByText('총 평가 자산')).toBeInTheDocument();
+    expect(within(kpiStrip).getByText('총 투자 원금')).toBeInTheDocument();
+    expect(within(kpiStrip).getByText('누적 투자 수익')).toBeInTheDocument();
+    expect(within(kpiStrip).getByText(/적용 환율/)).toBeInTheDocument();
+
+    const tabularEls = kpiStrip.querySelectorAll('.tabular-nums');
+    expect(tabularEls.length).toBeGreaterThanOrEqual(4);
+    expect(within(kpiStrip).getByText('1,000,000').className).toContain('tabular-nums');
+    expect(within(kpiStrip).getByText('900,000').className).toContain('tabular-nums');
+    expect(within(kpiStrip).getByText('+100,000').className).toContain('tabular-nums');
+    expect(within(kpiStrip).getByText('+11.11%').className).toContain('tabular-nums');
+    expect(within(kpiStrip).getByText('1,300').className).toContain('tabular-nums');
+
+    expect(container.querySelector('.rounded-\\[2\\.5rem\\]')).toBeNull();
+    expect(container.querySelector('.rounded-\\[2rem\\]')).toBeNull();
+    expect(container.querySelector('.shadow-2xl')).toBeNull();
+
+    unmount();
+
+    // 모자이크 마스킹 적용 검증
+    installDashboardRoutes();
+    renderWithProviders(<DashboardPage />, { isMaskedInitial: true });
+    await screen.findByText('총 평가 자산');
+    const maskedStrip = screen.getByTestId('dashboard-kpi-strip');
+    expect(within(maskedStrip).queryByText('1,000,000')).not.toBeInTheDocument();
+    expect(within(maskedStrip).queryByText('900,000')).not.toBeInTheDocument();
+    expect(within(maskedStrip).queryByText('+100,000')).not.toBeInTheDocument();
+    expect(within(maskedStrip).getAllByText(/\*\*\*/).length).toBeGreaterThanOrEqual(3);
+    // 수익률과 환율은 마스킹되지 않음
+    expect(within(maskedStrip).getByText('+11.11%')).toBeInTheDocument();
+    expect(within(maskedStrip).getByText('1,300')).toBeInTheDocument();
+  });
+
+  it('계좌 현황 카드를 펼쳤을 때 증권사 배지가 흰 배경과 대비되는 색상으로 표시된다', async () => {
+    installDashboardRoutes();
+    renderWithProviders(<DashboardPage />);
+
+    const accountHeader = await screen.findByText('테스트 계좌');
+    fireEvent.click(accountHeader);
+
+    const providerBadge = screen.getByText('테스트');
+    expect(providerBadge.className).not.toContain('text-white');
+    expect(providerBadge.className).not.toContain('bg-white/20');
+    expect(providerBadge.className).toMatch(/text-(blue|slate|indigo)-(700|800|900)/);
+  });
+
+  it('TaskAlertBanner가 제거되어 태스크 상태 API 폴링 요청이 발생하지 않는다', async () => {
+    installDashboardRoutes();
+    renderWithProviders(<DashboardPage />);
+
+    await screen.findByText('총 평가 자산');
+    expect(screen.queryByRole('button', { name: /실패 알림/i })).not.toBeInTheDocument();
+    expect(
+      fakeHttp.requests.some((r) => r.pathname === '/api/v1/system/tasks/status')
+    ).toBe(false);
+  });
+
+  it('실시간 시세 새로고침 성공·스킵·오류 결과가 전역 Toast로 표시된다', async () => {
+    // 1. 성공
+    installDashboardRoutes();
+    const { unmount } = renderWithProviders(<DashboardPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /새로고침/i }));
+
+    const region = screen.getByRole('region', { name: '알림' });
+    await waitFor(() => {
+      const statusToast = within(region).getByRole('status');
+      expect(statusToast).toHaveTextContent('완료');
+      expect(statusToast).toHaveAttribute('data-toast-type', 'success');
+    });
+    unmount();
+    fakeHttp.restore();
+
+    // 2. 스킵
+    fakeHttp = installFakeFetch({
+      'GET /api/dashboard/summary': baseSummary,
+      'GET /api/dashboard/yearly': baseYearly,
+      'GET /api/dashboard/monthly': baseMonthly,
+      'GET /api/dashboard/daily': baseDaily,
+      'GET /api/dashboard/snapshots': makeDashboardSnapshots({ history: [], accounts: [] }),
+      'POST /api/dashboard/refresh': { status: 'skipped', message: '장 마감으로 스킵됨' },
+    });
+    const r2 = renderWithProviders(<DashboardPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /새로고침/i }));
+    const region2 = screen.getByRole('region', { name: '알림' });
+    await waitFor(() => {
+      const infoToast = within(region2).getByRole('status');
+      expect(infoToast).toHaveTextContent('장 마감으로 스킵됨');
+      expect(infoToast).toHaveAttribute('data-toast-type', 'info');
+    });
+    r2.unmount();
+    fakeHttp.restore();
+
+    // 3. 오류
+    fakeHttp = installFakeFetch({
+      'GET /api/dashboard/summary': baseSummary,
+      'GET /api/dashboard/yearly': baseYearly,
+      'GET /api/dashboard/monthly': baseMonthly,
+      'GET /api/dashboard/daily': baseDaily,
+      'GET /api/dashboard/snapshots': makeDashboardSnapshots({ history: [], accounts: [] }),
+      'POST /api/dashboard/refresh': { status: 500, body: { detail: '서버 오류' } },
+    });
+    renderWithProviders(<DashboardPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /새로고침/i }));
+    const region3 = screen.getByRole('region', { name: '알림' });
+    await waitFor(() => {
+      const errorToast = within(region3).getByRole('alert');
+      expect(errorToast).toHaveTextContent('시세를 새로고침하는 중 오류가 발생했습니다.');
+      expect(errorToast).toHaveAttribute('data-toast-type', 'error');
+    });
   });
 });

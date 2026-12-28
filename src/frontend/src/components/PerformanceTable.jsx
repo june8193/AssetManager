@@ -24,7 +24,7 @@ const PerformanceTable = ({
   lastSnapshotDate,
   className = 'mt-12',
 }) => {
-  const { formatCurrency, formatPercent } = useFormatters();
+  const { formatCurrency } = useFormatters();
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -160,11 +160,11 @@ const PerformanceTable = ({
     : (isMonthly ? data[data.length - 1]?.month : null);
 
   return (
-    <div className={`${className} space-y-6`}>
+    <div className={`${className} space-y-4`}>
       {/* 헤더 섹션 */}
-      <div className="flex items-center justify-between px-2">
+      <div className="flex items-center justify-between">
         <div className="flex flex-col">
-          <h2 className="text-2xl font-black text-slate-800 flex items-center gap-3">
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             {headerConfig.icon}
             {headerConfig.title}
           </h2>
@@ -187,18 +187,18 @@ const PerformanceTable = ({
               </select>
             </div>
           )}
-          <div className="text-xs font-bold text-slate-400 bg-slate-100 px-3 py-1 rounded-full uppercase tracking-wider">
+          <div className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-full uppercase tracking-wider">
             {headerConfig.badge}
           </div>
         </div>
       </div>
 
       {/* 테이블 카드 래퍼 */}
-      <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden transition-all hover:shadow-md">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden transition-colors">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-100">
+              <tr className="bg-slate-50 border-b border-slate-200/80">
                 <th className="px-6 py-5 text-xs font-black text-slate-500 uppercase tracking-widest text-center">
                   {isDaily ? '날짜' : (isMonthly ? '연월' : '연도')}
                 </th>
@@ -249,17 +249,17 @@ const PerformanceTable = ({
                     {/* Status 모드 컬럼들 */}
                     {!isComparison && (
                       <>
-                        <td className="px-6 py-4 text-right font-medium text-slate-600">
+                        <td className="px-6 py-4 text-right font-medium text-slate-600 tabular-nums">
                           {formatCurrency(item.contribution)}
                         </td>
-                        <td className={`px-6 py-4 text-right font-bold ${isPositiveProfit ? 'text-emerald-600' : 'text-rose-500'}`}>
+                        <td className={`px-6 py-4 text-right font-bold tabular-nums ${isPositiveProfit ? 'text-emerald-600' : 'text-rose-500'}`}>
                           <div className="flex items-center justify-end gap-1">
                             {isPositiveProfit ? <ArrowUpRight size={14} /> : <TrendingDown size={14} />}
                             {formatCurrency(item.profit, { unit: '', showSign: true })}
                           </div>
                         </td>
                         <td className="px-6 py-4 text-center">
-                          <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-black border ${
+                          <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-black border tabular-nums ${
                             isPositiveProfit 
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-100' 
                               : 'bg-rose-50 text-rose-700 border-rose-100'
@@ -267,10 +267,10 @@ const PerformanceTable = ({
                             {item.roi}%
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-right font-black text-slate-900">
+                        <td className="px-6 py-4 text-right font-black text-slate-900 tabular-nums">
                           {formatCurrency(item.assets)}
                         </td>
-                        <td className={`px-6 py-4 text-right font-bold ${isPositiveIncrease ? 'text-blue-600' : 'text-slate-400'}`}>
+                        <td className={`px-6 py-4 text-right font-bold tabular-nums ${isPositiveIncrease ? 'text-blue-600' : 'text-slate-400'}`}>
                           {isLastItem ? '-' : (
                             <div className="flex items-center justify-end gap-1 text-sm">
                               {formatCurrency(item.increase, { unit: '', showSign: true })}
@@ -283,12 +283,12 @@ const PerformanceTable = ({
                     {/* Comparison 모드 컬럼들 */}
                     {isComparison && (
                       <>
-                        <td className="px-6 py-4 text-right font-black text-slate-900">
+                        <td className="px-6 py-4 text-right font-black text-slate-900 tabular-nums">
                           {formatCurrency(item.assets)}
                         </td>
                         <td className="px-6 py-4 text-center font-bold">
                           <div className="flex items-center justify-center gap-1">
-                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-black border ${
+                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-black border tabular-nums ${
                               item.roi >= 0 
                                 ? 'bg-blue-50 text-blue-700 border-blue-100' 
                                 : 'bg-rose-50 text-rose-700 border-rose-100'
@@ -297,10 +297,10 @@ const PerformanceTable = ({
                             </span>
                           </div>
                         </td>
-                        <td className="px-6 py-4 text-center">{renderReturnCell(item.kospi)}</td>
-                        <td className="px-6 py-4 text-center">{renderReturnCell(item.kosdaq)}</td>
-                        <td className="px-6 py-4 text-center">{renderReturnCell(item.sp500)}</td>
-                        <td className="px-6 py-4 text-center">{renderReturnCell(item.nasdaq)}</td>
+                        <td className="px-6 py-4 text-center tabular-nums">{renderReturnCell(item.kospi)}</td>
+                        <td className="px-6 py-4 text-center tabular-nums">{renderReturnCell(item.kosdaq)}</td>
+                        <td className="px-6 py-4 text-center tabular-nums">{renderReturnCell(item.sp500)}</td>
+                        <td className="px-6 py-4 text-center tabular-nums">{renderReturnCell(item.nasdaq)}</td>
                       </>
                     )}
                   </tr>

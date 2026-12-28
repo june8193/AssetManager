@@ -22,6 +22,7 @@ import {
   useAssetChartState,
 } from '../../utils/assetTrendDomain';
 
+/* eslint-disable react-refresh/only-export-components */
 export {
   BASE_INDEX,
   CHART_MODES,
@@ -41,6 +42,7 @@ export {
   renderNullTooltip,
   useAssetChartState,
 };
+/* eslint-enable react-refresh/only-export-components */
 
 /**
  * 자산 추이 시각화를 위한 데스크탑 라인 차트 컴포넌트입니다.
@@ -71,22 +73,22 @@ const AssetChart = ({ data, className = 'mb-10' }) => {
 
   if (!history || history.length === 0) {
     return (
-      <div className={`bg-white p-12 rounded-[2.5rem] border border-slate-100 shadow-sm text-center flex flex-col items-center justify-center ${className}`}>
-        <TrendingUp className="mx-auto text-slate-200 mb-4" size={48} />
-        <p className="text-slate-400 font-medium">표시할 자산 추이 데이터가 없습니다.</p>
+      <div className={`bg-white p-8 rounded-2xl border border-slate-200/80 shadow-xs text-center flex flex-col items-center justify-center ${className}`}>
+        <TrendingUp className="mx-auto text-slate-300 mb-3" size={40} aria-hidden="true" />
+        <p className="text-sm text-slate-500 font-medium">표시할 자산 추이 데이터가 없습니다.</p>
       </div>
     );
   }
 
   return (
-    <div className={`bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col ${className}`}>
-      <div className="flex flex-col gap-4 mb-5">
+    <div className={`bg-white p-5 md:p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col ${className}`}>
+      <div className="flex flex-col gap-3 mb-4">
         <div>
-          <h2 className="text-2xl font-black text-slate-800 flex items-center gap-3">
-            <TrendingUp className="text-blue-600" size={28} />
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <TrendingUp className="text-blue-600" size={20} aria-hidden="true" />
             자산 추이
           </h2>
-          <p className="text-slate-500 text-sm font-medium mt-1">
+          <p className="text-slate-500 text-xs font-medium mt-1">
             {chartMode === 'index'
               ? '기준일(1,000.00 pt) 대비 입출금을 제외한 순수 투자 성과 지수 추이'
               : `시간에 따른 자산 평가액 변화 (${currentFilterName})`}
@@ -94,7 +96,7 @@ const AssetChart = ({ data, className = 'mb-10' }) => {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/60">
+          <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/80">
             {CHART_MODES.map((tab) => {
               const isActive = chartMode === tab.key;
               return (
@@ -136,7 +138,7 @@ const AssetChart = ({ data, className = 'mb-10' }) => {
       {/* 차트 위: 상시 요약 바 (항상 표시) */}
       <div
         data-testid="asset-chart-summary-bar"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 mb-4 rounded-2xl bg-slate-50 border border-slate-100"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 mb-3 rounded-xl bg-slate-50 border border-slate-200/80"
       >
         <div className="flex flex-col">
           <span className="text-xs font-semibold text-slate-400">
@@ -184,7 +186,7 @@ const AssetChart = ({ data, className = 'mb-10' }) => {
       </div>
 
       {/* 차트 영역 (플로팅 툴팁 제거, 세로 가이드선 및 포인트 강조 유지) */}
-      <div className="h-[320px] w-full">
+      <div className="h-[280px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={chartData}
@@ -246,10 +248,10 @@ const AssetChart = ({ data, className = 'mb-10' }) => {
       {/* 차트 아래: 고정 높이 호버 상세 바 (직전 대비 등락률 제외) */}
       <div
         data-testid="asset-chart-hover-bar"
-        className={`mt-4 min-h-[54px] px-4 py-3 rounded-2xl border flex flex-wrap items-center gap-x-6 gap-y-2 transition-colors ${
+        className={`mt-3 min-h-[48px] px-4 py-2.5 rounded-xl border flex flex-wrap items-center gap-x-6 gap-y-2 transition-colors ${
           hoveredPoint
-            ? 'bg-blue-50/60 border-blue-100 justify-between'
-            : 'bg-slate-50/90 border-slate-100 justify-center'
+            ? 'bg-blue-50/60 border-blue-200/80 justify-between'
+            : 'bg-slate-50 border-slate-200/80 justify-center'
         }`}
       >
         {!hoveredPoint ? (
