@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 기준일 DB 환율 존재/부재, 실시간 프로바이더 폴백 허용/비허용, 기본값 폴백 케이스가 `PortfolioValuation` 공개 인터페이스에서 일관되게 동작한다.
 - [ ] 비현금 보유 종목 일괄 시세 조회 및 현재가 실패 시 직전 유효 종가 폴백이 평가 코어 내부에서 처리된다.

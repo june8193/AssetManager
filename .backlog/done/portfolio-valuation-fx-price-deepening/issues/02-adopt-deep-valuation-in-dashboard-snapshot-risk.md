@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-valuation-core-fx-and-price-resolution`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 대시보드 요약 실행 시 원장 리플레이가 1회만 수행되며 요약 지표·계좌·티커 결과가 기존과 동일하다.
 - [ ] 스냅샷 엔진이 대시보드 모듈을 인스턴스화하지 않고 심화된 `PortfolioValuation`과 주입된 `MarketDataProvider`만 사용한다.
