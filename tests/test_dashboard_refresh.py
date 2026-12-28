@@ -3,14 +3,14 @@ import pytest
 
 from src.backend.main import app
 from src.backend.market import get_market_provider
-from src.backend.routers import dashboard as dashboard_router
+from src.backend.services.market_query_service import manual_refresh_cooldown
 
 
 
 @pytest.mark.asyncio
 async def test_dashboard_refresh_success(fake_market_provider, client):
     """최초 대시보드 시세 새로고침 요청 시 성공적으로 가격 업데이트가 수행되는지 검증합니다."""
-    dashboard_router._last_manual_refresh_time = None
+    manual_refresh_cooldown.reset()
     mock_refresh = AsyncMock(return_value={"kr_updated": 1, "us_updated": 1, "skipped": False})
     fake_market_provider.refresh_all_market_prices = mock_refresh
 
@@ -30,7 +30,7 @@ async def test_dashboard_refresh_success(fake_market_provider, client):
 @pytest.mark.asyncio
 async def test_dashboard_refresh_rate_limit(fake_market_provider, client):
     """1분 이내에 대시보드 시세 새로고침을 연속으로 요청할 경우, 두 번째 요청은 생략되는지 검증합니다."""
-    dashboard_router._last_manual_refresh_time = None
+    manual_refresh_cooldown.reset()
     mock_refresh = AsyncMock(return_value={"kr_updated": 1, "us_updated": 1, "skipped": False})
     fake_market_provider.refresh_all_market_prices = mock_refresh
 

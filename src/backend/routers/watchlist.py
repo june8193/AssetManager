@@ -6,6 +6,7 @@ from typing import List, Dict, Any
 from ..database import get_db
 from ..market import MarketDataProvider, get_market_provider
 from ..models import Watchlist
+from ..services import watchlist_service
 
 router = APIRouter(
     prefix="/api/watchlist",
@@ -68,22 +69,11 @@ async def get_watchlist_prices(
     provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """관심종목의 실시간 시세(종목명, 현재가, 등락률)를 조회하여 반환합니다."""
-    items = db.query(Watchlist).filter(Watchlist.country == country.upper()).all()
-    if not items:
-        return []
-
-    name_map = {item.stock_code: item.stock_name for item in items}
-    codes = [item.stock_code for item in items]
-    prices = await provider.get_current_prices_bulk(codes, country=country.upper())
-    return [
-        {
-            "stock_code": p["stock_code"],
-            "stock_name": name_map.get(p["stock_code"], ""),
-            "current_price": p["current_price"],
-            "change_rate": p["change_rate"],
-        }
-        for p in prices
-    ]
+    return await watchlist_service.get_watchlist_prices(
+        db=db,
+        provider=provider,
+        country=country,
+    )
 
 @router.post("", response_model=WatchlistResponse, status_code=status.HTTP_201_CREATED)
 async def add_to_watchlist(item: WatchlistCreate, db: Session = Depends(get_db)):

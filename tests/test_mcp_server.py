@@ -371,9 +371,9 @@ async def test_refresh_market_prices_mcp(
     asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter, monkeypatch
 ):
     """수동 시세 최신화 MCP 도구가 실제 POST /api/dashboard/refresh를 통과하는지 검증합니다."""
-    from src.backend.routers import dashboard as dashboard_router
+    from src.backend.services.market_query_service import manual_refresh_cooldown
 
-    monkeypatch.setattr(dashboard_router, "_last_manual_refresh_time", None)
+    monkeypatch.setattr(manual_refresh_cooldown, "last_refresh_time", None)
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
     result = await refresh_market_prices()

@@ -5,13 +5,12 @@ import datetime
 from ..database import get_db
 from ..market import MarketDataProvider, get_market_provider
 from ..services.dashboard_service import DashboardService
+from ..services.market_query_service import manual_refresh_cooldown
 
 router = APIRouter(
     prefix="/api/dashboard",
     tags=["dashboard"]
 )
-
-_last_manual_refresh_time: Optional[datetime.datetime] = None
 
 @router.get("/summary", response_model=Dict[str, Any])
 async def get_dashboard_summary(
@@ -93,24 +92,8 @@ async def refresh_dashboard_prices(
     provider: MarketDataProvider = Depends(get_market_provider),
 ):
     """대시보드 시세 정보를 즉시 외부 API로부터 조회하여 DB를 업데이트합니다. (1분 Rate Limit 적용)"""
-    global _last_manual_refresh_time
     try:
-        now = datetime.datetime.now()
-
-        # 1분 이내에 재요청한 경우, 업데이트를 스킵하고 기존 데이터 유지
-        if _last_manual_refresh_time and (now - _last_manual_refresh_time) < datetime.timedelta(minutes=1):
-            return {
-                "status": "skipped",
-                "message": "최근 1분 이내에 시세를 업데이트했습니다. 잠시 후 다시 시도해 주세요."
-            }
-
-        await provider.refresh_all_market_prices(is_manual=True)
-        _last_manual_refresh_time = now
-
-        return {
-            "status": "success",
-            "message": "모든 지수, 보유 자산, 관심 종목의 시세가 최신화되었습니다."
-        }
+        return await manual_refresh_cooldown.refresh(provider)
     except Exception as e:
         print(f"대시보드 시세 최신화 중 오류: {e}")
         raise HTTPException(status_code=500, detail=str(e))
