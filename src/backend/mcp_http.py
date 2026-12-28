@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""FastAPI 내장 Streamable HTTP /mcp 엔드포인트 및 인프로세스 어댑터 연결 모듈입니다."""
+"""FastAPI 내장 Streamable HTTP /mcp 엔드포인트 및 백엔드 컨텍스트 연결 모듈입니다."""
 
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Callable, TypeVar
@@ -67,7 +67,7 @@ def _create_provider_factory(app: FastAPI) -> Callable[[Session], MarketDataProv
 
 
 class McpAsgiEndpoint:
-    """Bearer 인증, IP rate-limit, 인프로세스 어댑터 바인딩을 적용하는 /mcp ASGI 앱입니다."""
+    """Bearer 인증, IP rate-limit, 백엔드 컨텍스트 바인딩을 적용하는 /mcp ASGI 앱입니다."""
 
     def __init__(self, app: FastAPI) -> None:
         self._app = app

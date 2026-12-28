@@ -1,6 +1,4 @@
 import pytest
-import pytest_asyncio
-import httpx
 import os
 from fastapi.testclient import TestClient
 from src.backend.database import Base, engine, SessionLocal, get_db
@@ -123,21 +121,6 @@ def asgi_app(fake_market_provider):
         yield app
     finally:
         app.dependency_overrides.pop(get_market_provider, None)
-
-
-@pytest_asyncio.fixture
-async def asgi_query_adapter(asgi_app):
-    """실제 FastAPI 앱 + 인메모리 SQLite를 ASGITransport로 관통하는 HttpAssetQueryAdapter를 제공합니다."""
-    from src.asset_query import HttpAssetQueryAdapter
-
-    adapter = HttpAssetQueryAdapter(
-        base_url="http://testserver",
-        transport=httpx.ASGITransport(app=asgi_app),
-    )
-    try:
-        yield adapter
-    finally:
-        await adapter.aclose()
 
 
 @pytest.fixture

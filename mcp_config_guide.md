@@ -1,6 +1,6 @@
 # 안티그래비티 및 원격 MCP 서버 설정 가이드 (AssetManager)
 
-이 문서는 Gemini 앱, Antigravity 등 MCP 클라이언트가 AssetManager의 원격 **Streamable HTTP (`/mcp`)** 엔드포인트에 연결해 자산 현황, 시세, 지출, 리스크 및 서버 DB/로그 조회 도구를 사용할 수 있도록 설정하는 가이드입니다.
+이 문서는 Gemini 앱, Antigravity 등 MCP 클라이언트가 AssetManager의 원격 **Streamable HTTP (`/mcp`)** 엔드포인트에 연결해 자산 현황, 시세, 뉴스·종목 실적, 지출, 리스크 및 서버 DB/로그 조회 도구를 사용할 수 있도록 설정하는 가이드입니다.
 
 ---
 
@@ -11,11 +11,11 @@ AssetManager는 단일 포트 FastAPI 백엔드 내부에 **`/mcp` (Streamable H
 | 연결 방식 | 대상 클라이언트 | 인증 수단 | 권한 범위 |
 | :--- | :--- | :--- | :--- |
 | **방법 A: OAuth 2.1 (PKCE + DCR / 사전 등록)** | Gemini 앱, Claude 등 URL 기반 원격 MCP 클라이언트 | Google 로그인 + 권한 동의 화면 (1시간 Access Token / 180일 슬라이딩 Refresh Token) | 화이트리스트 역할(`admin` / `viewer`) 실시간 상속 |
-| **방법 B: 정적 `mcp_api_key` (Bearer 헤더)** | Antigravity, CLI 등 정적 헤더 지원 클라이언트 | `Authorization: Bearer <mcp_api_key>` | 전체 22개 도구 허용 (`admin` 수준) |
+| **방법 B: 정적 `mcp_api_key` (Bearer 헤더)** | Antigravity, CLI 등 정적 헤더 지원 클라이언트 | `Authorization: Bearer <mcp_api_key>` | 전체 25개 도구 허용 (`admin` 수준) |
 
 > **보안 격리 참고**:
 > - OAuth Access Token과 `mcp_api_key`는 `/mcp` 엔드포인트에서만 유효하며, REST `/api/*` 엔드포인트는 세션 쿠키 전용으로 유지됩니다.
-> - `viewer` 역할의 OAuth 연결은 `refresh_market_prices`를 포함한 18개 도구를 사용할 수 있으나, 시스템 DB·로그 4개 도구(`get_db_tables`, `get_db_schema`, `execute_db_query`, `get_system_logs`) 호출은 차단됩니다.
+> - `viewer` 역할의 OAuth 연결은 `refresh_market_prices`를 포함한 21개 도구를 사용할 수 있으나, 시스템 DB·로그 4개 도구(`get_db_tables`, `get_db_schema`, `execute_db_query`, `get_system_logs`) 호출은 차단됩니다.
 
 ---
 
@@ -70,9 +70,9 @@ AssetManager는 단일 포트 FastAPI 백엔드 내부에 **`/mcp` (Streamable H
 
 ---
 
-## 4. 백엔드 서버 기동
+## 4. 백엔드 서버 기동 및 단일 아키텍처
 
-원격 `/mcp` 엔드포인트는 FastAPI 백엔드에 내장되어 있으므로 별도의 로컬 stdio MCP 프로세스(`uv run src/mcp/main.py`)를 띄울 필요가 없습니다.
+AssetManager는 FastAPI 웹 라우터, 내장 Streamable HTTP `/mcp` 엔드포인트(25종 도구), 텔레그램 봇·스케줄러를 **단일 프로세스**에서 실행하며, 세 채널 모두 동일한 백엔드 도메인 모듈을 직접 호출합니다. 별도의 로컬 stdio MCP 프로세스나 HTTP 루프백·중간 조회 어댑터 계층은 사용하지 않습니다.
 
 * 개발/테스트용 실행:
   ```powershell
@@ -85,12 +85,14 @@ AssetManager는 단일 포트 FastAPI 백엔드 내부에 **`/mcp` (Streamable H
 
 ---
 
-## 5. 지원하는 MCP 도구 목록 (총 22종)
+## 5. 지원하는 MCP 도구 목록 (총 25종)
 
 * **자산 및 성과 분석 (8종)**: `get_asset_summary`, `get_asset_ratios`, `get_portfolio_status`, `get_yearly_stats`, `get_monthly_stats`, `get_daily_stats`, `get_snapshots`, `get_transactions`
 * **시장 및 종목 정보 (5종)**: `get_watchlist_prices`, `get_market_history`, `get_stock_history`, `refresh_market_prices`, `check_market_holiday`
 * **지출 관리 (3종)**: `get_expense_categories`, `get_expense_summary`, `get_expenses`
 * **벤치마크 및 리스크 분석 (2종)**: `get_benchmark_attribution`, `get_portfolio_volatility`
+* **국내·미국 뉴스 검색 (2종)**: `search_kr_news`, `search_us_news`
+* **종목 실적·재무·ETF 메타 조회 (1종)**: `get_stock_fundamentals`
 * **원격 서버 DB 및 시스템 로그 점검 (4종, `admin` / `mcp_api_key` 전용)**:
   * `get_db_tables`: 서버 DB 테이블 목록 및 레코드 수 조회
   * `get_db_schema`: 특정 테이블의 컬럼, 데이터 타입 및 제약 조건 조회

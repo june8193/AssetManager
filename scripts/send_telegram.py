@@ -15,8 +15,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.asset_query import AssetQueryError
-from src.backend.telegram.messaging import send_telegram_message
+from src.backend.telegram.messaging import TelegramMessagingError, send_telegram_message
 
 
 def main_cli() -> None:
@@ -51,7 +50,7 @@ def main_cli() -> None:
     try:
         result = asyncio.run(send_telegram_message(message, chat_id=chat_id))
         print(result)
-    except AssetQueryError as err:
+    except TelegramMessagingError as err:
         print(f"오류: 텔레그램 메시지 전송 실패: {err}", file=sys.stderr)
         sys.exit(1)
     except Exception as exc:

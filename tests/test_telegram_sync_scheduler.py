@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """텔레그램 키움 거래내역 수동 동기화(/sync) 및 장 마감 자동 스케줄러 단위 테스트 모듈입니다.
 
-asset_client의 sync_kiwoom_transactions 연동,
 MessageRenderer의 render_kiwoom_sync 및 render_auto_sync_notification 마크다운 포맷팅,
 /sync 명령어 파라미터 파싱 및 CLI 디스패치,
 MarketCloseScheduler의 장 마감 시간 판정 및 자동 동기화 알림 발송 조건을 검증합니다.
@@ -9,19 +8,10 @@ MarketCloseScheduler의 장 마감 시간 판정 및 자동 동기화 알림 발
 
 import asyncio
 import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
-import httpx
+from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from src.backend.config import TelegramConfig
-from src.asset_query import (
-    AssetQueryError as AssetClientError,
-    HttpAssetQueryAdapter,
-    KiwoomFailedAccountItem,
-    KiwoomSyncResponse,
-    KiwoomSyncTransactionItem,
-    KiwoomUnregisteredAssetItem,
-)
 from src.backend.telegram.client import TelegramClient
 from src.backend.telegram.commands import CLICommandHandler
 from src.backend.telegram.commands.sync import handle_sync
@@ -34,122 +24,43 @@ from src.backend.telegram.scheduler import MarketCloseScheduler
 
 
 # ============================================================================
-# 1. asset_client.sync_kiwoom_transactions 단위 테스트
-# ============================================================================
-
-@pytest.mark.asyncio
-async def test_asset_client_sync_kiwoom_transactions_success(asgi_query_adapter, monkeypatch):
-    """sync_kiwoom_transactions가 실제 POST /api/kiwoom/sync-transactions를 통과해 KiwoomSyncResponse로 변환되는지 검증합니다."""
-    async def _fake_sync(_self, _db, days=7):
-        assert days == 7
-        return {
-            "status": "success",
-            "success_count": 2,
-            "pending_count": 1,
-            "synced_transactions": [
-                {
-                    "type": "BUY",
-                    "asset_name": "삼성전자",
-                    "quantity": 10.0,
-                    "price": 70000.0,
-                    "total_amount": 700000.0,
-                    "currency": "KRW",
-                    "is_manual_matched": False,
-                    "traded_at": "2026-09-12 14:30",
-                },
-                {
-                    "type": "INTEREST",
-                    "asset_name": "Apple Inc.",
-                    "quantity": 0.0,
-                    "price": 50.22,
-                    "total_amount": 50.22,
-                    "currency": "USD",
-                    "is_manual_matched": True,
-                    "traded_at": "2026-09-11 23:15",
-                },
-            ],
-            "unregistered_assets": [
-                {
-                    "ticker": "000660",
-                    "name": "SK하이닉스",
-                    "type": "BUY",
-                    "quantity": 5.0,
-                    "price": 180000.0,
-                    "total_amount": 900000.0,
-                    "currency": "KRW",
-                    "traded_at": "2026-09-12 11:20",
-                }
-            ],
-            "failed_accounts": [
-                {"account_name": "연금저축계좌", "error": "계좌 비밀번호 오류"}
-            ],
-        }
-
-    monkeypatch.setattr(
-        "src.backend.routers.kiwoom.KiwoomTransactionService.sync_transactions",
-        _fake_sync,
-    )
-
-    resp = await asgi_query_adapter.sync_kiwoom_transactions(days=7)
-
-    assert isinstance(resp, KiwoomSyncResponse)
-    assert resp.status == "success"
-    assert resp.success_count == 2
-    assert resp.pending_count == 1
-    assert len(resp.synced_transactions) == 2
-    assert resp.synced_transactions[0].asset_name == "삼성전자"
-    assert resp.synced_transactions[0].traded_at == "2026-09-12 14:30"
-    assert len(resp.unregistered_assets) == 1
-    assert resp.unregistered_assets[0].ticker == "000660"
-    assert len(resp.failed_accounts) == 1
-    assert resp.failed_accounts[0].account_name == "연금저축계좌"
-
-
-@pytest.mark.asyncio
-async def test_asset_client_sync_kiwoom_transactions_error(asgi_query_adapter):
-    """유효하지 않은 파라미터(days=0 -> 400)로 실제 백엔드 오류 발생 시 AssetClientError가 발생하는지 검증합니다."""
-    with pytest.raises(AssetClientError):
-        await asgi_query_adapter.sync_kiwoom_transactions(days=0)
-
-
-# ============================================================================
-# 2. MessageRenderer 동기화 포맷팅 단위 테스트
+# 1. MessageRenderer 동기화 포맷팅 단위 테스트
 # ============================================================================
 
 def test_render_kiwoom_sync_with_data():
     """수동 동기화 응답 렌더링에 성공 건수, 미등록 종목, 기간 및 링크가 포함되는지 검증합니다."""
-    data = KiwoomSyncResponse(
-        status="success",
-        success_count=1,
-        pending_count=1,
-        synced_transactions=[
-            KiwoomSyncTransactionItem(
-                type="BUY",
-                asset_name="삼성전자",
-                quantity=10.0,
-                price=70000.0,
-                total_amount=700000.0,
-                currency="KRW",
-                is_manual_matched=False,
-                traded_at="2026-09-12 14:30",
-            )
+    data = {
+        "status": "success",
+        "success_count": 1,
+        "pending_count": 1,
+        "synced_transactions": [
+            {
+                "type": "BUY",
+                "asset_name": "삼성전자",
+                "quantity": 10.0,
+                "price": 70000.0,
+                "total_amount": 700000.0,
+                "currency": "KRW",
+                "is_manual_matched": False,
+                "traded_at": "2026-09-12 14:30",
+            }
         ],
-        unregistered_assets=[
-            KiwoomUnregisteredAssetItem(
-                ticker="000660",
-                name="SK하이닉스",
-                type="BUY",
-                quantity=5.0,
-                price=180000.0,
-                total_amount=900000.0,
-                currency="KRW",
-                traded_at="2026-09-12 11:20",
-            )
+        "unregistered_assets": [
+            {
+                "ticker": "000660",
+                "name": "SK하이닉스",
+                "type": "BUY",
+                "quantity": 5.0,
+                "price": 180000.0,
+                "total_amount": 900000.0,
+                "currency": "KRW",
+                "traded_at": "2026-09-12 11:20",
+            }
         ],
-        failed_accounts=[
-            KiwoomFailedAccountItem(account_name="위탁계좌", error="인증 실패")
+        "failed_accounts": [
+            {"account_name": "위탁계좌", "error": "인증 실패"}
         ],
-    )
+    }
 
     rendered = render_kiwoom_sync(data, days=7)
 
@@ -167,14 +78,14 @@ def test_render_kiwoom_sync_with_data():
 
 def test_render_kiwoom_sync_empty():
     """거래내역이 없을 때의 수동 동기화 메시지 포맷팅을 검증합니다."""
-    data = KiwoomSyncResponse(
-        status="success",
-        success_count=0,
-        pending_count=0,
-        synced_transactions=[],
-        unregistered_assets=[],
-        failed_accounts=[],
-    )
+    data = {
+        "status": "success",
+        "success_count": 0,
+        "pending_count": 0,
+        "synced_transactions": [],
+        "unregistered_assets": [],
+        "failed_accounts": [],
+    }
 
     rendered = render_kiwoom_sync(data, days=1)
 
@@ -185,25 +96,25 @@ def test_render_kiwoom_sync_empty():
 
 def test_render_auto_sync_notification_with_market_name():
     """자동 동기화 알림 메시지에 마켓 명칭과 신규 거래/미등록 종목이 포맷팅되는지 검증합니다."""
-    data = KiwoomSyncResponse(
-        status="success",
-        success_count=1,
-        pending_count=0,
-        synced_transactions=[
-            KiwoomSyncTransactionItem(
-                type="SELL",
-                asset_name="애플",
-                quantity=2.0,
-                price=150.0,
-                total_amount=300.0,
-                currency="USD",
-                is_manual_matched=True,
-                traded_at="2026-09-12 05:30",
-            )
+    data = {
+        "status": "success",
+        "success_count": 1,
+        "pending_count": 0,
+        "synced_transactions": [
+            {
+                "type": "SELL",
+                "asset_name": "애플",
+                "quantity": 2.0,
+                "price": 150.0,
+                "total_amount": 300.0,
+                "currency": "USD",
+                "is_manual_matched": True,
+                "traded_at": "2026-09-12 05:30",
+            }
         ],
-        unregistered_assets=[],
-        failed_accounts=[],
-    )
+        "unregistered_assets": [],
+        "failed_accounts": [],
+    }
 
     rendered = render_auto_sync_notification(data, market_name="미국장 마감")
 

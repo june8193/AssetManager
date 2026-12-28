@@ -917,30 +917,30 @@ def test_mcp_system_logs_uses_domain_service_directly(tmp_path, monkeypatch):
         assert res["lines"] == ["2026-12-28 [ERROR] Direct domain log"]
 
 
-def test_mcp_tools_and_telegram_do_not_depend_on_query_adapter_or_system_router():
-    """MCP 도구·텔레그램·어댑터가 역방향 system_router 임포트와 HTTPException 재변환에 의존하지 않는지 검증합니다."""
+def test_asset_query_layer_removed_and_no_dead_imports():
+    """미사용 AssetQuery 통과 계층이 제거되고 레포 내 죽은 임포트가 0건인지 검증합니다."""
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
-    adapter_source = (root / "src" / "backend" / "adapters" / "asset_query.py").read_text(
-        encoding="utf-8"
+    this_file = Path(__file__).resolve()
+    assert not (root / "src" / "asset_query").exists()
+    assert not (root / "src" / "backend" / "adapters" / "asset_query.py").exists()
+
+    forbidden_tokens = (
+        "src.asset_query",
+        "AssetQueryPort",
+        "HttpAssetQueryAdapter",
+        "InProcessAssetQueryAdapter",
     )
-    assert "routers import system" not in adapter_source
-    assert "HTTPException" not in adapter_source
-
-    mcp_http_source = (root / "src" / "backend" / "mcp_http.py").read_text(encoding="utf-8")
-    assert "InProcessAssetQueryAdapter" not in mcp_http_source
-
-    for tool_path in sorted((root / "src" / "mcp" / "tools").glob("*.py")):
-        tool_src = tool_path.read_text(encoding="utf-8")
-        assert "get_query_adapter" not in tool_src, f"{tool_path.name} still calls get_query_adapter"
-
-    telegram_root = root / "src" / "backend" / "telegram"
-    for py_path in sorted(telegram_root.rglob("*.py")):
-        tg_src = py_path.read_text(encoding="utf-8")
-        assert "InProcessAssetQueryAdapter" not in tg_src, f"{py_path} still uses InProcessAssetQueryAdapter"
-        assert "AssetQueryPort" not in tg_src, f"{py_path} still uses AssetQueryPort"
-        assert "src.asset_query" not in tg_src, f"{py_path} still imports src.asset_query"
-
-    main_source = (root / "src" / "backend" / "main.py").read_text(encoding="utf-8")
-    assert "InProcessAssetQueryAdapter" not in main_source
+    tools_dir = root / "src" / "mcp" / "tools"
+    for target_dir in (root / "src", root / "scripts", root / "tests"):
+        for py_path in sorted(target_dir.rglob("*.py")):
+            if py_path.resolve() == this_file:
+                continue
+            src_text = py_path.read_text(encoding="utf-8")
+            for token in forbidden_tokens:
+                assert token not in src_text, f"{py_path} still references {token}"
+            if py_path.parent == tools_dir:
+                assert "get_query_adapter" not in src_text, (
+                    f"{py_path.name} still calls get_query_adapter"
+                )
