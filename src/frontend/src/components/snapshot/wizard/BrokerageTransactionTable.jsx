@@ -1,6 +1,6 @@
 import React from 'react';
 import { ListChecks, Plus, Trash2, ArrowRight } from 'lucide-react';
-import { formatWithCommas, formatKoreanAmount } from '../../../utils/formatters';
+import { formatWithCommas, formatKoreanAmount, getAmountInputMode } from '../../../utils/formatters';
 import {
   BROKERAGE_TX_TYPE_OPTIONS,
   getAccountDisplayName,
@@ -40,12 +40,16 @@ const UnitInput = ({
   value,
   onChange,
   symbol,
+  inputMode = 'decimal',
+  enterKeyHint = 'next',
   className = '',
   symbolClassName = 'text-slate-400',
 }) => (
   <div className="relative">
     <input
       type="text"
+      inputMode={inputMode}
+      enterKeyHint={enterKeyHint}
       aria-label={ariaLabel}
       placeholder={placeholder}
       value={value}
@@ -288,6 +292,8 @@ export const BrokerageTransactionTable = ({
                           <div className="flex items-center gap-1 justify-end">
                             <input
                               type="text"
+                              inputMode="decimal"
+                              enterKeyHint="next"
                               aria-label="수량"
                               placeholder="수량"
                               value={formatWithCommas(tx.quantity ?? '')}
@@ -307,6 +313,7 @@ export const BrokerageTransactionTable = ({
                             <UnitInput
                               ariaLabel="총액"
                               placeholder="총액"
+                              inputMode={getAmountInputMode(srcCurrency)}
                               value={formatWithCommas(tx.total_amount ?? '')}
                               onChange={(e) => onUpdateTx?.(accId, idx, 'total_amount', sanitizeNumericInput(e.target.value))}
                               symbol={srcSymbol}
@@ -321,6 +328,7 @@ export const BrokerageTransactionTable = ({
                             <UnitInput
                               ariaLabel="도착 수량"
                               placeholder="도착 수량"
+                              inputMode={getAmountInputMode(targetCurrency)}
                               value={formatWithCommas(tx.quantity ?? '')}
                               onChange={(e) => onUpdateTx?.(accId, idx, 'quantity', sanitizeNumericInput(e.target.value))}
                               symbol={targetSymbol}
@@ -330,6 +338,8 @@ export const BrokerageTransactionTable = ({
                             <span className="text-slate-400 font-bold">{exchangeOperator}</span>
                             <input
                               type="text"
+                              inputMode="decimal"
+                              enterKeyHint="next"
                               aria-label="환율"
                               placeholder="환율"
                               value={formatWithCommas(tx.price ?? '')}
@@ -340,6 +350,7 @@ export const BrokerageTransactionTable = ({
                             <UnitInput
                               ariaLabel="지불 총액"
                               placeholder="지불 총액"
+                              inputMode={getAmountInputMode(srcCurrency)}
                               value={formatWithCommas(tx.total_amount ?? '')}
                               onChange={(e) => onUpdateTx?.(accId, idx, 'total_amount', sanitizeNumericInput(e.target.value))}
                               symbol={srcSymbol}
@@ -353,6 +364,7 @@ export const BrokerageTransactionTable = ({
                           <UnitInput
                             ariaLabel="금액"
                             placeholder="금액"
+                            inputMode={getAmountInputMode(isTransfer ? 'KRW' : srcCurrency)}
                             value={formatWithCommas(tx.total_amount ?? '')}
                             onChange={(e) => onUpdateTx?.(accId, idx, 'total_amount', sanitizeNumericInput(e.target.value))}
                             symbol={isTransfer ? '₩' : srcSymbol}

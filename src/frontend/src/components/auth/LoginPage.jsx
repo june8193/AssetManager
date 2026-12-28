@@ -23,7 +23,7 @@ export default function LoginPage() {
   const loginUrl = buildGoogleLoginUrl();
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-8">
+    <div className="min-h-dvh flex items-center justify-center bg-slate-50 px-4 py-8">
       <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl shadow-sm p-6 sm:p-8 space-y-6">
         <div className="flex flex-col items-center text-center space-y-2">
           <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600">

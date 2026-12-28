@@ -468,4 +468,65 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     const assetSelect = screen.getByRole('combobox', { name: '종목/자산' });
     expect(assetSelect).toHaveValue('20');
   });
+
+  it('단계 전환 시 진행바 aria-current="step"이 갱신되고 새 단계 제목(tabindex="-1")으로 포커스가 이동한다', async () => {
+    globalThis.fetch.mockImplementation((url) => {
+      if (url.includes('/exchange/rates')) return Promise.resolve(mockResponse([{ date: '2026-08-17', rate: 1350.0 }]));
+      if (url.includes('/snapshots/latest')) return Promise.resolve(mockResponse({ latest_date: '2026-08-01' }));
+      if (url.includes('/accounts') && !url.includes('/transactions/period')) return Promise.resolve(mockResponse(mockAccounts));
+      if (url.includes('/transactions/period')) return Promise.resolve(mockResponse([]));
+      if (url.includes('/brokerage/calculate')) {
+        return Promise.resolve(mockResponse({
+          diff_krw: 0,
+          diff_usd: 0,
+          period_deposit: 0,
+          period_profit: 0,
+          integrity_warnings: [],
+        }));
+      }
+      return Promise.resolve(mockResponse({}));
+    });
+
+    renderWithRouter(<SnapshotWizardPage />);
+
+    // 초기 1단계에서는 제목으로 자동 포커스하지 않고 진행바 1단계만 활성
+    await waitFor(() => expect(screen.getByText('은행 계좌 1 (국민은행별칭)')).toBeDefined());
+    const nav = screen.getByRole('navigation', { name: '스냅샷 생성 단계' });
+    expect(nav.querySelectorAll('ol > li[aria-current="step"]')).toHaveLength(1);
+    expect(nav.querySelectorAll('ol > li')[0]).toHaveAttribute('aria-current', 'step');
+    expect(document.activeElement).not.toBe(
+      screen.getByRole('heading', { name: '기본 정보 및 은행 계좌 선택', level: 2 })
+    );
+
+    // 1 -> 3 이동
+    fireEvent.click(screen.getByRole('button', { name: /다음/i }));
+    const step3Heading = await screen.findByRole('heading', { name: '증권 계좌 선택', level: 2 });
+    expect(step3Heading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(step3Heading);
+    expect(nav.querySelectorAll('ol > li')[2]).toHaveAttribute('aria-current', 'step');
+
+    // 3 -> 4 이동
+    fireEvent.click(screen.getByText('증권 계좌 1 (KB증권별칭)'));
+    fireEvent.click(screen.getByRole('button', { name: /다음/i }));
+    const step4Heading = await screen.findByRole('heading', { name: '증권사 상세 정보 입력', level: 2 });
+    expect(step4Heading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(step4Heading);
+    expect(nav.querySelectorAll('ol > li')[3]).toHaveAttribute('aria-current', 'step');
+
+    // 4 -> 5 이동
+    fireEvent.click(screen.getByText('정산 결과 계산하기'));
+    await waitFor(() => expect(screen.getByText('이 결과로 확정')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('이 결과로 확정'));
+    fireEvent.click(screen.getByRole('button', { name: /다음/i }));
+    const step5Heading = await screen.findByRole('heading', { name: '모든 계좌 정산 완료', level: 2 });
+    expect(step5Heading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(step5Heading);
+    expect(nav.querySelectorAll('ol > li')[4]).toHaveAttribute('aria-current', 'step');
+
+    // 5 -> 4 이전 이동 시에도 4단계 제목으로 포커스 복귀
+    fireEvent.click(screen.getByRole('button', { name: /이전/i }));
+    const backStep4Heading = await screen.findByRole('heading', { name: '증권사 상세 정보 입력', level: 2 });
+    expect(document.activeElement).toBe(backStep4Heading);
+    expect(nav.querySelectorAll('ol > li')[3]).toHaveAttribute('aria-current', 'step');
+  });
 });

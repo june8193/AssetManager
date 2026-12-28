@@ -10,12 +10,20 @@ test.describe('스냅샷 5단계 위저드 여정', () => {
     await page.goto('/db/snapshots/new');
     await expect(page.getByRole('heading', { name: '신규 스냅샷 생성' })).toBeVisible();
 
+    const progressNav = page.getByRole('navigation', { name: '스냅샷 생성 단계' });
+    await expect(progressNav).toBeVisible();
+    await expect(progressNav.locator('ol > li[aria-current="step"]')).toHaveCount(1);
+    await expect(progressNav.locator('ol > li').nth(0)).toHaveAttribute('aria-current', 'step');
+
     // 1단계: 기본 정보 및 은행 계좌 선택 (시드 은행 계좌가 없으므로 확인 후 3단계로 이동)
     await expect(page.getByRole('heading', { name: '기본 정보 및 은행 계좌 선택' })).toBeVisible();
     await page.getByRole('button', { name: '다음' }).click();
 
-    // 3단계: 증권 계좌 선택
-    await expect(page.getByRole('heading', { name: '증권 계좌 선택' })).toBeVisible();
+    // 3단계: 증권 계좌 선택 (단계 전환 시 새 단계 제목으로 포커스 이동 및 진행바 갱신)
+    const step3Heading = page.getByRole('heading', { name: '증권 계좌 선택' });
+    await expect(step3Heading).toBeVisible();
+    await expect(step3Heading).toBeFocused();
+    await expect(progressNav.locator('ol > li').nth(2)).toHaveAttribute('aria-current', 'step');
     const brokerageCheckbox = page.getByRole('checkbox', { name: '999-0001-01 선택' });
     await expect(brokerageCheckbox).toBeVisible();
     if (!(await brokerageCheckbox.isChecked())) {
@@ -24,7 +32,10 @@ test.describe('스냅샷 5단계 위저드 여정', () => {
     await page.getByRole('button', { name: '다음' }).click();
 
     // 4단계: 증권사 상세 정보 입력 (max-w-6xl 확장 확인 및 전 거래 유형 입력·예상 예수금 대조)
-    await expect(page.getByRole('heading', { name: '증권사 상세 정보 입력' })).toBeVisible();
+    const step4Heading = page.getByRole('heading', { name: '증권사 상세 정보 입력' });
+    await expect(step4Heading).toBeVisible();
+    await expect(step4Heading).toBeFocused();
+    await expect(progressNav.locator('ol > li').nth(3)).toHaveAttribute('aria-current', 'step');
     await expect(page.getByTestId('snapshot-wizard-page')).toHaveClass(/max-w-6xl/);
 
     // 1) 신규 BUY (삼성전자 2주 × 70,000 = 140,000원)
@@ -79,7 +90,10 @@ test.describe('스냅샷 5단계 위저드 여정', () => {
     await page.getByRole('button', { name: '다음' }).click();
 
     // 5단계: 최종 확인 및 저장
-    await expect(page.getByText('모든 계좌 정산 완료')).toBeVisible();
+    const step5Heading = page.getByRole('heading', { name: '모든 계좌 정산 완료' });
+    await expect(step5Heading).toBeVisible();
+    await expect(step5Heading).toBeFocused();
+    await expect(progressNav.locator('ol > li').nth(4)).toHaveAttribute('aria-current', 'step');
     await page.getByRole('button', { name: '저장하기' }).click();
 
     // 저장 완료 후 DB 관리 페이지로 이동 및 스냅샷 탭 확인

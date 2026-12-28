@@ -47,7 +47,7 @@ class ErrorBoundary extends Component {
       return (
         <div
           role="alert"
-          className="min-h-screen flex items-center justify-center bg-slate-50 p-6 text-slate-900"
+          className="min-h-dvh flex items-center justify-center bg-slate-50 p-6 text-slate-900"
         >
           <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4 text-center">
             <div className="mx-auto w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center">

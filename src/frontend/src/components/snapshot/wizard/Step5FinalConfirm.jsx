@@ -7,6 +7,7 @@ import {
   INTEGRITY_DIFF_THRESHOLD,
 } from '../../../utils/snapshotCalculator';
 import { WizardIntegrityWarningCard } from './WizardIntegrityWarningCard';
+import { WizardStepHeading } from './WizardStepHeading';
 
 /**
  * 5단계: 전체 계좌 정산 요약 검토 및 최종 확인 화면
@@ -50,7 +51,9 @@ export const Step5FinalConfirm = ({
       <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 flex gap-3">
         <CheckCircle2 className="text-emerald-500 shrink-0" size={20} />
         <div className="text-sm text-emerald-800">
-          <p className="font-semibold mb-1">모든 계좌 정산 완료</p>
+          <WizardStepHeading className="font-semibold mb-1" focusTone="emerald">
+            모든 계좌 정산 완료
+          </WizardStepHeading>
           <p className="opacity-80">
             입력하신 데이터와 계산된 내역이 최종적으로 반영됩니다. 하단의 [저장하기]를 누르면 스냅샷이
             생성됩니다.

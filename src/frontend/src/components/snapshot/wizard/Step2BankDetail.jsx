@@ -8,6 +8,7 @@ import {
 } from '../../../utils/snapshotCalculator';
 import { TransactionTable } from './TransactionTable';
 import { WizardIntegrityWarningCard } from './WizardIntegrityWarningCard';
+import { WizardStepHeading } from './WizardStepHeading';
 
 /**
  * 2단계: 은행 계좌 상세 입력 (신규 거래 내역, 예상 잔액 계산 및 실제 최종 잔액 입력, 확정)
@@ -52,7 +53,7 @@ export const Step2BankDetail = ({
     <div className="space-y-8 animate-in fade-in duration-500" data-testid="step-2-bank-detail">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-semibold mb-2">은행 상세 정보 입력</h2>
+          <WizardStepHeading>은행 상세 정보 입력</WizardStepHeading>
           <p className="text-slate-500">선택한 은행 계좌별 신규 내역 및 최종 잔액을 입력합니다.</p>
         </div>
         <div className="flex items-center gap-2 bg-slate-100 px-4 py-2 rounded-full">
@@ -258,6 +259,8 @@ export const Step2BankDetail = ({
                       <input
                         id={`total-valuation-${accId}`}
                         type="text"
+                        inputMode="numeric"
+                        enterKeyHint="done"
                         value={formatWithCommas(data.totalValuation)}
                         onChange={(e) => {
                           const raw = e.target.value.replace(/[^0-9.]/g, '');

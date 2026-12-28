@@ -1,5 +1,6 @@
 import React from 'react';
 import { getAccountDisplayName } from '../../../utils/snapshotCalculator';
+import { WizardStepHeading } from './WizardStepHeading';
 
 /**
  * 3단계: 증권 계좌 선택 화면
@@ -25,7 +26,7 @@ export const Step3BrokerageSelect = ({
       data-testid="step-3-brokerage-select"
     >
       <div>
-        <h2 className="text-xl font-semibold mb-2">증권 계좌 선택</h2>
+        <WizardStepHeading>증권 계좌 선택</WizardStepHeading>
         <p className="text-slate-500 mb-6">스냅샷에 포함할 증권 계좌를 선택해주세요.</p>
       </div>
 

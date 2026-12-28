@@ -218,6 +218,33 @@ describe('App 적응형 레이아웃 분기', () => {
     const skipLink = screen.getByRole('link', { name: '본문 바로가기' });
     expect(skipLink).toHaveAttribute('href', '#main-content');
     expect(skipLink).toHaveClass('visually-hidden');
+
+    // 앱 쉘 컨테이너가 정적 h-screen 대신 동적 뷰포트 h-dvh를 사용한다
+    expect(mains[0].parentElement).toHaveClass('h-dvh');
+    expect(mains[0].parentElement).not.toHaveClass('h-screen');
+  });
+
+  it('인증 로딩 화면과 로그인 화면이 정적 min-h-screen 대신 동적 뷰포트 min-h-dvh를 사용한다', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(() => new Promise(() => {}));
+    const { unmount } = render(<App />);
+
+    const loadingText = await screen.findByText('인증 상태 확인 중...');
+    expect(loadingText).toHaveClass('min-h-dvh');
+    expect(loadingText).not.toHaveClass('min-h-screen');
+    unmount();
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ authenticated: false }),
+    });
+    render(<App />);
+
+    const loginHeading = await screen.findByRole('heading', { name: 'AssetManager' });
+    const loginShell = loginHeading.closest('.min-h-dvh');
+    expect(loginShell).toBeInTheDocument();
+    expect(document.querySelector('.min-h-screen')).toBeNull();
   });
 });
 

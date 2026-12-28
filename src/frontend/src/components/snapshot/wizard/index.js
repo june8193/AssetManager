@@ -1,4 +1,5 @@
 export { WizardProgressBar, DEFAULT_STEPS } from './WizardProgressBar';
+export { WizardStepHeading } from './WizardStepHeading';
 export { TransactionTable } from './TransactionTable';
 export { BrokerageTransactionTable } from './BrokerageTransactionTable';
 export { Step1BasicInfo } from './Step1BasicInfo';

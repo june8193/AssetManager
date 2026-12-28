@@ -6,6 +6,7 @@ import {
   formatCurrency,
   formatPercent,
   formatKoreanAmount,
+  getAmountInputMode,
 } from './formatters';
 
 describe('formatters', () => {
@@ -165,6 +166,15 @@ describe('formatters', () => {
 
     it('마스킹 활성화 시 빈 문자열을 반환해야 한다', () => {
       expect(formatKoreanAmount(5000000, { isMasked: true })).toBe('');
+    });
+  });
+
+  describe('getAmountInputMode', () => {
+    it('KRW 통화는 numeric을 반환하고 그 외 통화는 decimal을 반환해야 한다', () => {
+      expect(getAmountInputMode('KRW')).toBe('numeric');
+      expect(getAmountInputMode()).toBe('numeric');
+      expect(getAmountInputMode('USD')).toBe('decimal');
+      expect(getAmountInputMode('JPY')).toBe('decimal');
     });
   });
 });

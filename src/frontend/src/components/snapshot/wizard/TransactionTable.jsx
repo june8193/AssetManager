@@ -1,6 +1,7 @@
 import React from 'react';
 import { ListChecks, Plus, Trash2, ArrowRight } from 'lucide-react';
 import { formatWithCommas, getAccountDisplayName } from '../../../utils/snapshotCalculator';
+import { getAmountInputMode } from '../../../utils/formatters';
 
 /**
  * 증권 및 은행 상세 화면에서 사용하는 공통 거래 내역 입력/조회 테이블 컴포넌트
@@ -205,6 +206,8 @@ export const TransactionTable = ({
                     <div className="relative">
                       <input
                         type="text"
+                        inputMode={getAmountInputMode(isTransfer || !isBrokerage ? 'KRW' : tx.currency)}
+                        enterKeyHint="next"
                         placeholder="금액"
                         value={formatWithCommas(tx.total_amount ?? '')}
                         onChange={(e) => {

@@ -10,6 +10,7 @@ import {
 } from '../../../utils/snapshotCalculator';
 import { BrokerageTransactionTable } from './BrokerageTransactionTable';
 import { WizardIntegrityWarningCard } from './WizardIntegrityWarningCard';
+import { WizardStepHeading } from './WizardStepHeading';
 
 /**
  * 4단계: 증권 계좌 상세 입력 (거래 내역, 원화/달러 예수금 2단 비교 대조 잔액, 정산 계산 및 확정)
@@ -76,7 +77,7 @@ export const Step4BrokerageDetail = ({
     <div className="space-y-8 animate-in fade-in duration-500" data-testid="step-4-brokerage-detail">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-semibold mb-2">증권사 상세 정보 입력</h2>
+          <WizardStepHeading>증권사 상세 정보 입력</WizardStepHeading>
           <p className="text-slate-500">선택한 증권 계좌별 상세 잔고 및 자산 정보를 입력합니다.</p>
         </div>
         <div className="flex items-center gap-2 bg-slate-100 px-4 py-2 rounded-full">
@@ -229,6 +230,8 @@ export const Step4BrokerageDetail = ({
                           <input
                             id={`krw-balance-${accId}`}
                             type="text"
+                            inputMode="numeric"
+                            enterKeyHint="next"
                             aria-label="원화 잔액 (KRW)"
                             value={formatWithCommas(data.currentKrw)}
                             onChange={(e) => {
@@ -306,6 +309,8 @@ export const Step4BrokerageDetail = ({
                           <input
                             id={`usd-balance-${accId}`}
                             type="text"
+                            inputMode="decimal"
+                            enterKeyHint="done"
                             aria-label="달러 잔액 (USD)"
                             value={formatWithCommas(data.currentUsd)}
                             onChange={(e) => {

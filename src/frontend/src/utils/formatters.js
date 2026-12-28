@@ -169,3 +169,14 @@ export const formatDateTime = (isoString, emptyLabel = '-') => {
     minute: '2-digit',
   });
 };
+
+/**
+ * 통화 코드에 따라 모바일 가상 키패드용 inputMode 값을 반환합니다.
+ * 원화(KRW) 정수 금액은 'numeric', 그 외 외화/소수 허용 통화는 'decimal'을 반환합니다.
+ *
+ * @param {string} [currency='KRW'] - 통화 코드
+ * @returns {'numeric'|'decimal'} HTML inputMode 속성값
+ */
+export const getAmountInputMode = (currency = 'KRW') => (
+  currency === 'KRW' ? 'numeric' : 'decimal'
+);

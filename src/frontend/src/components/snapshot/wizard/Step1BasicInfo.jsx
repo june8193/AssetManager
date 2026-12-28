@@ -1,6 +1,7 @@
 import React from 'react';
 import { Calendar, DollarSign } from 'lucide-react';
 import { getAccountDisplayName } from '../../../utils/snapshotCalculator';
+import { WizardStepHeading } from './WizardStepHeading';
 
 /**
  * 1단계: 기본 정보(기준 일자, 환율) 및 은행 계좌 선택 화면
@@ -26,7 +27,7 @@ export const Step1BasicInfo = ({
   return (
     <div className="py-2 space-y-8 animate-in fade-in duration-500" data-testid="step-1-basic-info">
       <div>
-        <h2 className="text-xl font-semibold mb-2">기본 정보 및 은행 계좌 선택</h2>
+        <WizardStepHeading>기본 정보 및 은행 계좌 선택</WizardStepHeading>
         <p className="text-slate-500 mb-6">스냅샷 기준 일자와 대상 은행 계좌를 선택해주세요.</p>
       </div>
 

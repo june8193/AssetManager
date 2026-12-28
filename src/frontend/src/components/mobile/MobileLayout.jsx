@@ -11,7 +11,7 @@ import { MobileHeaderProvider } from '../../contexts/MobileHeaderContext';
 export default function MobileLayout({ children }) {
   return (
     <MobileHeaderProvider>
-      <div className="flex flex-col h-screen w-full bg-[#F2F4F6] text-[#191F28] font-sans overflow-hidden select-none">
+      <div className="flex flex-col h-dvh w-full bg-[#F2F4F6] text-[#191F28] font-sans overflow-hidden select-none">
         {/* 상단 단일 헤더 */}
         <MobileHeader />
 

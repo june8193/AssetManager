@@ -91,7 +91,7 @@ function DesktopAppRoutes() {
   const { isViewer } = useAuth();
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900 font-sans overflow-hidden">
+    <div className="flex h-dvh bg-slate-50 text-slate-900 font-sans overflow-hidden">
       <a
         href="#main-content"
         className="visually-hidden fixed left-4 top-4 z-[100] rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
@@ -141,7 +141,7 @@ function AppGate() {
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
+      <div className="min-h-dvh flex items-center justify-center bg-slate-50 text-slate-500 text-sm">
         인증 상태 확인 중...
       </div>
     );

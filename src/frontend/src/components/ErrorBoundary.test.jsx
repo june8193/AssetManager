@@ -49,6 +49,10 @@ describe('ErrorBoundary', () => {
     expect(screen.getByRole('button', { name: /새로고침/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /다시 시도/i })).toBeInTheDocument();
 
+    const alertEl = screen.getByRole('alert');
+    expect(alertEl).toHaveClass('min-h-dvh');
+    expect(alertEl).not.toHaveClass('min-h-screen');
+
     expect(loggerErrorSpy).toHaveBeenCalledWith(
       'react_error_boundary',
       '렌더링 크래시 테스트 오류',

@@ -47,6 +47,23 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
     expect(screen.getByText('증권 계좌 선택')).toBeInTheDocument();
     expect(screen.getByText('증권 상세 입력')).toBeInTheDocument();
     expect(screen.getByText('최종 확인')).toBeInTheDocument();
+
+    // 시맨틱 <nav aria-label="스냅샷 생성 단계"><ol> 구조 및 aria-current="step" 검증
+    const nav = screen.getByRole('navigation', { name: '스냅샷 생성 단계' });
+    const list = nav.querySelector('ol');
+    expect(list).toBeInTheDocument();
+    const items = Array.from(list.children);
+    expect(items).toHaveLength(5);
+    expect(items.every((el) => el.tagName === 'LI')).toBe(true);
+
+    // 2단계만 aria-current="step"
+    expect(items[0]).not.toHaveAttribute('aria-current');
+    expect(items[1]).toHaveAttribute('aria-current', 'step');
+    expect(items[2]).not.toHaveAttribute('aria-current');
+    expect(items[3]).not.toHaveAttribute('aria-current');
+    expect(items[4]).not.toHaveAttribute('aria-current');
+    expect(items[0]).toHaveTextContent('(완료됨)');
+    expect(items[1]).not.toHaveTextContent('(완료됨)');
   });
 
   it('Step1BasicInfo: 기준 일자, 환율 및 은행 계좌 목록을 렌더링하고 선택 이벤트를 전달한다', () => {
@@ -601,6 +618,85 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
       // USD: 50 + 15.25(INTEREST AAPL) + 100(EXCHANGE) = $165.25
       expect(screen.getByText('675,000원')).toBeInTheDocument();
       expect(screen.getByText('$165.25')).toBeInTheDocument();
+    });
+
+    it('Step2BankDetail과 TransactionTable 숫자 입력에 inputMode와 enterKeyHint가 설정된다', () => {
+      render(
+        <Step2BankDetail
+          currentAccIdx={0}
+          selectedBankIds={[2]}
+          accounts={[mockBankAccount]}
+          accountsFormData={{
+            2: {
+              newTransactions: [{ type: 'DEPOSIT', total_amount: '50000', currency: 'KRW' }],
+              totalValuation: '5,000,000',
+              calcResult: null,
+              isConfirmed: false,
+            },
+          }}
+          inputDate="2026-08-17"
+        />
+      );
+
+      const finalBalanceInput = screen.getByLabelText(/실제 최종 잔액/i);
+      expect(finalBalanceInput).toHaveAttribute('inputmode', 'numeric');
+      expect(finalBalanceInput).toHaveAttribute('enterkeyhint', 'done');
+
+      const bankTxAmountInput = screen.getByPlaceholderText('금액');
+      expect(bankTxAmountInput).toHaveAttribute('inputmode', 'numeric');
+      expect(bankTxAmountInput).toHaveAttribute('enterkeyhint', 'next');
+    });
+
+    it('Step4BrokerageDetail과 BrokerageTransactionTable 숫자 입력에 통화별 inputMode와 enterKeyHint가 설정된다', () => {
+      render(
+        <Step4BrokerageDetail
+          currentAccIdx={0}
+          selectedBrokerageIds={[1]}
+          accounts={allAccounts}
+          assets={mockAssets}
+          accountsFormData={{
+            1: {
+              newTransactions: [
+                { type: 'BUY', asset_id: 20, currency: 'KRW', quantity: '2', price: '70000', total_amount: '140000', transaction_date: '2026-08-17', memo: '' },
+                { type: 'INTEREST', asset_id: 21, currency: 'USD', total_amount: '15.25', transaction_date: '2026-08-17', memo: '' },
+                { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, currency: 'KRW', quantity: '100', price: '1350', total_amount: '135000', transaction_date: '2026-08-17', memo: '' },
+              ],
+              baseCash: { cash_krw: 1000000, cash_usd: 50 },
+              currentKrw: '1000000',
+              currentUsd: '50',
+            },
+          }}
+          inputDate="2026-08-17"
+        />
+      );
+
+      // 예수금 입력 필드
+      const krwInput = screen.getByLabelText(/원화 잔액/i);
+      const usdInput = screen.getByLabelText(/달러 잔액/i);
+      expect(krwInput).toHaveAttribute('inputmode', 'numeric');
+      expect(krwInput).toHaveAttribute('enterkeyhint', 'next');
+      expect(usdInput).toHaveAttribute('inputmode', 'decimal');
+      expect(usdInput).toHaveAttribute('enterkeyhint', 'done');
+
+      // BUY(KRW)
+      expect(screen.getByRole('textbox', { name: '수량' })).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByRole('textbox', { name: '수량' })).toHaveAttribute('enterkeyhint', 'next');
+      expect(screen.getByRole('textbox', { name: '단가' })).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByRole('textbox', { name: '단가' })).toHaveAttribute('enterkeyhint', 'next');
+      expect(screen.getByRole('textbox', { name: '총액' })).toHaveAttribute('inputmode', 'numeric');
+      expect(screen.getByRole('textbox', { name: '총액' })).toHaveAttribute('enterkeyhint', 'next');
+
+      // INTEREST(USD)
+      expect(screen.getByRole('textbox', { name: '금액' })).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByRole('textbox', { name: '금액' })).toHaveAttribute('enterkeyhint', 'next');
+
+      // EXCHANGE(KRW -> USD)
+      expect(screen.getByRole('textbox', { name: '도착 수량' })).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByRole('textbox', { name: '도착 수량' })).toHaveAttribute('enterkeyhint', 'next');
+      expect(screen.getByRole('textbox', { name: '환율' })).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByRole('textbox', { name: '환율' })).toHaveAttribute('enterkeyhint', 'next');
+      expect(screen.getByRole('textbox', { name: '지불 총액' })).toHaveAttribute('inputmode', 'numeric');
+      expect(screen.getByRole('textbox', { name: '지불 총액' })).toHaveAttribute('enterkeyhint', 'next');
     });
   });
 });

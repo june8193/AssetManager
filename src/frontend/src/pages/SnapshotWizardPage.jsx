@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Camera, ChevronLeft, ChevronRight, RefreshCw, Save } from 'lucide-react';
 import { useSnapshotWizardEngine } from '../hooks/useSnapshotWizardEngine';
@@ -19,6 +19,17 @@ import {
 const SnapshotWizardPage = () => {
   const navigate = useNavigate();
   const engine = useSnapshotWizardEngine();
+  const stepContentRef = useRef(null);
+  const prevStepRef = useRef(engine.step);
+
+  // 단계 전환 시 새 단계의 제목(WizardStepHeading)으로 포커스를 이동하여 키보드·보조기기 탐색을 돕는다
+  useEffect(() => {
+    if (prevStepRef.current !== engine.step) {
+      prevStepRef.current = engine.step;
+      const heading = stepContentRef.current?.querySelector('[data-wizard-step-heading]');
+      heading?.focus();
+    }
+  }, [engine.step]);
 
   const handleCancel = () => {
     if (window.confirm('스냅샷 생성을 취소하시겠습니까? 입력 중인 데이터는 저장되지 않습니다.')) {
@@ -93,7 +104,10 @@ const SnapshotWizardPage = () => {
       <WizardProgressBar step={engine.step} totalSteps={engine.totalSteps} />
 
       {/* 콘텐츠 영역 */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 min-h-[400px]">
+      <div
+        ref={stepContentRef}
+        className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 min-h-[400px]"
+      >
         {engine.step === 1 && (
           <Step1BasicInfo
             inputDate={engine.inputDate}

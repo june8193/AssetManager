@@ -5,7 +5,7 @@ import { getApiErrorMessage } from '../../services/apiClient';
 import { useMasking } from '../../contexts/MaskingContext';
 import { PastTransactionWarningModal } from './PastTransactionWarningModal';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
-import { formatWithCommas, formatKoreanAmount } from '../../utils/formatters';
+import { formatWithCommas, formatKoreanAmount, getAmountInputMode } from '../../utils/formatters';
 import { useResizableColumns } from '../../hooks/useResizableColumns';
 
 const DRAFT_COLUMN_WIDTHS_STORAGE_KEY = 'assetmanager:transactions:draft-col-widths';
@@ -654,6 +654,8 @@ const TransactionsTab = () => {
                           <input
                             type="text"
                             name="quantity"
+                            inputMode="decimal"
+                            enterKeyHint="next"
                             data-testid={`draft-quantity-input-${index}`}
                             value={formatWithCommas(row.quantity)}
                             onChange={(e) => handleDraftRowChange(row.tempId, 'quantity', e.target.value.replace(/,/g, ''))}
@@ -668,6 +670,8 @@ const TransactionsTab = () => {
                           <input
                             type="text"
                             name="price"
+                            inputMode="decimal"
+                            enterKeyHint="next"
                             data-testid={`draft-price-input-${index}`}
                             value={formatWithCommas(row.price)}
                             onChange={(e) => handleDraftRowChange(row.tempId, 'price', e.target.value.replace(/,/g, ''))}
@@ -679,6 +683,8 @@ const TransactionsTab = () => {
                         <input
                           type="text"
                           name="total_amount"
+                          inputMode={getAmountInputMode(row.currency)}
+                          enterKeyHint="next"
                           data-testid={`draft-total-input-${index}`}
                           value={formatWithCommas(row.total_amount)}
                           readOnly={row.type === 'EXCHANGE'}
@@ -896,6 +902,8 @@ const TransactionsTab = () => {
                           <input
                             type="text"
                             name="quantity"
+                            inputMode="decimal"
+                            enterKeyHint="done"
                             data-testid="inline-quantity-input"
                             value={formatWithCommas(editFormData.quantity)}
                             onChange={(e) => handleInlineInputChange('quantity', e.target.value.replace(/,/g, ''))}
@@ -911,6 +919,8 @@ const TransactionsTab = () => {
                           <input
                             type="text"
                             name="price"
+                            inputMode="decimal"
+                            enterKeyHint="done"
                             data-testid="inline-price-input"
                             value={formatWithCommas(editFormData.price)}
                             onChange={(e) => handleInlineInputChange('price', e.target.value.replace(/,/g, ''))}
@@ -923,6 +933,8 @@ const TransactionsTab = () => {
                         <input
                           type="text"
                           name="total_amount"
+                          inputMode={getAmountInputMode(editFormData.currency)}
+                          enterKeyHint="done"
                           data-testid="inline-total-input"
                           value={formatWithCommas(editFormData.total_amount)}
                           readOnly={editFormData.type === 'EXCHANGE'}

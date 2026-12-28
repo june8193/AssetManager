@@ -2280,5 +2280,58 @@ describe('TransactionsTab', () => {
       const optionValues = Array.from(assetSelect.querySelectorAll('option')).map((opt) => opt.value);
       expect(optionValues).toEqual(['1']);
     });
+
+    it('신규 행과 인라인 편집의 숫자 입력 필드는 통화에 맞는 inputMode와 enterKeyHint를 가진다', async () => {
+      const txList = [
+        { id: 10, account_id: 1, asset_id: 3, transaction_date: '2026-04-22', type: 'BUY', quantity: 2, price: 70000, total_amount: 140000, currency: 'KRW', memo: '삼성' },
+      ];
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(txList) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(domainAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('draft-type-select-0')).toBeInTheDocument();
+      });
+
+      // 기본 유형이 금액 전용일 수 있으므로 BUY로 전환하여 수량·단가·총액 모두 노출
+      fireEvent.change(screen.getByTestId('draft-type-select-0'), { target: { value: 'BUY' } });
+      await waitFor(() => {
+        expect(screen.getByTestId('draft-quantity-input-0')).toBeInTheDocument();
+      });
+
+      // 신규 행 KRW
+      expect(screen.getByTestId('draft-quantity-input-0')).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByTestId('draft-quantity-input-0')).toHaveAttribute('enterkeyhint', 'next');
+      expect(screen.getByTestId('draft-price-input-0')).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByTestId('draft-price-input-0')).toHaveAttribute('enterkeyhint', 'next');
+      expect(screen.getByTestId('draft-total-input-0')).toHaveAttribute('inputmode', 'numeric');
+      expect(screen.getByTestId('draft-total-input-0')).toHaveAttribute('enterkeyhint', 'next');
+
+      // 신규 행 USD(DEPOSIT) 선택 시 총액 inputMode가 decimal로 전환됨
+      fireEvent.change(screen.getByTestId('draft-type-select-0'), { target: { value: 'DEPOSIT' } });
+      fireEvent.change(screen.getByTestId('draft-asset-select-0'), { target: { value: '2' } });
+      expect(screen.getByTestId('draft-total-input-0')).toHaveAttribute('inputmode', 'decimal');
+
+      // 인라인 편집 행 KRW
+      fireEvent.doubleClick(screen.getByTestId('tx-row-10'));
+      await waitFor(() => {
+        expect(screen.getByTestId('inline-quantity-input')).toBeInTheDocument();
+      });
+      expect(screen.getByTestId('inline-quantity-input')).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByTestId('inline-quantity-input')).toHaveAttribute('enterkeyhint', 'done');
+      expect(screen.getByTestId('inline-price-input')).toHaveAttribute('inputmode', 'decimal');
+      expect(screen.getByTestId('inline-price-input')).toHaveAttribute('enterkeyhint', 'done');
+      expect(screen.getByTestId('inline-total-input')).toHaveAttribute('inputmode', 'numeric');
+      expect(screen.getByTestId('inline-total-input')).toHaveAttribute('enterkeyhint', 'done');
+    });
   });
 });

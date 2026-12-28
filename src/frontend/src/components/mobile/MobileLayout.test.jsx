@@ -24,5 +24,9 @@ describe('MobileLayout', () => {
     expect(screen.getByRole('link', { name: /^지출$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^시장$/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^관리$/i })).toBeInTheDocument();
+
+    const mainEl = screen.getByRole('main');
+    expect(mainEl.parentElement).toHaveClass('h-dvh');
+    expect(mainEl.parentElement).not.toHaveClass('h-screen');
   });
 });
