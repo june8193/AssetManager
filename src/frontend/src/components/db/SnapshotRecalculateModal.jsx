@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { RefreshCw, X, AlertTriangle, CheckCircle2, ArrowRight, Layers } from 'lucide-react';
 import { dbService } from '../../services/dbService';
+import NativeDialog from '../NativeDialog';
 
 /**
  * 차액 수치에 대한 서식 및 증감 배지 텍스트를 생성하는 헬퍼 함수입니다.
@@ -29,14 +30,13 @@ const renderDiffBadge = (diff) => {
  * @param {Function} props.onSuccess - 재계산 완료 후 콜백
  */
 const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess }) => {
+  const titleId = useId();
   const [fromDate, setFromDate] = useState('');
   const [accountId, setAccountId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [previewResult, setPreviewResult] = useState(null);
   const [isCommitting, setIsCommitting] = useState(false);
-
-  if (!isOpen) return null;
 
   /**
    * 재계산 미리보기(Dry Run)를 요청합니다.
@@ -92,8 +92,13 @@ const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess })
   const hasChanges = changedDiffs.length > 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <NativeDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy={titleId}
+      className="m-auto p-0 bg-white rounded-2xl shadow-2xl border border-slate-200 w-[calc(100%-2rem)] max-w-5xl max-h-[90vh] overflow-hidden backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm animate-in zoom-in-95 duration-200"
+    >
+      <div className="flex flex-col max-h-[90vh]">
         {/* 모달 헤더 */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div className="flex items-center gap-3">
@@ -101,11 +106,13 @@ const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess })
               <RefreshCw size={20} className={loading ? 'animate-spin' : ''} />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-800">스냅샷 일괄 재계산</h3>
+              <h3 id={titleId} className="text-base font-bold text-slate-800">스냅샷 일괄 재계산</h3>
               <p className="text-xs text-slate-500">원장 거래 내역을 기반으로 과거 스냅샷의 입출금 및 기간 수익을 재산출합니다.</p>
             </div>
           </div>
           <button
+            type="button"
+            aria-label="닫기"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
           >
@@ -275,7 +282,7 @@ const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess })
           </button>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   );
 };
 

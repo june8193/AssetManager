@@ -116,19 +116,38 @@ describe('RiskMetricInfo', () => {
       expect(onOpen).toHaveBeenCalledWith('mdd_defense');
     });
 
-    it('닫기 버튼, 배경 딤드 클릭, ESC 키로 바텀시트가 닫힌다', () => {
+    it('닫기 버튼, 바깥 클릭 폴백, 네이티브 close 이벤트로 바텀시트가 닫힌다', () => {
       const onClose = vi.fn();
       render(<RiskMetricBottomSheet metricKey="accel_buffer" onClose={onClose} />);
 
-      expect(screen.getByRole('dialog', { name: '액셀 자산 · 완충 자산 분류 기준' })).toBeInTheDocument();
+      const dialog = screen.getByRole('dialog', { name: '액셀 자산 · 완충 자산 분류 기준' });
+      expect(dialog.tagName).toBe('DIALOG');
+      expect(dialog).toHaveAttribute('open');
+      expect(dialog).not.toHaveAttribute('role');
+      expect(dialog).not.toHaveAttribute('aria-modal');
+
+      vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        right: 390,
+        top: 500,
+        bottom: 844,
+        width: 390,
+        height: 344,
+        x: 0,
+        y: 500,
+        toJSON: () => ({}),
+      });
 
       fireEvent.click(screen.getByRole('button', { name: '닫기' }));
       expect(onClose).toHaveBeenCalledTimes(1);
 
-      fireEvent.click(screen.getByTestId('risk-bottom-sheet-backdrop'));
+      fireEvent.pointerDown(dialog, { clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(dialog, { clientX: 100, clientY: 100 });
       expect(onClose).toHaveBeenCalledTimes(2);
 
-      fireEvent.keyDown(document, { key: 'Escape' });
+      // closedBy 폴백에서 dialog.close()가 호출되어 open이 해제되므로 다시 열어 close 이벤트 검증
+      dialog.showModal();
+      dialog.close();
       expect(onClose).toHaveBeenCalledTimes(3);
     });
 

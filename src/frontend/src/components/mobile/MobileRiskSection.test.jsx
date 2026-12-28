@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { MaskingProvider } from '../../contexts/MaskingContext';
 import MobileRiskSection from './MobileRiskSection';
 
@@ -228,16 +228,30 @@ describe('MobileRiskSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     expect(screen.queryByRole('dialog', { name: '포트폴리오 내재 변동성' })).not.toBeInTheDocument();
 
-    // 배경 딤드 클릭으로 닫기
+    // 바깥 클릭 폴백으로 닫기
     fireEvent.click(screen.getByRole('button', { name: /평소 하루 평균 출렁임 설명 보기/i }));
-    expect(screen.getByRole('dialog', { name: '평소 하루 평균 출렁임' })).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('risk-bottom-sheet-backdrop'));
+    const dailyVolDialog = screen.getByRole('dialog', { name: '평소 하루 평균 출렁임' });
+    expect(dailyVolDialog.tagName).toBe('DIALOG');
+    vi.spyOn(dailyVolDialog, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 390,
+      top: 500,
+      bottom: 844,
+      width: 390,
+      height: 344,
+      x: 0,
+      y: 500,
+      toJSON: () => ({}),
+    });
+    fireEvent.pointerDown(dailyVolDialog, { clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(dailyVolDialog, { clientX: 100, clientY: 100 });
     expect(screen.queryByRole('dialog', { name: '평소 하루 평균 출렁임' })).not.toBeInTheDocument();
 
-    // MDD 탭 전환 -> mdd_defense 바텀시트 열기 -> 설명 복사 -> ESC 닫기
+    // MDD 탭 전환 -> mdd_defense 바텀시트 열기 -> 설명 복사 -> 네이티브 close 닫기
     fireEvent.click(screen.getByRole('tab', { name: /MDD 방어력/i }));
     fireEvent.click(screen.getByRole('button', { name: /MDD 방어력 설명 보기/i }));
-    expect(screen.getByRole('dialog', { name: 'MDD 방어력' })).toBeInTheDocument();
+    const mddDialog = screen.getByRole('dialog', { name: 'MDD 방어력' });
+    expect(mddDialog.tagName).toBe('DIALOG');
 
     fireEvent.click(screen.getByRole('button', { name: /설명 복사/i }));
     await waitFor(() => {
@@ -252,7 +266,9 @@ describe('MobileRiskSection', () => {
     expect(copiedText).not.toContain('930,000');
     expect(screen.getByRole('button', { name: /복사됨/i })).toBeInTheDocument();
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    act(() => {
+      mddDialog.close();
+    });
     expect(screen.queryByRole('dialog', { name: 'MDD 방어력' })).not.toBeInTheDocument();
   });
 

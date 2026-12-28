@@ -15,6 +15,16 @@
   h1, h2, h3, .font-headline {
     font-family: 'Manrope', sans-serif;
   }
+
+  /* 모달 다이얼로그 스크롤 연쇄 차단 (html/body overflow 잠금 금지) */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 @layer utilities {

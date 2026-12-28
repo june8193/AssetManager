@@ -212,5 +212,31 @@ describe('SnapshotRecalculateModal 컴포넌트', () => {
       expect(mockOnSuccess).toHaveBeenCalled();
     });
   });
+
+  it('네이티브 <dialog>로 열리고 중복 role/aria-modal 없이 닫기·취소·close 이벤트가 onClose를 호출한다', () => {
+    render(
+      <SnapshotRecalculateModal
+        isOpen={true}
+        accounts={mockAccounts}
+        onClose={mockOnClose}
+        onSuccess={mockOnSuccess}
+      />
+    );
+
+    const dialog = screen.getByRole('dialog', { name: '스냅샷 일괄 재계산' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).not.toHaveAttribute('role');
+    expect(dialog).not.toHaveAttribute('aria-modal');
+
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(mockOnClose).toHaveBeenCalledTimes(2);
+
+    dialog.close();
+    expect(mockOnClose).toHaveBeenCalledTimes(3);
+  });
 });
 

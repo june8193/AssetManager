@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import { Info, Copy, Check, X } from 'lucide-react';
 import {
   RISK_METRIC_DESCRIPTIONS,
   formatRiskDescriptionForCopy,
 } from '../../utils/riskDomain';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import NativeDialog from '../NativeDialog';
 
 const COPY_FEEDBACK_MS = 1800;
 
@@ -270,60 +271,40 @@ export function RiskMetricSheetTrigger({ metricKey, onOpen, className = '' }) {
  * @param {() => void} props.onClose - 닫기 콜백
  */
 export function RiskMetricBottomSheet({ metricKey, onClose }) {
+  const titleId = useId();
   const meta = getMetricMeta(metricKey);
   const { copied, handleCopy } = useCopyRiskMetric(metricKey);
 
-  useEffect(() => {
-    if (!meta) return undefined;
-
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        onClose?.();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [meta, onClose]);
-
-  if (!meta) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <div
-        data-testid="risk-bottom-sheet-backdrop"
-        onClick={() => onClose?.()}
-        className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={meta.title}
-        onClick={(e) => e.stopPropagation()}
-        className="relative z-10 w-full max-w-lg bg-white rounded-t-3xl px-5 pt-3 pb-6 shadow-2xl border-t border-[#E5E8EB]"
-      >
-        <div className="w-10 h-1 rounded-full bg-[#D1D6DB] mx-auto mb-3" />
+    <NativeDialog
+      isOpen={Boolean(meta)}
+      onClose={onClose}
+      ariaLabelledBy={meta ? titleId : undefined}
+      className="mt-auto mb-0 mx-auto w-full max-w-lg p-0 bg-white rounded-t-3xl shadow-2xl border-t border-[#E5E8EB] backdrop:bg-black/40 backdrop:backdrop-blur-[1px]"
+    >
+      {meta && (
+        <div className="px-5 pt-3 pb-6">
+          <div className="w-10 h-1 rounded-full bg-[#D1D6DB] mx-auto mb-3" />
 
-        <div className="flex items-start justify-between gap-3 mb-3.5">
-          <h3 className="text-[15px] font-bold text-[#191F28] leading-snug">{meta.title}</h3>
-          <button
-            type="button"
-            aria-label="닫기"
-            onClick={() => onClose?.()}
-            className="p-1.5 -mr-1 rounded-full text-[#8B95A1] hover:bg-[#F2F4F6] hover:text-[#191F28]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-start justify-between gap-3 mb-3.5">
+            <h3 id={titleId} className="text-[15px] font-bold text-[#191F28] leading-snug">{meta.title}</h3>
+            <button
+              type="button"
+              aria-label="닫기"
+              onClick={() => onClose?.()}
+              className="p-1.5 -mr-1 rounded-full text-[#8B95A1] hover:bg-[#F2F4F6] hover:text-[#191F28]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <MetricDescriptionBody meta={meta} />
+
+          <div className="mt-5">
+            <CopyDescriptionButton copied={copied} onClick={handleCopy} fullWidth />
+          </div>
         </div>
-
-        <MetricDescriptionBody meta={meta} />
-
-        <div className="mt-5">
-          <CopyDescriptionButton copied={copied} onClick={handleCopy} fullWidth />
-        </div>
-      </div>
-    </div>
+      )}
+    </NativeDialog>
   );
 }
