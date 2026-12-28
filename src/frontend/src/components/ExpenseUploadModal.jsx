@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useId } from 'react';
 import {
   X,
   UploadCloud,
@@ -17,6 +17,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { expenseService } from '../services/expenseService';
+import NativeDialog from './NativeDialog';
 
 /**
  * 명세서 업로드 및 검토 모달 컴포넌트입니다.
@@ -37,6 +38,7 @@ export default function ExpenseUploadModal({
   categories: propCategories,
   targetMonth = '',
 }) {
+  const titleId = useId();
   // 최근 24개월 옵션 생성
   const monthOptions = useMemo(() => {
     const list = [];
@@ -264,12 +266,17 @@ export default function ExpenseUploadModal({
   const currentPaymentMethod = paymentMethods.find((pm) => pm.id === previewPaymentMethodId);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div
-        className={`bg-slate-800 border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col transition-all duration-200 ${
-          step === 'upload' ? 'w-full max-w-xl' : 'w-full max-w-5xl h-[90vh]'
-        }`}
-      >
+    <NativeDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy={titleId}
+      className={`m-auto p-0 bg-slate-800 border border-slate-700 rounded-xl shadow-2xl overflow-hidden transition-all duration-200 backdrop:bg-black/60 backdrop:backdrop-blur-sm animate-fade-in ${
+        step === 'upload'
+          ? 'w-[calc(100%-2rem)] max-w-xl'
+          : 'w-[calc(100%-2rem)] max-w-5xl h-[90vh]'
+      }`}
+    >
+      <div className={`flex flex-col ${step === 'preview' ? 'h-full' : ''}`}>
         {/* 모달 헤더 */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700 bg-slate-850">
           <div className="flex items-center gap-2">
@@ -283,7 +290,7 @@ export default function ExpenseUploadModal({
                 <ArrowLeft className="w-5 h-5" />
               </button>
             )}
-            <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
+            <h2 id={titleId} className="text-lg font-bold text-slate-100 flex items-center gap-2">
               <UploadCloud className="w-5 h-5 text-blue-400" />
               {step === 'upload' ? '명세서 업로드 및 검토' : '명세서 거래 미리보기 및 확정'}
             </h2>
@@ -291,6 +298,7 @@ export default function ExpenseUploadModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="닫기"
             className="p-1 text-slate-400 hover:text-slate-200 rounded-lg hover:bg-slate-700/50 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -698,6 +706,6 @@ export default function ExpenseUploadModal({
           </div>
         )}
       </div>
-    </div>
+    </NativeDialog>
   );
 }

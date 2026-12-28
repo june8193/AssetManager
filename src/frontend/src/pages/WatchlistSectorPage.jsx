@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { 
   Search, Plus, Trash2, Edit3, Globe, FolderPlus, 
   Loader2, Check, X, ShieldAlert, ArrowRight, BookOpen
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiErrorMessage } from '../services/apiClient';
+import NativeDialog from '../components/NativeDialog';
 
 const WatchlistSectorPage = () => {
+  const sectorModalTitleId = useId();
   const [country, setCountry] = useState('KR'); // 'KR' | 'US'
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -547,11 +549,16 @@ const WatchlistSectorPage = () => {
       </div>
 
       {/* 섹터 추가 대상 선택 및 확인 모달 */}
-      {selectedStockForSector && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-[2rem] p-6 max-w-sm w-full shadow-2xl space-y-5 animate-in zoom-in-95 duration-150">
+      <NativeDialog
+        isOpen={Boolean(selectedStockForSector)}
+        onClose={() => { setSelectedStockForSector(null); setSelectedTargetSectorId(''); }}
+        ariaLabelledBy={sectorModalTitleId}
+        className="m-auto p-0 bg-white border border-slate-200 rounded-[2rem] max-w-sm w-[calc(100%-2rem)] shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm animate-in zoom-in-95 duration-150"
+      >
+        {selectedStockForSector && (
+          <div className="p-6 space-y-5">
             <div>
-              <h3 className="text-base font-bold text-slate-900">커스텀 섹터에 종목 추가</h3>
+              <h3 id={sectorModalTitleId} className="text-base font-bold text-slate-900">커스텀 섹터에 종목 추가</h3>
               <p className="text-[11px] text-slate-400 mt-1 font-semibold">
                 선택한 종목을 아래 커스텀 섹터로 추가합니다.
               </p>
@@ -601,8 +608,8 @@ const WatchlistSectorPage = () => {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </NativeDialog>
     </div>
   );
 };

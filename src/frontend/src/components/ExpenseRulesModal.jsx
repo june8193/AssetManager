@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import { X, Plus, Edit2, Trash2, Filter, AlertCircle, Search, Ban } from 'lucide-react';
 import { expenseService } from '../services/expenseService';
+import NativeDialog from './NativeDialog';
 
 /**
  * 가맹점 키워드 자동분류 규칙 관리 전용 모달 컴포넌트입니다.
@@ -12,6 +13,7 @@ import { expenseService } from '../services/expenseService';
  * @param {Array} [props.categories] - 전달받은 카테고리 목록 (미전달 시 직접 조회)
  */
 export default function ExpenseRulesModal({ isOpen, onClose, onSuccess, categories: propCategories }) {
+  const titleId = useId();
   const [rules, setRules] = useState([]);
   const [categories, setCategories] = useState(propCategories || []);
   const [loading, setLoading] = useState(false);
@@ -174,11 +176,14 @@ export default function ExpenseRulesModal({ isOpen, onClose, onSuccess, categori
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto"
+    <NativeDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy={titleId}
       data-testid="expense-rules-modal"
+      className="m-auto p-0 bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-2xl w-[calc(100%-2rem)] max-h-[90vh] overflow-hidden backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm animate-in fade-in zoom-in duration-200"
     >
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
+      <div className="flex flex-col max-h-[90vh]">
         
         {/* 헤더 */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
@@ -187,7 +192,7 @@ export default function ExpenseRulesModal({ isOpen, onClose, onSuccess, categori
               <Filter size={20} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-800">자동분류 규칙 관리</h2>
+              <h2 id={titleId} className="text-lg font-bold text-slate-800">자동분류 규칙 관리</h2>
               <p className="text-xs text-slate-500">
                 가맹점명 키워드 매칭을 통해 카테고리를 자동 지정하거나 통계에서 제외합니다
               </p>
@@ -450,6 +455,6 @@ export default function ExpenseRulesModal({ isOpen, onClose, onSuccess, categori
         </div>
 
       </div>
-    </div>
+    </NativeDialog>
   );
 }

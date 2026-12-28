@@ -135,4 +135,23 @@ describe('ExpenseCategoriesModal 컴포넌트', () => {
     fireEvent.click(screen.getByLabelText('닫기'));
     expect(mockOnClose).toHaveBeenCalled();
   });
+
+  it('네이티브 <dialog>로 렌더링되고 중복 role/aria-modal 없이 제목과 연결되며 close 이벤트 시 onClose를 호출한다', async () => {
+    render(
+      <ExpenseCategoriesModal isOpen={true} onClose={mockOnClose} />
+    );
+
+    const dialog = screen.getByRole('dialog', { name: '지출 카테고리 관리' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).not.toHaveAttribute('role');
+    expect(dialog).not.toHaveAttribute('aria-modal');
+
+    await waitFor(() => {
+      expect(screen.getByText('식비/카페')).toBeInTheDocument();
+    });
+
+    dialog.close();
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
 });

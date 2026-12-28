@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useId } from 'react';
 import {
   Settings,
   Save,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { systemService } from '../services/systemService';
 import AuthSettingsSection from '../components/settings/AuthSettingsSection';
+import NativeDialog from '../components/NativeDialog';
 
 /**
  * 환경 설정 및 서버 관리 컴포넌트
@@ -28,6 +29,7 @@ import AuthSettingsSection from '../components/settings/AuthSettingsSection';
  * 직전 설정 복원 및 서버 재시작(헬스체크 폴링)을 지원합니다.
  */
 const SystemSettingsPage = () => {
+  const restartModalTitleId = useId();
   // 탭 상태: 'form' | 'raw'
   const [activeTab, setActiveTab] = useState('form');
 
@@ -962,30 +964,33 @@ const SystemSettingsPage = () => {
         </button>
       </div>
 
-      {/* 서버 재시작 진행 모달 오버레이 */}
-      {isRestarting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-2xl p-7 max-w-md w-full shadow-2xl border border-slate-100 text-center space-y-4">
-            <div className="relative flex items-center justify-center">
-              <div className="w-16 h-16 rounded-full bg-indigo-50 flex items-center justify-center">
-                <RefreshCw className="w-8 h-8 text-indigo-600 animate-spin" />
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-lg font-bold text-slate-800">서버 재기동 중...</h3>
-              <p className="text-sm text-slate-500 mt-1">
-                서버 프로세스를 재시작하고 있습니다. 잠시만 기다려주세요.
-              </p>
-            </div>
-
-            <div className="bg-slate-50 rounded-lg p-3 text-xs text-slate-600 space-y-1">
-              <div>헬스체크 폴링 진행 중 (경과 시간: {restartTimeElapsed}초 / 최대 30초)</div>
-              <div className="text-slate-400">서버가 다시 준비되면 화면이 자동으로 갱신됩니다.</div>
+      {/* 서버 재시작 진행 모달 오버레이 (재기동 중 닫힘 차단) */}
+      <NativeDialog
+        isOpen={isRestarting}
+        closedBy="none"
+        ariaLabelledBy={restartModalTitleId}
+        className="m-auto p-0 bg-white rounded-2xl max-w-md w-[calc(100%-2rem)] shadow-2xl border border-slate-100 text-center backdrop:bg-slate-900/60 backdrop:backdrop-blur-xs animate-fade-in"
+      >
+        <div className="p-7 space-y-4">
+          <div className="relative flex items-center justify-center">
+            <div className="w-16 h-16 rounded-full bg-indigo-50 flex items-center justify-center">
+              <RefreshCw className="w-8 h-8 text-indigo-600 animate-spin" />
             </div>
           </div>
+
+          <div>
+            <h3 id={restartModalTitleId} className="text-lg font-bold text-slate-800">서버 재기동 중...</h3>
+            <p className="text-sm text-slate-500 mt-1">
+              서버 프로세스를 재시작하고 있습니다. 잠시만 기다려주세요.
+            </p>
+          </div>
+
+          <div className="bg-slate-50 rounded-lg p-3 text-xs text-slate-600 space-y-1">
+            <div>헬스체크 폴링 진행 중 (경과 시간: {restartTimeElapsed}초 / 최대 30초)</div>
+            <div className="text-slate-400">서버가 다시 준비되면 화면이 자동으로 갱신됩니다.</div>
+          </div>
         </div>
-      )}
+      </NativeDialog>
     </div>
   );
 };

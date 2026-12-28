@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { X, Plus, Edit2, Trash2, Check, CreditCard, ShieldCheck, AlertCircle } from 'lucide-react';
 import { expenseService } from '../services/expenseService';
+import NativeDialog from './NativeDialog';
 
 /**
  * 결제수단 마스터 관리 모달 컴포넌트입니다.
@@ -11,6 +12,7 @@ import { expenseService } from '../services/expenseService';
  * @param {Function} [props.onSuccess] - 변경 완료 시 콜백
  */
 export default function PaymentMethodsModal({ isOpen, onClose, onSuccess }) {
+  const titleId = useId();
   const [methods, setMethods] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -122,11 +124,14 @@ export default function PaymentMethodsModal({ isOpen, onClose, onSuccess }) {
   if (!isOpen) return null;
 
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto"
+    <NativeDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy={titleId}
       data-testid="payment-methods-modal"
+      className="m-auto p-0 bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-2xl w-[calc(100%-2rem)] max-h-[90vh] overflow-hidden backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm animate-in fade-in zoom-in duration-200"
     >
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
+      <div className="flex flex-col max-h-[90vh]">
         
         {/* 헤더 */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
@@ -135,7 +140,7 @@ export default function PaymentMethodsModal({ isOpen, onClose, onSuccess }) {
               <CreditCard size={20} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-800">결제수단 관리</h2>
+              <h2 id={titleId} className="text-lg font-bold text-slate-800">결제수단 관리</h2>
               <p className="text-xs text-slate-500">카드 및 계좌의 소유주, 식별번호를 관리합니다</p>
             </div>
           </div>
@@ -352,6 +357,6 @@ export default function PaymentMethodsModal({ isOpen, onClose, onSuccess }) {
         </div>
 
       </div>
-    </div>
+    </NativeDialog>
   );
 }

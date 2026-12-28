@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import WatchlistSectorPage from './WatchlistSectorPage';
 
@@ -223,6 +223,49 @@ describe('WatchlistSectorPage', () => {
         stock_name: "삼성전자",
         shares_outstanding: null // 자동 수집되도록 null 전송 검증
       });
+    });
+  });
+
+  it('섹터 추가 모달이 네이티브 <dialog>로 열리고 중복 role/aria-modal 없이 close 이벤트로 닫힌다', async () => {
+    global.fetch = vi.fn().mockImplementation((url) => {
+      if (url.includes('/api/sector/custom?country=')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => mockSectorsData
+        });
+      }
+      if (url.includes('/api/stocks/search?q=')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => [mockSearchData[0]]
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => []
+      });
+    });
+
+    render(<WatchlistSectorPage />);
+
+    fireEvent.change(screen.getByPlaceholderText(/종목명 또는 6자리 종목코드를 입력하세요/i), { target: { value: '삼성' } });
+    fireEvent.click(screen.getByRole('button', { name: /검색/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('섹터 추가')).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByText('섹터 추가'));
+
+    const dialog = screen.getByRole('dialog', { name: '커스텀 섹터에 종목 추가' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).not.toHaveAttribute('role');
+    expect(dialog).not.toHaveAttribute('aria-modal');
+
+    act(() => dialog.close());
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '커스텀 섹터에 종목 추가' })).not.toBeInTheDocument();
     });
   });
 });

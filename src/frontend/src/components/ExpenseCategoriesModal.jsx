@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { X, Plus, Edit2, Trash2, Tag, AlertCircle } from 'lucide-react';
 import { expenseService } from '../services/expenseService';
+import NativeDialog from './NativeDialog';
 
 const PRESET_COLORS = [
   '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A',
@@ -19,6 +20,7 @@ const PRESET_COLORS = [
  * @param {Function} [props.onSuccess] - 변경 완료 시 콜백
  */
 export default function ExpenseCategoriesModal({ isOpen, onClose, onSuccess }) {
+  const titleId = useId();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -122,11 +124,14 @@ export default function ExpenseCategoriesModal({ isOpen, onClose, onSuccess }) {
   if (!isOpen) return null;
 
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto"
+    <NativeDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy={titleId}
       data-testid="expense-categories-modal"
+      className="m-auto p-0 bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-xl w-[calc(100%-2rem)] max-h-[90vh] overflow-hidden backdrop:bg-slate-900/60 backdrop:backdrop-blur-sm animate-in fade-in zoom-in duration-200"
     >
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
+      <div className="flex flex-col max-h-[90vh]">
         
         {/* 헤더 */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
@@ -135,7 +140,7 @@ export default function ExpenseCategoriesModal({ isOpen, onClose, onSuccess }) {
               <Tag size={20} />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-800">지출 카테고리 관리</h2>
+              <h2 id={titleId} className="text-lg font-bold text-slate-800">지출 카테고리 관리</h2>
               <p className="text-xs text-slate-500">지출 카테고리(식비, 구독료 등) 분류를 관리합니다</p>
             </div>
           </div>
@@ -332,6 +337,6 @@ export default function ExpenseCategoriesModal({ isOpen, onClose, onSuccess }) {
         </div>
 
       </div>
-    </div>
+    </NativeDialog>
   );
 }

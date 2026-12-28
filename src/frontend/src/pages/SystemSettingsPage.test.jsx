@@ -211,6 +211,13 @@ describe('SystemSettingsPage Component', () => {
 
     expect(screen.getByText(/서버 재기동 중/i)).toBeInTheDocument();
 
+    const restartDialog = screen.getByRole('dialog', { name: '서버 재기동 중...' });
+    expect(restartDialog.tagName).toBe('DIALOG');
+    expect(restartDialog).toHaveAttribute('open');
+    expect(restartDialog).toHaveAttribute('closedby', 'none');
+    expect(restartDialog).not.toHaveAttribute('role');
+    expect(restartDialog).not.toHaveAttribute('aria-modal');
+
     await waitFor(
       () => {
         expect(fakeHttp.requests.some((r) => r.pathname === '/api/v1/system/tasks/status')).toBe(true);

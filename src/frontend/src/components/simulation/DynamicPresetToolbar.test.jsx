@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import DynamicPresetToolbar from './DynamicPresetToolbar';
 
@@ -160,5 +160,47 @@ describe('DynamicPresetToolbar 단위 테스트', () => {
     await waitFor(() => {
       expect(handleDelete).toHaveBeenCalledWith(2);
     });
+  });
+
+  it('저장·수정·삭제 모달이 모두 네이티브 <dialog>로 열리고 삭제 모달은 안전 버튼(취소)에 포커스되며 close 이벤트로 닫힌다', () => {
+    render(
+      <DynamicPresetToolbar
+        presets={mockPresets}
+        selectedPresetId={2}
+        onSelectPreset={vi.fn()}
+        onSaveNewPreset={vi.fn()}
+        onUpdatePreset={vi.fn()}
+        onDeletePreset={vi.fn()}
+      />
+    );
+
+    // 저장 모달
+    fireEvent.click(screen.getByRole('button', { name: /프리셋 저장/i }));
+    const saveDialog = screen.getByRole('dialog', { name: '새 전략 프리셋으로 저장' });
+    expect(saveDialog.tagName).toBe('DIALOG');
+    expect(saveDialog).toHaveAttribute('open');
+    expect(saveDialog).not.toHaveAttribute('role');
+    expect(saveDialog).not.toHaveAttribute('aria-modal');
+    act(() => saveDialog.close());
+    expect(screen.queryByRole('dialog', { name: '새 전략 프리셋으로 저장' })).not.toBeInTheDocument();
+
+    // 수정 모달
+    fireEvent.click(screen.getByRole('button', { name: /프리셋 수정/i }));
+    const editDialog = screen.getByRole('dialog', { name: '전략 프리셋 수정' });
+    expect(editDialog.tagName).toBe('DIALOG');
+    expect(editDialog).toHaveAttribute('open');
+    act(() => editDialog.close());
+    expect(screen.queryByRole('dialog', { name: '전략 프리셋 수정' })).not.toBeInTheDocument();
+
+    // 삭제 모달 (파괴적 확인 → 안전 버튼 취소 autofocus 및 실제 포커스)
+    fireEvent.click(screen.getByRole('button', { name: /프리셋 삭제/i }));
+    const deleteDialog = screen.getByRole('dialog', { name: '프리셋 삭제' });
+    expect(deleteDialog.tagName).toBe('DIALOG');
+    expect(deleteDialog).toHaveAttribute('open');
+    const cancelBtn = screen.getByRole('button', { name: '취소' });
+    expect(cancelBtn).toHaveAttribute('autofocus');
+    expect(cancelBtn).toHaveFocus();
+    act(() => deleteDialog.close());
+    expect(screen.queryByRole('dialog', { name: '프리셋 삭제' })).not.toBeInTheDocument();
   });
 });

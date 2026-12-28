@@ -778,6 +778,27 @@ describe('ExpenseUploadModal 컴포넌트 테스트', () => {
     expect(includedBadge).toHaveTextContent('45,000원');
     expect(includedBadge.querySelector('.text-blue-400')).toHaveTextContent('45,000원');
   });
+
+  it('네이티브 <dialog>로 렌더링되고 중복 role/aria-modal 없이 제목과 연결되며 close 이벤트 시 onClose를 호출한다', () => {
+    const onCloseMock = vi.fn();
+    render(
+      <ExpenseUploadModal
+        isOpen={true}
+        onClose={onCloseMock}
+        paymentMethods={mockPaymentMethods}
+        categories={mockCategories}
+      />
+    );
+
+    const dialog = screen.getByRole('dialog', { name: '명세서 업로드 및 검토' });
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).not.toHaveAttribute('role');
+    expect(dialog).not.toHaveAttribute('aria-modal');
+
+    dialog.close();
+    expect(onCloseMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 

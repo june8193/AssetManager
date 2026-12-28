@@ -29,6 +29,7 @@ function isOutsideDialog(event, dialog) {
  * @param {Object} props
  * @param {boolean} props.isOpen - 모달 열림 여부
  * @param {Function} [props.onClose] - 모달이 닫힐 때 호출될 콜백
+ * @param {'any'|'none'} [props.closedBy='any'] - 닫힘 정책 (기본값: 바깥 클릭·Esc 허용, 'none': 닫힘 차단)
  * @param {string} [props.ariaLabel] - 제목 요소가 없을 때 사용하는 접근성 라벨
  * @param {string} [props.ariaLabelledBy] - 제목 요소의 `id`와 연결하는 접근성 속성
  * @param {string} [props.className=''] - `<dialog>` 본체(카드/시트) 스타일 클래스
@@ -38,6 +39,7 @@ function isOutsideDialog(event, dialog) {
 export default function NativeDialog({
   isOpen = false,
   onClose,
+  closedBy = 'any',
   ariaLabel,
   ariaLabelledBy,
   className = '',
@@ -100,7 +102,22 @@ export default function NativeDialog({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog || !isOpen) return undefined;
+    if (!dialog || !isOpen || closedBy !== 'none') return undefined;
+
+    // closedby="none" 미지원 브라우저(Safari 등)에서도 Esc 닫힘을 차단
+    const handleCancel = (event) => {
+      event.preventDefault();
+    };
+
+    dialog.addEventListener('cancel', handleCancel);
+    return () => {
+      dialog.removeEventListener('cancel', handleCancel);
+    };
+  }, [isOpen, closedBy]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !isOpen || closedBy !== 'any') return undefined;
 
     // closedby 미지원 브라우저(Safari 등)용 바깥 클릭 경량 폴백
     const supportsClosedBy =
@@ -134,12 +151,12 @@ export default function NativeDialog({
       dialog.removeEventListener('pointerup', handlePointerUp);
       dialog.removeEventListener('pointercancel', handlePointerCancel);
     };
-  }, [isOpen]);
+  }, [isOpen, closedBy]);
 
   return (
     <dialog
       ref={dialogRef}
-      closedby="any"
+      closedby={closedBy}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
       data-modal-open={isOpen ? 'true' : undefined}

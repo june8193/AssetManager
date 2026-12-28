@@ -206,4 +206,30 @@ describe('NativeDialog', () => {
       }
     );
   });
+
+  it('closedBy="none"일 때 cancel 이벤트를 차단하고 바깥 클릭 폴백으로도 닫히지 않는다', () => {
+    withClosedByDescriptor(null, () => {
+      const onClose = vi.fn();
+      render(
+        <NativeDialog isOpen={true} onClose={onClose} closedBy="none" ariaLabel="진행 중 모달">
+          <p>서버 재기동 중...</p>
+        </NativeDialog>
+      );
+
+      const dialog = screen.getByRole('dialog', { name: '진행 중 모달' });
+      mockDialogRect(dialog);
+      expect(dialog).toHaveAttribute('closedby', 'none');
+
+      const cancelEvent = new Event('cancel', { cancelable: true });
+      dialog.dispatchEvent(cancelEvent);
+      expect(cancelEvent.defaultPrevented).toBe(true);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(dialog).toHaveAttribute('open');
+
+      fireEvent.pointerDown(dialog, { clientX: 10, clientY: 10 });
+      fireEvent.pointerUp(dialog, { clientX: 10, clientY: 10 });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(dialog).toHaveAttribute('open');
+    });
+  });
 });
