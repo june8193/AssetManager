@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-rebalancing-alert-config-and-settings-ui
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `^GSPC` 가용 전체 종가 시계열의 누적 사상 최고가(ATH) 대비 일별 MDD와 `^VIX`의 당일 포함 직전 `vix_lookback_days` 거래일 최고가를 정확히 산출한다(휴장일/결측은 직전 유효값 Forward-fill).
 - [ ] 상위 단계(3→2→1) 우선으로 일별 원시 공포 단계, 단계별 연속 유지 거래일수(`raw_stage >= k`), 환원 조건 연속 안착 거래일수를 시계열에서 결정적으로 계산한다.

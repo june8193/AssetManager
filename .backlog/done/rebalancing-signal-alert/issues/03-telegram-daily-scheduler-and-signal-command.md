@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-signal-evaluation-engine-and-api
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 일일 리밸런싱 알림 스케줄러가 설정된 `enabled=true` 및 `check_time`(화~토 KST) 조건에서 실행되며, 직전 미국 날짜가 휴장일(주말·NYSE 공휴일)이면 스킵하고, 영업일이면 `^GSPC`·`^VIX` 최신 일봉 동기화 후 상태 머신을 1회 실행해 발생한 이벤트만 허용 사용자에게 발송한다.
 - [ ] 스케줄러는 기존 텔레그램 환경 격리 가드(테스트/개발/E2E 환경 미기동)를 준수하여 서버 lifespan에 등록·정상 종료된다.

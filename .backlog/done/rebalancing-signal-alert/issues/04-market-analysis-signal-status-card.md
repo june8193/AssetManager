@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-signal-evaluation-engine-and-api
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 시장 분석 페이지에서 현재 판정 국면 배지(평시 / 공포 1~3단계 미확정·확정 / 환원), S&P 500 종가·ATH·MDD, 현재 VIX·최근 N거래일 최고 VIX, 연속 유지/안착 일수, 포트폴리오 참고 주식 비중을 명확히 표시한다.
 - [ ] 알림 ON/OFF 상태, 검사 시각(`check_time`), 공포 1~3단계 임계값(MDD/VIX/목표비중)과 확정 일수, 환원 기준표를 함께 노출해 사용자가 현재 동작 기준을 한눈에 파악할 수 있다.

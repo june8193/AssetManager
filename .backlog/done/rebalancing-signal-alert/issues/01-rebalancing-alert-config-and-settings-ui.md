@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `settings.toml`에 `[rebalancing_alert]` 섹션이 없어도 투자 원칙 정본 기본값(알림 활성, 검사 시각 `07:30`, VIX 룩백 20거래일, 확정 3거래일, 미확정 쿨다운 5거래일, 환원 `MDD > -2.0%`·`VIX < 20.0`·20거래일, 1~3단계 `-9.5%/20/80%`·`-19.0%/30/90%`·`-29.0%/40/95%`)으로 안전하게 로드되며 기존 설정 파일과 100% 하위 호환된다.
 - [ ] `settings.toml.example`에 `[rebalancing_alert]` 기본 예시와 한국어 주석이 문서화된다.
