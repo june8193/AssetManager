@@ -153,8 +153,9 @@ export default defineConfig(() => {
                 maxEntries: 30,
                 maxAgeSeconds: 60 * 60 * 24 * 365, // 1년
               },
+              // opaque 응답(status: 0) 저장 방지 — CORS 폰트(200) 응답만 캐시
               cacheableResponse: {
-                statuses: [0, 200],
+                statuses: [200],
               },
             },
           },

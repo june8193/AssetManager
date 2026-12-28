@@ -30,8 +30,37 @@ const SPA_FALLBACK_PATHS = [
   '/mcp-status',
 ];
 
-function loadBuiltSwDenylist(swText) {
+function makeStrategyStub(strategy) {
+  return class {
+    constructor(options) {
+      this.strategy = strategy;
+      this.cacheName = options?.cacheName;
+      this.plugins = options?.plugins ?? [];
+    }
+  };
+}
+
+function makePluginStub(name) {
+  return class {
+    constructor(options) {
+      this.name = name;
+      this.options = options;
+    }
+  };
+}
+
+function readViteConfig() {
+  return fs.readFileSync(path.join(frontendRoot, 'vite.config.js'), 'utf-8');
+}
+
+function readBuiltSw() {
+  const swPath = path.join(frontendRoot, 'dist', 'sw.js');
+  return fs.existsSync(swPath) ? fs.readFileSync(swPath, 'utf-8') : null;
+}
+
+function loadBuiltSw(swText) {
   let capturedDenylist = [];
+  const capturedHandlers = [];
   const workboxStub = {
     precacheAndRoute: () => {},
     cleanupOutdatedCaches: () => {},
@@ -41,18 +70,22 @@ function loadBuiltSwDenylist(swText) {
         capturedDenylist = options?.denylist ?? [];
       }
     },
-    registerRoute: () => {},
-    StaleWhileRevalidate: class {},
-    CacheFirst: class {},
-    ExpirationPlugin: class {},
-    CacheableResponsePlugin: class {},
+    registerRoute: (_matcher, handler) => {
+      if (handler && typeof handler === 'object' && 'cacheName' in handler) {
+        capturedHandlers.push(handler);
+      }
+    },
+    StaleWhileRevalidate: makeStrategyStub('StaleWhileRevalidate'),
+    CacheFirst: makeStrategyStub('CacheFirst'),
+    ExpirationPlugin: makePluginStub('ExpirationPlugin'),
+    CacheableResponsePlugin: makePluginStub('CacheableResponsePlugin'),
   };
   const define = (_deps, factory) => factory(workboxStub);
   vm.runInNewContext(swText, {
     define,
     self: { define, addEventListener: () => {} },
   });
-  return capturedDenylist;
+  return { denylist: capturedDenylist, handlers: capturedHandlers };
 }
 
 function assertDenylistMatchesExpectedPaths(regexps) {
@@ -71,7 +104,7 @@ function assertDenylistMatchesExpectedPaths(regexps) {
 
 describe('PWA Workbox 보안 설정', () => {
   it('vite.config.js에서 /api/ 런타임 캐시(api-cache)가 제거되어 있어야 한다', () => {
-    const viteConfigText = fs.readFileSync(path.join(frontendRoot, 'vite.config.js'), 'utf-8');
+    const viteConfigText = readViteConfig();
 
     expect(viteConfigText).not.toContain('api-cache');
     expect(viteConfigText).not.toMatch(/\/api\/\.\*\$/);
@@ -81,16 +114,15 @@ describe('PWA Workbox 보안 설정', () => {
   });
 
   it('빌드된 dist/sw.js가 존재할 경우 api-cache 런타임 캐시가 포함되지 않아야 한다', () => {
-    const swPath = path.join(frontendRoot, 'dist', 'sw.js');
-    if (!fs.existsSync(swPath)) {
+    const swText = readBuiltSw();
+    if (!swText) {
       return;
     }
-    const swText = fs.readFileSync(swPath, 'utf-8');
     expect(swText).not.toContain('api-cache');
   });
 
   it('vite.config.js의 navigateFallbackDenylist가 백엔드 전용 경로만 제외해야 한다', () => {
-    const viteConfigText = fs.readFileSync(path.join(frontendRoot, 'vite.config.js'), 'utf-8');
+    const viteConfigText = readViteConfig();
     const workboxBlock =
       viteConfigText.split(/\bworkbox:\s*\{/)[1]?.split(/\b(?:server|preview|test):\s*\{/)[0] ?? '';
 
@@ -99,13 +131,41 @@ describe('PWA Workbox 보안 설정', () => {
   });
 
   it('빌드된 dist/sw.js가 존재할 경우 NavigationRoute denylist가 백엔드 전용 경로만 제외해야 한다', () => {
-    const swPath = path.join(frontendRoot, 'dist', 'sw.js');
-    if (!fs.existsSync(swPath)) {
+    const swText = readBuiltSw();
+    if (!swText) {
       return;
     }
-    const swText = fs.readFileSync(swPath, 'utf-8');
-    const regexps = loadBuiltSwDenylist(swText);
+    const { denylist } = loadBuiltSw(swText);
 
-    assertDenylistMatchesExpectedPaths(regexps);
+    assertDenylistMatchesExpectedPaths(denylist);
+  });
+
+  it('vite.config.js의 폰트 런타임 캐싱은 CacheFirst에 opaque 응답(status: 0)을 허용하지 않아야 한다', () => {
+    const viteConfigText = readViteConfig();
+    const webfontsBlock =
+      viteConfigText.split(/cacheName:\s*['"]google-fonts-webfonts['"]/)[1]?.split(/\}\s*,?\s*\]/)[0] ?? '';
+
+    expect(webfontsBlock).toContain('cacheableResponse');
+    expect(webfontsBlock).toMatch(/statuses:\s*\[\s*200\s*\]/);
+    expect(webfontsBlock).not.toMatch(/statuses:\s*\[[^\]]*\b0\b[^\]]*\]/);
+  });
+
+  it('빌드된 dist/sw.js가 존재할 경우 모든 CacheFirst 라우트가 opaque 응답(status: 0)을 캐싱하지 않아야 한다', () => {
+    const swText = readBuiltSw();
+    if (!swText) {
+      return;
+    }
+    const { handlers } = loadBuiltSw(swText);
+    const cacheFirstHandlers = handlers.filter((handler) => handler.strategy === 'CacheFirst');
+
+    expect(cacheFirstHandlers.length).toBeGreaterThan(0);
+    for (const handler of cacheFirstHandlers) {
+      const cacheablePlugin = handler.plugins.find(
+        (plugin) => plugin.name === 'CacheableResponsePlugin',
+      );
+      expect(cacheablePlugin, `${handler.cacheName}에 CacheableResponsePlugin 필요`).toBeDefined();
+      expect(cacheablePlugin.options?.statuses).not.toContain(0);
+      expect(cacheablePlugin.options?.statuses).toContain(200);
+    }
   });
 });
