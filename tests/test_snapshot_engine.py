@@ -496,7 +496,7 @@ async def test_bank_calculate_and_save_validate_transactions_like_brokerage(
             "new_transactions": [missing_asset_tx.model_dump(mode="json")],
         },
     )
-    assert resp_missing.status_code == 422
+    assert resp_missing.status_code == 404
 
     resp_same_acc = client.post(
         "/api/db/snapshots/bank/calculate",

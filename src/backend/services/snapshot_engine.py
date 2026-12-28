@@ -25,6 +25,12 @@ from ..schemas import (
 from ..market import MarketDataProvider, create_default_market_provider
 from .ledger_engine import LedgerEngine, LedgerState
 from .portfolio_valuation import DEFAULT_USD_KRW_RATE, PortfolioValuation
+from .ledger_errors import (
+    DomainEntityNotFoundError,
+    DomainRuleViolationError,
+    InvalidDomainInputError,
+    RequiredSystemAssetMissingError,
+)
 from .transaction_service import TransactionService
 
 
@@ -167,7 +173,10 @@ class SnapshotEngine:
                 해석된 거래 스키마, 대상 Asset 모델, TRANSFER인 경우 생성된 거래 쌍(아니면 None).
 
         Raises:
-            ValueError: 음수 자산 ID, 지원하지 않는 통화, 자산 미존재, 또는 거래 유형별 불변식 위반 시.
+            InvalidDomainInputError: 음수 자산 ID 또는 잘못된 입력 지정 시.
+            DomainRuleViolationError: 지원하지 않는 통화 또는 거래 유형별 불변식 위반 시.
+            DomainEntityNotFoundError: 자산 미존재 시.
+            RequiredSystemAssetMissingError: 레거시 폴백 시 필수 기준 현금 자산(KRW/USD)이 DB에 없을 때.
         """
         if tx_schema.asset_id > 0:
             resolved_asset_id = tx_schema.asset_id
@@ -177,11 +186,11 @@ class SnapshotEngine:
             elif tx_schema.currency == 'USD' and asset_ctx.usd_asset_id is not None:
                 resolved_asset_id = asset_ctx.usd_asset_id
             elif tx_schema.currency not in ('KRW', 'USD'):
-                raise ValueError(f"지원하지 않는 통화입니다: {tx_schema.currency}")
+                raise DomainRuleViolationError(f"지원하지 않는 통화입니다: {tx_schema.currency}")
             else:
-                raise ValueError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
+                raise RequiredSystemAssetMissingError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
         else:
-            raise ValueError(f"유효하지 않은 자산 식별자입니다: asset_id={tx_schema.asset_id}")
+            raise InvalidDomainInputError(f"유효하지 않은 자산 식별자입니다: asset_id={tx_schema.asset_id}")
 
         resolved_schema = (
             tx_schema
@@ -191,7 +200,7 @@ class SnapshotEngine:
 
         asset = asset_ctx.asset_map.get(resolved_asset_id)
         if not asset:
-            raise ValueError(f"자산을 찾을 수 없습니다: asset_id={resolved_asset_id}")
+            raise DomainEntityNotFoundError(f"자산을 찾을 수 없습니다: asset_id={resolved_asset_id}")
 
         if resolved_schema.type == "TRANSFER":
             pair_txs, _ = self.transaction_service.build_transfer_pair_from_schema(
@@ -220,7 +229,7 @@ class SnapshotEngine:
                 (자산 컨텍스트, 해석된 신규 거래 목록, 시뮬레이션 원장 상태).
 
         Raises:
-            ValueError: 신규 거래의 자산 해석 또는 유형별 검증 실패 시.
+            LedgerDomainError: 신규 거래의 자산 해석 또는 유형별 검증 실패 시.
         """
         asset_ctx = self._build_asset_context()
         resolved_new_txs = [
@@ -394,8 +403,7 @@ class SnapshotEngine:
             BankCalculateResponse: 잔액 및 유형별 집계 결과.
 
         Raises:
-            ValueError: 신규 거래의 자산 해석 또는 이체 검증 실패 시.
-            CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정된 경우.
+            LedgerDomainError: 신규 거래의 자산 해석 또는 유형별·이체 검증 실패 시.
         """
         _, resolved_new_txs, projected_state = self._resolve_and_project_state(
             req.account_id, req.snapshot_date, req.new_transactions
@@ -504,7 +512,10 @@ class SnapshotEngine:
             asset_ctx (_AssetContext): 자산 맵 및 KRW/USD 기준 자산 컨텍스트.
 
         Raises:
-            ValueError: 음수 자산 ID, 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
+            InvalidDomainInputError: 음수 자산 ID 또는 잘못된 입력 지정 시.
+            DomainRuleViolationError: 지원하지 않는 통화 또는 거래 유형/이체 불변식 위반 시.
+            DomainEntityNotFoundError: 자산 미존재 시.
+            RequiredSystemAssetMissingError: 레거시 폴백 시 필수 기준 현금 자산(KRW/USD)이 DB에 없을 때.
         """
         for tx_schema in new_transactions:
             resolved_schema, asset, transfer_pair = self._resolve_and_validate_tx(
@@ -542,7 +553,7 @@ class SnapshotEngine:
             asset_ctx (_AssetContext): 자산 맵 및 KRW/USD 기준 자산 컨텍스트.
 
         Raises:
-            ValueError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
+            LedgerDomainError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
         """
         for acc_req in accounts:
             self._apply_new_transactions(
@@ -594,7 +605,7 @@ class SnapshotEngine:
             asset_ctx (Optional[_AssetContext]): 사전 구성된 자산 컨텍스트 (생략 시 생성).
 
         Raises:
-            ValueError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
+            LedgerDomainError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
         """
         resolved_ctx = asset_ctx if asset_ctx is not None else self._build_asset_context(krw_asset_id=krw_asset_id)
 
@@ -797,15 +808,15 @@ class SnapshotEngine:
             _AssetContext: 필수 현금 자산 검증이 완료된 공용 자산 컨텍스트.
 
         Raises:
-            ValueError: 필수 현금 자산이 데이터베이스에 존재하지 않을 때.
+            RequiredSystemAssetMissingError: 필수 현금 자산이 데이터베이스에 존재하지 않을 때.
         """
         asset_ctx = self._build_asset_context()
 
         if require_usd:
             if asset_ctx.krw_asset_id is None or asset_ctx.usd_asset_id is None:
-                raise ValueError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
+                raise RequiredSystemAssetMissingError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
         elif asset_ctx.krw_asset_id is None:
-            raise ValueError("데이터베이스에서 KRW 자산을 찾을 수 없습니다.")
+            raise RequiredSystemAssetMissingError("데이터베이스에서 KRW 자산을 찾을 수 없습니다.")
 
         return asset_ctx
 
@@ -830,7 +841,8 @@ class SnapshotEngine:
             List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록 (중간 생성분 포함).
 
         Raises:
-            ValueError: 필수 자산(KRW/USD)이 존재하지 않거나 거래 검증에 실패한 경우.
+            RequiredSystemAssetMissingError: 필수 자산(KRW/USD)이 데이터베이스에 존재하지 않을 때.
+            LedgerDomainError: 신규 거래 검증 또는 자산 해석 실패 시.
         """
         asset_ctx = self._load_validated_asset_context(require_usd=require_usd or bool(brokerage_accounts))
 
@@ -878,7 +890,8 @@ class SnapshotEngine:
             List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록.
             
         Raises:
-            ValueError: 필수 자산(KRW, USD)이 존재하지 않는 경우.
+            RequiredSystemAssetMissingError: 필수 자산(KRW, USD)이 존재하지 않는 경우.
+            LedgerDomainError: 신규 거래 검증 또는 자산 해석 실패 시.
         """
         return await self._execute_atomic_save(
             snapshot_date=req.snapshot_date,
@@ -898,7 +911,8 @@ class SnapshotEngine:
             List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록.
             
         Raises:
-            ValueError: 필수 자산(KRW, USD)이 존재하지 않는 경우.
+            RequiredSystemAssetMissingError: 필수 자산(KRW, USD)이 존재하지 않는 경우.
+            LedgerDomainError: 신규 거래 검증 또는 자산 해석 실패 시.
         """
         return await self._execute_atomic_save(
             snapshot_date=req.snapshot_date,
@@ -917,8 +931,8 @@ class SnapshotEngine:
             List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록.
             
         Raises:
-            ValueError: 원화 자산(KRW) 미존재, USD 레거시(asset_id=0) 요청 시 USD 자산 미존재, 또는 거래 검증 실패 시.
-            CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정된 경우.
+            RequiredSystemAssetMissingError: 원화 자산(KRW) 미존재 또는 USD 레거시(asset_id=0) 요청 시 USD 자산 미존재.
+            LedgerDomainError: 신규 거래 검증 또는 자산 해석 실패 시.
         """
         return await self._execute_atomic_save(
             snapshot_date=req.snapshot_date,

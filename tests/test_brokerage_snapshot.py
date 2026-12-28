@@ -893,7 +893,7 @@ def test_brokerage_snapshot_endpoints_reject_invalid_transactions(client, db_ses
     exch_same_asset = {**exch_missing_target, "target_asset_id": krw.id}
     assert _post_all(exch_same_asset) == [400, 400, 400]
 
-    # 5. 존재하지 않는 asset_id -> 모두 422
+    # 5. 존재하지 않는 asset_id -> 모두 404
     unknown_asset_tx = {
         "account_id": acc_brok.id,
         "asset_id": 999999,
@@ -904,11 +904,11 @@ def test_brokerage_snapshot_endpoints_reject_invalid_transactions(client, db_ses
         "total_amount": 10000.0,
         "currency": "KRW",
     }
-    assert _post_all(unknown_asset_tx) == [422, 422, 422]
+    assert _post_all(unknown_asset_tx) == [404, 404, 404]
 
-    # 6. 음수 asset_id -> 모두 422 (레거시 0 폴백 오적용 방지)
+    # 6. 음수 asset_id -> 모두 400 (잘못된 입력, 레거시 0 폴백 오적용 방지)
     negative_asset_tx = {**unknown_asset_tx, "asset_id": -1}
-    assert _post_all(negative_asset_tx) == [422, 422, 422]
+    assert _post_all(negative_asset_tx) == [400, 400, 400]
 
     # 7. TRANSFER 도착 계좌 누락 -> 422, 동일 계좌 -> 400 (정산 단계 포함)
     transfer_missing_target = {

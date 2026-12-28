@@ -23,8 +23,9 @@ from ..schemas import (
     SnapshotBatchDeleteRequest,
     SnapshotBatchDeleteResponse,
 )
+from ..services.ledger_errors import LedgerDomainError
 from ..services.snapshot_engine import SnapshotEngine
-from ..services.transaction_service import CashAssetValidationError
+from .ledger_error_handler import raise_ledger_http_error
 
 
 router = APIRouter(
@@ -141,7 +142,7 @@ async def calculate_brokerage_snapshot(req: BrokerageCalculateRequest, db: Sessi
         BrokerageCalculateResponse: 이론적 잔액 및 실제 잔액과의 차액 결과.
 
     Raises:
-        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 시스템 오류 시 500.
+        HTTPException: 잘못된 입력 시 400, 대상 미존재 시 404, 도메인 규칙 위반 시 422, 시스템 오류 시 500.
     """
     try:
         return await SnapshotEngine(db).calculate_brokerage(req)
@@ -153,15 +154,8 @@ def _handle_snapshot_error(e: Exception, context_name: str):
     """스냅샷 정산/저장 시 발생하는 예외를 적절한 HTTPException으로 변환합니다."""
     if isinstance(e, HTTPException):
         raise e
-    if isinstance(e, CashAssetValidationError):
-        raise HTTPException(status_code=400, detail=str(e))
-    if isinstance(e, ValueError):
-        err_msg = str(e)
-        if "데이터베이스에서" in err_msg and "찾을 수 없습니다" in err_msg:
-            raise HTTPException(status_code=500, detail=err_msg)
-        if "동일할 수 없습니다" in err_msg or "서로 달라야" in err_msg:
-            raise HTTPException(status_code=400, detail=err_msg)
-        raise HTTPException(status_code=422, detail=err_msg)
+    if isinstance(e, LedgerDomainError):
+        raise_ledger_http_error(e)
     raise HTTPException(status_code=500, detail=f"{context_name} 중 오류 발생: {str(e)}")
 
 
@@ -177,7 +171,7 @@ async def save_brokerage_snapshots(req: BrokerageSaveRequest, db: Session = Depe
         List[SnapshotSchema]: 생성된 최종 스냅샷 목록.
         
     Raises:
-        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 저장 중 오류 시 500.
+        HTTPException: 잘못된 입력 시 400, 대상 미존재 시 404, 도메인 규칙 위반 시 422, 저장 중 오류 시 500.
     """
     try:
         return await SnapshotEngine(db).save_brokerage(req)
@@ -197,7 +191,7 @@ async def calculate_bank_snapshot(req: BankCalculateRequest, db: Session = Depen
         BankCalculateResponse: 계산된 최종 잔액 및 유형별 합계.
 
     Raises:
-        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 시스템 오류 시 500.
+        HTTPException: 잘못된 입력 시 400, 대상 미존재 시 404, 도메인 규칙 위반 시 422, 시스템 오류 시 500.
     """
     try:
         return await SnapshotEngine(db).calculate_bank(req)
@@ -217,7 +211,7 @@ async def save_bank_snapshots(req: BankSaveRequest, db: Session = Depends(get_db
         List[SnapshotSchema]: 생성된 최종 스냅샷 목록.
         
     Raises:
-        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 저장 중 오류 발생 시 500.
+        HTTPException: 잘못된 입력 시 400, 대상 미존재 시 404, 도메인 규칙 위반 시 422, 저장 중 오류 발생 시 500.
     """
     try:
         return await SnapshotEngine(db).save_bank(req)
@@ -237,7 +231,7 @@ async def save_unified_snapshots(req: UnifiedSaveRequest, db: Session = Depends(
         List[SnapshotSchema]: 생성된 최종 스냅샷 목록.
         
     Raises:
-        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 저장 중 오류 시 500.
+        HTTPException: 잘못된 입력 시 400, 대상 미존재 시 404, 도메인 규칙 위반 시 422, 저장 중 오류 시 500.
     """
     try:
         return await SnapshotEngine(db).save_unified(req)

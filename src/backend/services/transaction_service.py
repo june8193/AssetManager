@@ -6,6 +6,12 @@ from datetime import date
 from sqlalchemy.orm import Session, joinedload
 from ..models import Transaction, Asset, Account, AccountSnapshot
 from ..schemas.transaction import TransactionSchema, TransferTransactionRequest
+from .ledger_errors import (
+    CashAssetValidationError,
+    DomainEntityNotFoundError,
+    DomainRuleViolationError,
+    InvalidDomainInputError,
+)
 
 CASH_ONLY_TRANSACTION_TYPES = {
     "DEPOSIT",
@@ -14,10 +20,6 @@ CASH_ONLY_TRANSACTION_TYPES = {
     "EXCHANGE",
     "CASH_ADJUSTMENT",
 }
-
-
-class CashAssetValidationError(ValueError):
-    """현금 전용 거래 유형에 비현금 자산이 지정되었을 때 발생하는 유효성 오류입니다."""
 
 
 class TransactionService:
@@ -88,12 +90,12 @@ class TransactionService:
             Asset: 조회 및 검증이 완료된 자산 ORM 모델 인스턴스.
 
         Raises:
-            ValueError: 자산을 찾을 수 없을 때.
+            DomainEntityNotFoundError: 자산을 찾을 수 없을 때.
             CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정되었을 때.
         """
         asset = self.db.query(Asset).filter(Asset.id == asset_id).first()
         if not asset:
-            raise ValueError("자산을 찾을 수 없습니다.")
+            raise DomainEntityNotFoundError("자산을 찾을 수 없습니다.")
         if tx_type in CASH_ONLY_TRANSACTION_TYPES and asset.major_category != "현금":
             raise CashAssetValidationError(
                 f"현금 전용 거래 유형({tx_type})에는 현금 카테고리 자산만 지정할 수 있습니다. ({role_label})"
@@ -107,10 +109,10 @@ class TransactionService:
 
         if transaction.type == "EXCHANGE":
             if not transaction.target_asset_id:
-                raise ValueError("환전(EXCHANGE) 거래 등록 시 도착 자산(target_asset_id)은 필수입니다.")
+                raise DomainRuleViolationError("환전(EXCHANGE) 거래 등록 시 도착 자산(target_asset_id)은 필수입니다.")
             self._validate_cash_asset(transaction.target_asset_id, "EXCHANGE", "도착 자산")
             if transaction.target_asset_id == transaction.asset_id:
-                raise ValueError("환전(EXCHANGE) 출발 자산과 도착 자산은 서로 달라야 합니다.")
+                raise InvalidDomainInputError("환전(EXCHANGE) 출발 자산과 도착 자산은 서로 달라야 합니다.")
 
         return transaction.model_dump(exclude=TransactionSchema.NON_DB_FIELDS)
 
@@ -151,10 +153,12 @@ class TransactionService:
             Tuple[List[Transaction], Optional[str]]: [출금 거래, 입금 거래] 인스턴스 목록 및 과거 스냅샷 경고 메시지.
 
         Raises:
-            ValueError: 출발 계좌와 도착 계좌가 동일하거나 자산을 찾을 수 없을 때.
+            InvalidDomainInputError: 출발 계좌와 도착 계좌가 동일할 때.
+            DomainEntityNotFoundError: 자산을 찾을 수 없을 때.
+            CashAssetValidationError: 비현금 자산이 지정되었을 때.
         """
         if source_account_id == target_account_id:
-            raise ValueError("출발 계좌와 도착 계좌가 동일할 수 없습니다.")
+            raise InvalidDomainInputError("출발 계좌와 도착 계좌가 동일할 수 없습니다.")
 
         asset = self._validate_cash_asset(asset_id, "TRANSFER")
 
@@ -203,10 +207,13 @@ class TransactionService:
             Tuple[List[Transaction], Optional[str]]: [출금 거래, 입금 거래] 인스턴스 목록 및 경고 메시지.
 
         Raises:
-            ValueError: 도착 계좌가 지정되지 않았거나 출발·도착 계좌가 동일할 때.
+            DomainRuleViolationError: 도착 계좌가 지정되지 않았을 때.
+            InvalidDomainInputError: 출발·도착 계좌가 동일할 때.
+            DomainEntityNotFoundError: 자산을 찾을 수 없을 때.
+            CashAssetValidationError: 비현금 자산이 지정되었을 때.
         """
         if not tx_schema.target_account_id:
-            raise ValueError("이체 거래(TRANSFER) 시 도착 계좌(target_account_id)는 필수입니다.")
+            raise DomainRuleViolationError("이체 거래(TRANSFER) 시 도착 계좌(target_account_id)는 필수입니다.")
 
         return self._build_transfer_pair_instances(
             source_account_id=source_account_id if source_account_id is not None else tx_schema.account_id,
@@ -267,10 +274,13 @@ class TransactionService:
             List[Transaction]: 생성된 DB 거래 모델 인스턴스 목록.
 
         Raises:
-            ValueError: 빈 목록 전달 시, 또는 거래 검증(동일 계좌 이체, 필수 자산/계좌 누락 등) 실패 시.
+            DomainRuleViolationError: 빈 목록 전달 시, 또는 필수 자산/계좌 누락 시.
+            InvalidDomainInputError: 동일 계좌 이체 또는 동일 환전 자산 지정 시.
+            CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정되었을 때.
+            DomainEntityNotFoundError: 자산 미존재 시.
         """
         if not items:
-            raise ValueError("등록할 거래 내역이 없습니다.")
+            raise DomainRuleViolationError("등록할 거래 내역이 없습니다.")
 
         tx_instances: List[Transaction] = []
         warnings_map: List[Optional[str]] = []
@@ -307,17 +317,20 @@ class TransactionService:
             Transaction: 수정된 DB 거래 모델 인스턴스.
 
         Raises:
-            ValueError: 거래 내역 미존재, 필수 도착 계좌 누락, 동일 계좌 지정 등의 검증 실패 시.
+            DomainEntityNotFoundError: 거래 내역 또는 자산 미존재 시.
+            DomainRuleViolationError: 필수 도착 계좌/도착 자산 누락 시.
+            InvalidDomainInputError: 동일 계좌 지정 또는 동일 환전 자산 지정 시.
+            CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정되었을 때.
         """
         db_transaction = self.db.query(Transaction).filter(Transaction.id == transaction_id).first()
         if not db_transaction:
-            raise ValueError("거래 내역을 찾을 수 없습니다.")
+            raise DomainEntityNotFoundError("거래 내역을 찾을 수 없습니다.")
 
         if transaction.type == "TRANSFER":
             if not transaction.target_account_id:
-                raise ValueError("도착 계좌(target_account_id)는 필수입니다.")
+                raise DomainRuleViolationError("도착 계좌(target_account_id)는 필수입니다.")
             if transaction.account_id == transaction.target_account_id:
-                raise ValueError("출발 계좌와 도착 계좌가 동일할 수 없습니다.")
+                raise InvalidDomainInputError("출발 계좌와 도착 계좌가 동일할 수 없습니다.")
 
             asset = self._validate_cash_asset(transaction.asset_id, "TRANSFER")
             currency = transaction.currency or (asset.country if asset.country in ["USD", "KRW"] else "KRW")
@@ -417,10 +430,20 @@ class TransactionService:
         return db_transaction
 
     def delete_transaction(self, transaction_id: int) -> bool:
-        """거래 내역을 삭제하며, 연동된 이체 트랜잭션이 있을 경우 원자적으로 함께 삭제합니다."""
+        """거래 내역을 삭제하며, 연동된 이체 트랜잭션이 있을 경우 원자적으로 함께 삭제합니다.
+
+        Args:
+            transaction_id (int): 삭제할 거래 식별자.
+
+        Returns:
+            bool: 삭제 성공 여부.
+
+        Raises:
+            DomainEntityNotFoundError: 거래 내역을 찾을 수 없을 때.
+        """
         db_transaction = self.db.query(Transaction).filter(Transaction.id == transaction_id).first()
         if not db_transaction:
-            raise ValueError("거래 내역을 찾을 수 없습니다.")
+            raise DomainEntityNotFoundError("거래 내역을 찾을 수 없습니다.")
 
         if db_transaction.transfer_pair_id:
             pair_txs = self.db.query(Transaction).filter(
