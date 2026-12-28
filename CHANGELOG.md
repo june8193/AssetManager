@@ -5,6 +5,39 @@
 
 ---
 
+## [2.22.0] - 2026-12-28
+
+### Added
+- **공용 네이티브 `<dialog>` 모달 전환 및 PC 리스크 팝오버 Popover API·Anchor Positioning 도입** ([상세 스펙](.backlog/done/frontend-native-dialog-and-popover/spec.md))
+  - 공용 `NativeDialog` 래퍼(`showModal()`/`close()`, `overscroll-behavior: contain`, `closedby="any"` 및 미지원 환경 `pointerdown`/`pointerup` 좌표 폴백, `closedBy="none"` 닫힘 차단 옵션, 파괴적 삭제 모달 취소 버튼 `autofocus`)를 신설해 핵심 모달 4종(과거 거래 경고·스냅샷 재계산·모바일 리스크 바텀시트·리스크 티커 추가)과 잔여 모달 9곳(지출 4종·동적 리밸런싱 프리셋 3종·관심종목 섹터·서버 재기동) 전체를 전환하고 수동 `fixed inset-0` 오버레이를 제거
+  - PC 리스크 지표 설명 팝오버(`RiskMetricPopoverTrigger`)를 `useId()` 기반 `popover="auto"`·`popovertarget` 및 `@supports (position-area: block-end)` CSS Anchor Positioning(`flip-block`/`flip-inline` 플립 및 `@supports not` 중앙 폴백)으로 전환하고 전역 `document` 이벤트 리스너를 제거
+
+### Changed
+- **프론트엔드 라우트 코드 스플리팅·벤더 청킹 및 폰트·Workbox 보안·로딩 최적화** ([상세 스펙](.backlog/done/frontend-performance-bundle-and-fonts/spec.md))
+  - 데스크톱·모바일·관리자 페이지 라우트를 `React.lazy`+`<Suspense>` 지연 로딩으로 전환하고, Vite `manualChunks`(React·Recharts·Framer Motion 등)로 단일 초기 번들을 분할
+  - 미사용 `Material+Symbols+Outlined` 스타일시트를 제거하고 Google Fonts `preconnect`, 버전 고정 Pretendard v1.3.9 CDN SRI(`integrity`/`crossorigin`/`referrerpolicy`)·`<meta name="referrer">` 선언, Workbox 서드파티 폰트 opaque 응답(`status: 0`) `CacheFirst` 차단을 적용
+- **백엔드·프론트엔드 5대 핵심 도메인 아키텍처 심화 및 단일 진입점 일원화**
+  - **키움 동기화 게이트웨이 심화** ([상세 스펙](.backlog/done/kiwoom-sync-gateway-deepening/spec.md)): 당일 체결(`ka10076`)·해외 체결(`ust21510`)·종합원장 연속조회(`kt00015`)와 인증 토큰 관리를 비동기 게이트웨이 어댑터로 캡슐화하고, 해외체결 파싱과 일반·환전 4단계 적재 파이프라인을 단일 내부 흐름으로 통합하며 테스트를 가짜 게이트웨이 주입 기반 행위 검증으로 교체
+  - **포트폴리오 평가(`PortfolioValuation`) 환율·일괄 시세 해석 내장** ([상세 스펙](.backlog/done/portfolio-valuation-fx-price-deepening/spec.md)): 기준일 USD/KRW 환율 폴백과 보유 종목 일괄 현재가·직전 종가 폴백을 `PortfolioValuation` 내부로 흡수해 대시보드 이중 원장 리플레이, 스냅샷→대시보드 결합, 리스크 모듈 개별 현재가 우회 조회를 제거
+  - **거래·스냅샷 정산 도메인 규칙 단일화 및 타입화 예외 계층 전환** ([상세 스펙](.backlog/done/transaction-and-snapshot-settlement-unification/spec.md)): 프론트엔드 거래 행 스키마·`USD→KRW` 환전 나눗셈·`TRANSFER` 원화 고정 규칙을 단일 거래 도메인 모듈로 수렴하고 유령 유형(`DIVIDEND`/`FEE`) 잔여 참조를 제거, 백엔드 은행·증권 스냅샷 검증·기간 필터·원자적 저장 파이프라인을 단일화하고 라우터 문자열 매칭을 타입화 도메인 예외(400/404/422)로 교체
+  - **백엔드 읽기·시스템 조회 도메인 모듈 추출 및 채널 일원화** ([상세 스펙](.backlog/done/asset-query-and-read-system-deepening/spec.md)): Read-Only SQL 검증·DB 스키마/로그 조회, 시장 시계열 병합·국가별 휴장일 판정, 관심종목 시세·시세 갱신 쿨다운을 백엔드 도메인 모듈로 추출하고 FastAPI 라우터·MCP 25종·텔레그램이 동일 모듈을 직접 호출하도록 통일
+  - **인증·OAuth 2.1·접근 제어 모듈 심화** ([상세 스펙](.backlog/done/auth-oauth-access-control-deepening/spec.md)): 화이트리스트 제거 시 웹 세션과 OAuth 연결·토큰을 한 트랜잭션으로 연쇄 폐기하고, 정적 MCP API 키·OAuth Bearer 통합 인증, OAuth 클라이언트 수명주기 캡슐화(관리자 라우터 직접 ORM 접근 제거), 실행 환경 판별 단일화를 적용
+- **OAuth 동의 화면 안내 현행화 및 E2E·ESLint 환경 보강**
+  - OAuth 2.1 동의 화면의 MCP 도구 수 안내를 최신 기준(전체 25종 / viewer 21종)으로 현행화하고 회귀 테스트를 추가
+  - `playwright.config.js`에 `DEV_AUTH_BYPASS` 기본값을 설정하고 `eslint.config.js`에 설정·E2E·테스트 파일용 Node 전역 설정을 보강
+
+### Fixed
+- **한국어 IME 조합 안전 가드, 접근성 랜드마크·ARIA, 동적 뷰포트 및 폼·JS 위생 개선** ([상세 스펙](.backlog/done/frontend-a11y-ime-and-forms-hygiene/spec.md))
+  - 거래내역 인라인 수정·신규 행 메모 `Enter` 핸들러에 `isComposing || keyCode === 229` 가드를 적용해 한글 조합 확정 시 조기 저장·행 추가 버그를 수정하고, 배열 복사 정렬·역순 코드를 ES2023 `.toSorted()`/`.toReversed()`로 전환
+  - `<html lang="ko">` 선언, 데스크톱 `<main>` 랜드마크·스킵 링크, 사이드바 `<aside>` 및 `aria-expanded`·`aria-current="page"`·`aria-pressed` 속성을 보강
+  - 앱 쉘의 정적 `h-screen`을 동적 뷰포트(`h-dvh`/`min-h-dvh`)로 전환하고, 금융 숫자 입력 `inputMode`/`enterKeyHint` 및 스냅샷 위저드 진행바 `<nav><ol>`·`aria-current="step"`·단계 제목 포커스 이동을 적용
+
+### Removed
+- **프로덕션 미사용 레거시 동기 키움 클라이언트 및 `AssetQuery` 통과 계층 제거** ([키움 스펙](.backlog/done/kiwoom-sync-gateway-deepening/spec.md), [읽기 시스템 스펙](.backlog/done/asset-query-and-read-system-deepening/spec.md))
+  - 호출자가 0건이던 레거시 동기 키움 클라이언트(`src/kiwoom/api.py`)와 원격 HTTP `AssetQuery` 조회 포트·정규화 통과 계층을 삭제하고 관련 테스트 및 MCP 가이드를 현행화
+
+---
+
 ## [2.21.1] - 2026-12-28
 
 ### Fixed
