@@ -9,12 +9,16 @@ from src.backend.schemas import (
     TransactionSchema,
     BrokerageCalculateRequest,
     BrokerageSaveAccountRequest,
+    BrokerageSaveRequest,
     BankCalculateRequest,
     BankSaveAccountRequest,
+    BankSaveRequest,
     SaveSnapshotRequest,
     UnifiedSaveRequest,
 )
+from src.backend.services.ledger_engine import LedgerEngine
 from src.backend.services.snapshot_engine import SnapshotEngine
+from src.backend.services.transaction_service import CashAssetValidationError
 
 
 @pytest.fixture
@@ -373,4 +377,476 @@ async def test_snapshot_engine_save_unified_intermediate_uses_valuation_sync_fal
     mid_brok = next(s for s in saved if s.account_id == 201 and s.snapshot_date == t_mid)
     # 현금 KRW 300,000 + USD 100 * 1400 (140,000) + 삼성 10 * 72,000 (720,000) = 1,160,000
     assert mid_brok.total_valuation == pytest.approx(1_160_000.0)
+
+
+@pytest.mark.asyncio
+async def test_bank_calculate_and_save_validate_transactions_like_brokerage(
+    db_session, seed_snapshot_data, client
+):
+    """은행 계산·저장 경로(엔진 및 API)가 증권 경로와 동일한 거래 검증 규약을 적용하는지 검증."""
+    engine = SnapshotEngine(db_session)
+
+    non_cash_tx = TransactionSchema(
+        account_id=202,
+        asset_id=303,  # 삼성전자(비현금)
+        transaction_date=date(2026, 7, 20),
+        type="DEPOSIT",
+        quantity=10000.0,
+        price=1.0,
+        total_amount=10000.0,
+        currency="KRW",
+    )
+    missing_asset_tx = TransactionSchema(
+        account_id=202,
+        asset_id=99999,
+        transaction_date=date(2026, 7, 20),
+        type="DEPOSIT",
+        quantity=10000.0,
+        price=1.0,
+        total_amount=10000.0,
+        currency="KRW",
+    )
+    negative_asset_tx = TransactionSchema(
+        account_id=202,
+        asset_id=-1,
+        transaction_date=date(2026, 7, 20),
+        type="DEPOSIT",
+        quantity=10000.0,
+        price=1.0,
+        total_amount=10000.0,
+        currency="KRW",
+    )
+    transfer_missing_target_tx = TransactionSchema(
+        account_id=202,
+        asset_id=301,
+        target_account_id=None,
+        transaction_date=date(2026, 7, 20),
+        type="TRANSFER",
+        quantity=10000.0,
+        price=1.0,
+        total_amount=10000.0,
+        currency="KRW",
+    )
+    transfer_same_account_tx = TransactionSchema(
+        account_id=202,
+        asset_id=301,
+        target_account_id=202,
+        transaction_date=date(2026, 7, 20),
+        type="TRANSFER",
+        quantity=10000.0,
+        price=1.0,
+        total_amount=10000.0,
+        currency="KRW",
+    )
+
+    # 1. 엔진 calculate_bank 검증
+    with pytest.raises(CashAssetValidationError):
+        await engine.calculate_bank(
+            BankCalculateRequest(account_id=202, snapshot_date=date(2026, 8, 1), new_transactions=[non_cash_tx])
+        )
+    with pytest.raises(ValueError, match="자산을 찾을 수 없습니다"):
+        await engine.calculate_bank(
+            BankCalculateRequest(account_id=202, snapshot_date=date(2026, 8, 1), new_transactions=[missing_asset_tx])
+        )
+    with pytest.raises(ValueError, match="유효하지 않은 자산"):
+        await engine.calculate_bank(
+            BankCalculateRequest(account_id=202, snapshot_date=date(2026, 8, 1), new_transactions=[negative_asset_tx])
+        )
+    with pytest.raises(ValueError, match="도착 계좌.*필수"):
+        await engine.calculate_bank(
+            BankCalculateRequest(account_id=202, snapshot_date=date(2026, 8, 1), new_transactions=[transfer_missing_target_tx])
+        )
+    with pytest.raises(ValueError, match="동일"):
+        await engine.calculate_bank(
+            BankCalculateRequest(account_id=202, snapshot_date=date(2026, 8, 1), new_transactions=[transfer_same_account_tx])
+        )
+
+    # 2. 엔진 save_bank 검증 (비현금 자산, 존재하지 않는 자산, 음수 자산)
+    with pytest.raises(CashAssetValidationError):
+        await engine.save_bank(
+            BankSaveRequest(
+                snapshot_date=date(2026, 8, 1),
+                accounts=[BankSaveAccountRequest(account_id=202, new_transactions=[non_cash_tx], total_valuation=510000.0)],
+            )
+        )
+    with pytest.raises(ValueError, match="자산을 찾을 수 없습니다"):
+        await engine.save_bank(
+            BankSaveRequest(
+                snapshot_date=date(2026, 8, 1),
+                accounts=[BankSaveAccountRequest(account_id=202, new_transactions=[missing_asset_tx], total_valuation=510000.0)],
+            )
+        )
+
+    # 3. API HTTP 상태 코드 대칭성 검증 (/api/db/snapshots/bank/calculate)
+    resp_non_cash = client.post(
+        "/api/db/snapshots/bank/calculate",
+        json={
+            "account_id": 202,
+            "snapshot_date": "2026-08-01",
+            "new_transactions": [non_cash_tx.model_dump(mode="json")],
+        },
+    )
+    assert resp_non_cash.status_code == 400
+
+    resp_missing = client.post(
+        "/api/db/snapshots/bank/calculate",
+        json={
+            "account_id": 202,
+            "snapshot_date": "2026-08-01",
+            "new_transactions": [missing_asset_tx.model_dump(mode="json")],
+        },
+    )
+    assert resp_missing.status_code == 422
+
+    resp_same_acc = client.post(
+        "/api/db/snapshots/bank/calculate",
+        json={
+            "account_id": 202,
+            "snapshot_date": "2026-08-01",
+            "new_transactions": [transfer_same_account_tx.model_dump(mode="json")],
+        },
+    )
+    assert resp_same_acc.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_bank_calculate_applies_period_filter_and_single_ledger_replay(
+    db_session, seed_snapshot_data
+):
+    """calculate_bank가 기간 필터(start_date, end_date)와 단일 get_positions 리플레이(extra_transactions)를 적용하는지 검증."""
+    # 직전 스냅샷: 2026-07-10, 평가액 500,000원
+    db_session.add(
+        AccountSnapshot(
+            account_id=202,
+            snapshot_date=date(2026, 7, 10),
+            period_deposit=500000.0,
+            total_valuation=500000.0,
+            total_profit=0.0,
+        )
+    )
+    db_session.commit()
+
+    engine = SnapshotEngine(db_session)
+    req = BankCalculateRequest(
+        account_id=202,
+        snapshot_date=date(2026, 8, 1),
+        new_transactions=[
+            # 기간 이전(<= 7/10): theoretical에는 as_of(8/1) 이하로 반영되지만, 기간 집계에는 제외되어야 함
+            TransactionSchema(
+                account_id=202,
+                asset_id=301,
+                transaction_date=date(2026, 7, 5),
+                type="DEPOSIT",
+                quantity=50000.0,
+                price=1.0,
+                total_amount=50000.0,
+                currency="KRW",
+            ),
+            # 직전 스냅샷 당일(== 7/10): 기간 집계에는 제외되어야 함
+            TransactionSchema(
+                account_id=202,
+                asset_id=301,
+                transaction_date=date(2026, 7, 10),
+                type="WITHDRAW",
+                quantity=10000.0,
+                price=1.0,
+                total_amount=10000.0,
+                currency="KRW",
+            ),
+            # 기간 내(7/10 < d <= 8/1): theoretical과 기간 집계 모두 포함
+            TransactionSchema(
+                account_id=202,
+                asset_id=301,
+                transaction_date=date(2026, 7, 20),
+                type="DEPOSIT",
+                quantity=100000.0,
+                price=1.0,
+                total_amount=100000.0,
+                currency="KRW",
+            ),
+            TransactionSchema(
+                account_id=202,
+                asset_id=301,
+                transaction_date=date(2026, 7, 25),
+                type="INTEREST",
+                quantity=3000.0,
+                price=1.0,
+                total_amount=3000.0,
+                currency="KRW",
+            ),
+            # 기준일 초과(> 8/1): theoretical과 기간 집계 모두 제외
+            TransactionSchema(
+                account_id=202,
+                asset_id=301,
+                transaction_date=date(2026, 8, 5),
+                type="DEPOSIT",
+                quantity=200000.0,
+                price=1.0,
+                total_amount=200000.0,
+                currency="KRW",
+            ),
+            TransactionSchema(
+                account_id=202,
+                asset_id=301,
+                transaction_date=date(2026, 8, 5),
+                type="INTEREST",
+                quantity=9999.0,
+                price=1.0,
+                total_amount=9999.0,
+                currency="KRW",
+            ),
+        ],
+    )
+
+    res = await engine.calculate_bank(req)
+
+    # theoretical_krw: 500,000(초기) + 50,000(7/5) - 10,000(7/10) + 100,000(7/20) + 3,000(7/25) = 643,000 (8/5 제외)
+    assert res.theoretical_krw == pytest.approx(643000.0)
+    # 기간 집계 (7/10 < d <= 8/1): DEPOSIT 100,000, WITHDRAW 0, INTEREST 3,000
+    assert res.total_deposit == pytest.approx(100000.0)
+    assert res.total_withdraw == pytest.approx(0.0)
+    assert res.total_interest == pytest.approx(3000.0)
+    assert res.period_deposit == pytest.approx(100000.0)
+    # period_profit: 643,000 - 500,000(직전 평가) - 100,000(기간 순입금) = 43,000
+    assert res.period_profit == pytest.approx(43000.0)
+
+
+@pytest.mark.asyncio
+async def test_bank_calculate_single_replay_respects_initial_balance_baseline(
+    db_session, seed_snapshot_data
+):
+    """new_transactions에 INITIAL_BALANCE가 포함될 때 단일 리플레이로 기준선 이전 DB 거래가 제외되는지 검증."""
+    engine = SnapshotEngine(db_session)
+    # DB에는 2026-07-01 INITIAL_BALANCE 500,000원이 있음.
+    # 2026-07-15에 새로운 INITIAL_BALANCE 800,000원이 추가 거래로 들어오면
+    # 단일 리플레이에서는 기준선(7/15) 이전(7/1) DB 거래가 제외되어 800,000원이 되어야 함.
+    req = BankCalculateRequest(
+        account_id=202,
+        snapshot_date=date(2026, 8, 1),
+        new_transactions=[
+            TransactionSchema(
+                account_id=202,
+                asset_id=301,
+                transaction_date=date(2026, 7, 15),
+                type="INITIAL_BALANCE",
+                quantity=800000.0,
+                price=1.0,
+                total_amount=800000.0,
+                currency="KRW",
+            )
+        ],
+    )
+    res = await engine.calculate_bank(req)
+    assert res.theoretical_krw == pytest.approx(800000.0)
+
+
+@pytest.mark.asyncio
+async def test_ledger_get_positions_ignores_other_account_initial_balance_in_extra_transactions(
+    db_session, seed_snapshot_data
+):
+    """extra_transactions에 타 계좌의 INITIAL_BALANCE가 섞여 들어와도 대상 계좌 잔액이 왜곡되지 않는지 검증."""
+    other_account_ib = TransactionSchema(
+        account_id=201,  # 대상 계좌(202)가 아닌 타 계좌(201)
+        asset_id=301,
+        transaction_date=date(2026, 7, 15),
+        type="INITIAL_BALANCE",
+        quantity=999999.0,
+        price=1.0,
+        total_amount=999999.0,
+        currency="KRW",
+    )
+
+    state = LedgerEngine.get_positions(
+        db_session,
+        account_id=202,
+        as_of=date(2026, 8, 1),
+        extra_transactions=[other_account_ib],
+    )
+    # 타 계좌(201)의 7/15 INITIAL_BALANCE는 무시되어야 하므로 계좌 202의 7/1 초기 잔액 500,000원이 유지됨
+    assert state.cash_krw == pytest.approx(500000.0)
+
+
+@pytest.mark.asyncio
+async def test_save_bank_and_brokerage_atomic_rollback_on_failure(
+    db_session, seed_snapshot_data, monkeypatch
+):
+    """save_bank와 save_brokerage 모두 저장 도중 예외 발생 시 거래·환율·중간/당일 스냅샷이 전부 롤백되는지 검증."""
+    # 직전 스냅샷(7/30)을 심어 중간 스냅샷(7/31) 생성 경로도 함께 통과시킨다.
+    db_session.add_all([
+        AccountSnapshot(
+            account_id=201,
+            snapshot_date=date(2026, 7, 30),
+            period_deposit=1000000.0,
+            total_valuation=1000000.0,
+            total_profit=0.0,
+        ),
+        AccountSnapshot(
+            account_id=202,
+            snapshot_date=date(2026, 7, 30),
+            period_deposit=500000.0,
+            total_valuation=500000.0,
+            total_profit=0.0,
+        ),
+    ])
+    db_session.commit()
+
+    engine = SnapshotEngine(db_session)
+
+    async def fail_preview(*args, **kwargs):
+        raise RuntimeError("프리뷰 강제 실패")
+
+    monkeypatch.setattr(engine, "preview", fail_preview)
+
+    # 1. save_bank 롤백 검증
+    bank_req = BankSaveRequest(
+        snapshot_date=date(2026, 8, 1),
+        accounts=[
+            BankSaveAccountRequest(
+                account_id=202,
+                total_valuation=550000.0,
+                new_transactions=[
+                    TransactionSchema(
+                        account_id=202,
+                        asset_id=301,
+                        transaction_date=date(2026, 8, 1),
+                        type="DEPOSIT",
+                        quantity=50000.0,
+                        price=1.0,
+                        total_amount=50000.0,
+                        currency="KRW",
+                        memo="롤백대상은행입금",
+                    )
+                ],
+            )
+        ],
+    )
+    with pytest.raises(RuntimeError, match="프리뷰 강제 실패"):
+        await engine.save_bank(bank_req)
+
+    assert db_session.query(Transaction).filter(Transaction.memo == "롤백대상은행입금").count() == 0
+    assert db_session.query(AccountSnapshot).filter(AccountSnapshot.snapshot_date > date(2026, 7, 30)).count() == 0
+
+    # 2. save_brokerage 롤백 검증
+    brok_req = BrokerageSaveRequest(
+        snapshot_date=date(2026, 8, 1),
+        exchange_rate=1380.0,
+        accounts=[
+            BrokerageSaveAccountRequest(
+                account_id=201,
+                new_transactions=[],
+                diff_krw=25000.0,
+                diff_usd=0.0,
+            )
+        ],
+    )
+    with pytest.raises(RuntimeError, match="프리뷰 강제 실패"):
+        await engine.save_brokerage(brok_req)
+
+    assert db_session.query(ExchangeRate).filter(ExchangeRate.date == date(2026, 8, 1)).count() == 0
+    assert db_session.query(Transaction).filter(Transaction.type == "CASH_ADJUSTMENT").count() == 0
+    assert db_session.query(AccountSnapshot).filter(AccountSnapshot.snapshot_date > date(2026, 7, 30)).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_save_entries_validate_required_cash_assets(db_session):
+    """KRW/USD 필수 자산이 없을 때 통합·증권·은행 저장 진입점이 일관된 오류를 발생시키는지 검증."""
+    engine = SnapshotEngine(db_session)
+
+    with pytest.raises(ValueError, match="KRW"):
+        await engine.save_bank(BankSaveRequest(snapshot_date=date(2026, 8, 1), accounts=[]))
+    with pytest.raises(ValueError, match="KRW 또는 USD"):
+        await engine.save_brokerage(
+            BrokerageSaveRequest(snapshot_date=date(2026, 8, 1), exchange_rate=1350.0, accounts=[])
+        )
+    with pytest.raises(ValueError, match="KRW 또는 USD"):
+        await engine.save_unified(
+            UnifiedSaveRequest(
+                snapshot_date=date(2026, 8, 1),
+                exchange_rate=1350.0,
+                brokerage_accounts=[],
+                bank_accounts=[],
+            )
+        )
+
+    # KRW만 있을 때: save_brokerage / save_unified는 USD 누락으로 실패해야 함
+    db_session.add(
+        Asset(id=901, ticker="KRW", name="원화", major_category="현금", sub_category="원화예수금", country="KR")
+    )
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="KRW 또는 USD"):
+        await engine.save_brokerage(
+            BrokerageSaveRequest(snapshot_date=date(2026, 8, 1), exchange_rate=1350.0, accounts=[])
+        )
+    with pytest.raises(ValueError, match="KRW 또는 USD"):
+        await engine.save_unified(
+            UnifiedSaveRequest(
+                snapshot_date=date(2026, 8, 1),
+                exchange_rate=1350.0,
+                brokerage_accounts=[],
+                bank_accounts=[],
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_save_bank_with_missing_usd_asset_allows_krw_legacy_and_rejects_usd_legacy(db_session):
+    """KRW 자산만 존재하는 DB에서 save_bank는 KRW 레거시(asset_id=0)를 허용하고 USD 레거시(asset_id=0)는 거부한다."""
+    user = User(id=701, name="은행단독")
+    acc_bank = Account(id=702, user_id=701, name="신한", provider="신한", account_type="BANK", is_active=True)
+    krw = Asset(id=703, ticker="KRW", name="원화", major_category="현금", sub_category="원화예수금", country="KR")
+    db_session.add_all([user, acc_bank, krw])
+    db_session.commit()
+
+    engine = SnapshotEngine(db_session)
+
+    # KRW 레거시 저장 성공
+    saved = await engine.save_bank(
+        BankSaveRequest(
+            snapshot_date=date(2026, 8, 1),
+            accounts=[
+                BankSaveAccountRequest(
+                    account_id=702,
+                    total_valuation=100000.0,
+                    new_transactions=[
+                        TransactionSchema(
+                            account_id=702,
+                            asset_id=0,
+                            transaction_date=date(2026, 8, 1),
+                            type="DEPOSIT",
+                            total_amount=100000.0,
+                            currency="KRW",
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+    assert len(saved) == 1
+    assert saved[0].total_valuation == pytest.approx(100000.0)
+
+    # USD 레거시 저장 실패 및 롤백
+    with pytest.raises(ValueError, match="KRW 또는 USD"):
+        await engine.save_bank(
+            BankSaveRequest(
+                snapshot_date=date(2026, 8, 2),
+                accounts=[
+                    BankSaveAccountRequest(
+                        account_id=702,
+                        total_valuation=200000.0,
+                        new_transactions=[
+                            TransactionSchema(
+                                account_id=702,
+                                asset_id=0,
+                                transaction_date=date(2026, 8, 2),
+                                type="DEPOSIT",
+                                total_amount=100.0,
+                                currency="USD",
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+    assert db_session.query(AccountSnapshot).filter(AccountSnapshot.snapshot_date == date(2026, 8, 2)).count() == 0
 

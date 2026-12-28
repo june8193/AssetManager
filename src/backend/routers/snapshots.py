@@ -146,10 +146,10 @@ async def calculate_brokerage_snapshot(req: BrokerageCalculateRequest, db: Sessi
     try:
         return await SnapshotEngine(db).calculate_brokerage(req)
     except Exception as e:
-        _handle_save_error(e, "증권 스냅샷 정산 계산")
+        _handle_snapshot_error(e, "증권 스냅샷 정산 계산")
 
 
-def _handle_save_error(e: Exception, context_name: str):
+def _handle_snapshot_error(e: Exception, context_name: str):
     """스냅샷 정산/저장 시 발생하는 예외를 적절한 HTTPException으로 변환합니다."""
     if isinstance(e, HTTPException):
         raise e
@@ -182,7 +182,7 @@ async def save_brokerage_snapshots(req: BrokerageSaveRequest, db: Session = Depe
     try:
         return await SnapshotEngine(db).save_brokerage(req)
     except Exception as e:
-        _handle_save_error(e, "증권 스냅샷 저장")
+        _handle_snapshot_error(e, "증권 스냅샷 저장")
 
 
 @router.post("/snapshots/bank/calculate", response_model=BankCalculateResponse)
@@ -195,8 +195,14 @@ async def calculate_bank_snapshot(req: BankCalculateRequest, db: Session = Depen
         
     Returns:
         BankCalculateResponse: 계산된 최종 잔액 및 유형별 합계.
+
+    Raises:
+        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 시스템 오류 시 500.
     """
-    return await SnapshotEngine(db).calculate_bank(req)
+    try:
+        return await SnapshotEngine(db).calculate_bank(req)
+    except Exception as e:
+        _handle_snapshot_error(e, "은행 스냅샷 정산 계산")
 
 
 @router.post("/snapshots/bank/save", response_model=List[SnapshotSchema])
@@ -211,12 +217,12 @@ async def save_bank_snapshots(req: BankSaveRequest, db: Session = Depends(get_db
         List[SnapshotSchema]: 생성된 최종 스냅샷 목록.
         
     Raises:
-        HTTPException: 저장 중 오류 발생 시 500.
+        HTTPException: 현금 전용 유형 비현금 자산 또는 동일 자산·계좌 오류 시 400, 기타 검증 오류 시 422, 저장 중 오류 발생 시 500.
     """
     try:
         return await SnapshotEngine(db).save_bank(req)
     except Exception as e:
-        _handle_save_error(e, "은행 스냅샷 저장")
+        _handle_snapshot_error(e, "은행 스냅샷 저장")
 
 
 @router.post("/snapshots/unified/save", response_model=List[SnapshotSchema])
@@ -236,7 +242,7 @@ async def save_unified_snapshots(req: UnifiedSaveRequest, db: Session = Depends(
     try:
         return await SnapshotEngine(db).save_unified(req)
     except Exception as e:
-        _handle_save_error(e, "통합 스냅샷 저장")
+        _handle_snapshot_error(e, "통합 스냅샷 저장")
 
 
 @router.post("/snapshots/recalculate", response_model=SnapshotRecalculateResponse)

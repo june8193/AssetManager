@@ -364,7 +364,23 @@ class LedgerEngine:
             # 전체 계좌 조회 시 활성 계좌들의 INITIAL_BALANCE 글로벌 기준선 수집
             ib_query = ib_query.join(Account, Transaction.account_id == Account.id).filter(Account.is_active == True)
 
-        global_ib_dates = cls._collect_initial_balance_dates(ib_query.all(), asset_map)
+        ib_txs = ib_query.all()
+        if extra_transactions:
+            # 시뮬레이션 신규 거래는 타 계좌 기준선 오염을 막기 위해 대상 계좌(전체 조회 시 활성 계좌)로 범위를 제한합니다.
+            allowed_account_ids = (
+                {account_id}
+                if account_id is not None
+                else {row[0] for row in db.query(Account.id).filter(Account.is_active == True).all()}
+            )
+            extra_ib_txs = [
+                tx
+                for tx in extra_transactions
+                if getattr(tx, "type", None) == "INITIAL_BALANCE"
+                and getattr(tx, "account_id", None) in allowed_account_ids
+                and (as_of is None or not getattr(tx, "transaction_date", None) or tx.transaction_date <= as_of)
+            ]
+            ib_txs = list(ib_txs) + extra_ib_txs
+        global_ib_dates = cls._collect_initial_balance_dates(ib_txs, asset_map)
 
         all_txs = list(transactions) + list(extra_transactions) if extra_transactions else transactions
         return cls.replay(

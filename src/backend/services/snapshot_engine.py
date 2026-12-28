@@ -1,5 +1,6 @@
 """스냅샷 산출, 증권/은행 정산 차액 계산 및 원자적 영속화를 전담하는 딥 도메인 엔진 모듈입니다."""
 
+from dataclasses import dataclass
 from typing import List, Optional, Dict, Any
 from datetime import date, timedelta
 from sqlalchemy.orm import Session, joinedload
@@ -26,6 +27,16 @@ from .ledger_engine import LedgerEngine, LedgerState
 from .portfolio_valuation import DEFAULT_USD_KRW_RATE, PortfolioValuation
 from .transaction_service import TransactionService
 
+
+
+@dataclass(frozen=True)
+class _AssetContext:
+    """스냅샷 정산·저장 과정에서 공유하는 자산 마스터 및 기준 통화 식별자 묶음입니다."""
+
+    asset_map: Dict[int, Asset]
+    asset_by_ticker: Dict[str, Asset]
+    krw_asset_id: Optional[int]
+    usd_asset_id: Optional[int]
 
 
 class SnapshotEngine:
@@ -111,22 +122,45 @@ class SnapshotEngine:
             data['quantity'] = data['total_amount']
         return Transaction(**data)
 
-    def _resolve_and_validate_brokerage_tx(
+    def _build_asset_context(
+        self,
+        krw_asset_id: Optional[int] = None,
+        usd_asset_id: Optional[int] = None,
+        asset_map: Optional[Dict[int, Asset]] = None,
+    ) -> _AssetContext:
+        """자산 맵과 기준 통화(KRW/USD) ID를 묶은 _AssetContext를 구성합니다.
+
+        Args:
+            krw_asset_id (Optional[int]): 명시된 원화 자산 ID (생략 시 티커 "KRW" 기준 해석).
+            usd_asset_id (Optional[int]): 명시된 달러 자산 ID (생략 시 티커 "USD" 기준 해석).
+            asset_map (Optional[Dict[int, Asset]]): 사전 조회된 자산 ID -> Asset 맵 (생략 시 DB 조회).
+
+        Returns:
+            _AssetContext: 정산·저장 공용 자산 컨텍스트.
+        """
+        resolved_map = asset_map if asset_map is not None else {a.id: a for a in self.db.query(Asset).all()}
+        by_ticker = {a.ticker: a for a in resolved_map.values()}
+        resolved_krw_id = krw_asset_id if krw_asset_id is not None else (by_ticker["KRW"].id if "KRW" in by_ticker else None)
+        resolved_usd_id = usd_asset_id if usd_asset_id is not None else (by_ticker["USD"].id if "USD" in by_ticker else None)
+        return _AssetContext(
+            asset_map=resolved_map,
+            asset_by_ticker=by_ticker,
+            krw_asset_id=resolved_krw_id,
+            usd_asset_id=resolved_usd_id,
+        )
+
+    def _resolve_and_validate_tx(
         self,
         tx_schema: TransactionSchema,
         account_id: int,
-        asset_map: Dict[int, Asset],
-        krw_asset_id: Optional[int],
-        usd_asset_id: Optional[int],
+        asset_ctx: _AssetContext,
     ) -> tuple[TransactionSchema, Asset, Optional[List[Transaction]]]:
-        """증권 신규 거래의 자산 ID를 해석(asset_id==0 레거시 폴백만 허용)하고 거래 서비스 규칙으로 검증합니다.
+        """신규 거래(증권/은행 공통)의 자산 ID를 해석(asset_id==0 레거시 폴백만 허용)하고 거래 서비스 규칙으로 검증합니다.
 
         Args:
             tx_schema (TransactionSchema): 검증할 거래 스키마.
             account_id (int): 출발 계좌 식별자.
-            asset_map (Dict[int, Asset]): 자산 ID -> Asset 매핑.
-            krw_asset_id (Optional[int]): 원화 자산 ID.
-            usd_asset_id (Optional[int]): 달러 자산 ID.
+            asset_ctx (_AssetContext): 자산 맵 및 KRW/USD 기준 자산 컨텍스트.
 
         Returns:
             tuple[TransactionSchema, Asset, Optional[List[Transaction]]]:
@@ -138,10 +172,10 @@ class SnapshotEngine:
         if tx_schema.asset_id > 0:
             resolved_asset_id = tx_schema.asset_id
         elif tx_schema.asset_id == 0:
-            if tx_schema.currency == 'KRW' and krw_asset_id is not None:
-                resolved_asset_id = krw_asset_id
-            elif tx_schema.currency == 'USD' and usd_asset_id is not None:
-                resolved_asset_id = usd_asset_id
+            if tx_schema.currency == 'KRW' and asset_ctx.krw_asset_id is not None:
+                resolved_asset_id = asset_ctx.krw_asset_id
+            elif tx_schema.currency == 'USD' and asset_ctx.usd_asset_id is not None:
+                resolved_asset_id = asset_ctx.usd_asset_id
             elif tx_schema.currency not in ('KRW', 'USD'):
                 raise ValueError(f"지원하지 않는 통화입니다: {tx_schema.currency}")
             else:
@@ -155,7 +189,7 @@ class SnapshotEngine:
             else tx_schema.model_copy(update={"asset_id": resolved_asset_id})
         )
 
-        asset = asset_map.get(resolved_asset_id)
+        asset = asset_ctx.asset_map.get(resolved_asset_id)
         if not asset:
             raise ValueError(f"자산을 찾을 수 없습니다: asset_id={resolved_asset_id}")
 
@@ -167,6 +201,39 @@ class SnapshotEngine:
 
         self.transaction_service.validate_and_extract_transaction_data(resolved_schema)
         return resolved_schema, asset, None
+
+    def _resolve_and_project_state(
+        self,
+        account_id: int,
+        snapshot_date: date,
+        new_transactions: List[TransactionSchema],
+    ) -> tuple[_AssetContext, List[TransactionSchema], LedgerState]:
+        """신규 거래를 검증·해석한 뒤 기준일 기준 통합 원장 시뮬레이션 상태를 반환합니다.
+
+        Args:
+            account_id (int): 대상 계좌 식별자.
+            snapshot_date (date): 정산 기준 일자.
+            new_transactions (List[TransactionSchema]): 반영할 신규 거래 목록.
+
+        Returns:
+            tuple[_AssetContext, List[TransactionSchema], LedgerState]:
+                (자산 컨텍스트, 해석된 신규 거래 목록, 시뮬레이션 원장 상태).
+
+        Raises:
+            ValueError: 신규 거래의 자산 해석 또는 유형별 검증 실패 시.
+        """
+        asset_ctx = self._build_asset_context()
+        resolved_new_txs = [
+            self._resolve_and_validate_tx(tx_schema, account_id, asset_ctx)[0]
+            for tx_schema in new_transactions
+        ]
+        projected_state = LedgerEngine.get_positions(
+            self.db,
+            account_id=account_id,
+            as_of=snapshot_date,
+            extra_transactions=resolved_new_txs,
+        )
+        return asset_ctx, resolved_new_txs, projected_state
 
 
     async def preview(self, snapshot_date: date, exchange_rate: float) -> List[SnapshotPreviewSchema]:
@@ -246,29 +313,11 @@ class SnapshotEngine:
         Returns:
             BrokerageCalculateResponse: 이론 잔액 및 차액 산출 결과.
         """
-        # 1. 자산 마스터 맵 조회, 신규 거래 검증(레거시 asset_id==0 폴백 포함) 및 통합 원장 리플레이
-        all_assets = self.db.query(Asset).all()
-        asset_map = {a.id: a for a in all_assets}
-        asset_by_ticker = {a.ticker: a for a in all_assets}
-        krw_asset = asset_by_ticker.get("KRW")
-        usd_asset = asset_by_ticker.get("USD")
-        resolved_new_txs = [
-            self._resolve_and_validate_brokerage_tx(
-                tx_schema,
-                req.account_id,
-                asset_map,
-                krw_asset.id if krw_asset else None,
-                usd_asset.id if usd_asset else None,
-            )[0]
-            for tx_schema in req.new_transactions
-        ]
-
-        projected_state = LedgerEngine.get_positions(
-            self.db,
-            account_id=req.account_id,
-            as_of=req.snapshot_date,
-            extra_transactions=resolved_new_txs,
+        # 1. 자산 컨텍스트 로드, 신규 거래 검증(레거시 asset_id==0 폴백 포함) 및 통합 원장 리플레이
+        asset_ctx, resolved_new_txs, projected_state = self._resolve_and_project_state(
+            req.account_id, req.snapshot_date, req.new_transactions
         )
+        asset_by_ticker = asset_ctx.asset_by_ticker
 
         theoretical_krw = projected_state.cash_krw
         theoretical_usd = projected_state.cash_usd
@@ -343,10 +392,15 @@ class SnapshotEngine:
             
         Returns:
             BankCalculateResponse: 잔액 및 유형별 집계 결과.
+
+        Raises:
+            ValueError: 신규 거래의 자산 해석 또는 이체 검증 실패 시.
+            CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정된 경우.
         """
-        base_state = LedgerEngine.get_positions(self.db, account_id=req.account_id, as_of=req.snapshot_date)
-        new_state = LedgerEngine.replay(req.new_transactions)
-        final_balance = base_state.cash_krw + new_state.cash_krw
+        _, resolved_new_txs, projected_state = self._resolve_and_project_state(
+            req.account_id, req.snapshot_date, req.new_transactions
+        )
+        final_balance = projected_state.cash_krw
 
         last_snapshot = self.db.query(AccountSnapshot).filter(
             AccountSnapshot.account_id == req.account_id,
@@ -367,8 +421,13 @@ class SnapshotEngine:
         total_tax = 0.0
         total_adjustment = 0.0
 
-        all_txs = list(existing_transactions) + req.new_transactions
-        for tx in all_txs:
+        all_txs = list(existing_transactions) + resolved_new_txs
+        period_txs = [
+            tx
+            for tx in all_txs
+            if last_date < tx.transaction_date <= req.snapshot_date
+        ]
+        for tx in period_txs:
             t_type = tx.type
             amount = tx.total_amount
             
@@ -385,6 +444,8 @@ class SnapshotEngine:
                 
         period_deposit = LedgerEngine.calculate_net_deposits(
             all_txs,
+            start_date=last_date,
+            end_date=req.snapshot_date,
             usd_rate=1.0,
             include_initial_balance=True,
         )
@@ -429,12 +490,44 @@ class SnapshotEngine:
         else:
             self.db.add(ExchangeRate(date=target_date, currency="USD", rate=rate))
 
+    def _apply_new_transactions(
+        self,
+        account_id: int,
+        new_transactions: List[TransactionSchema],
+        asset_ctx: _AssetContext,
+    ) -> None:
+        """증권/은행 공통으로 신규 거래를 검증·해석한 뒤 DB 세션에 추가합니다.
+
+        Args:
+            account_id (int): 대상 계좌 식별자.
+            new_transactions (List[TransactionSchema]): 반영할 신규 거래 목록.
+            asset_ctx (_AssetContext): 자산 맵 및 KRW/USD 기준 자산 컨텍스트.
+
+        Raises:
+            ValueError: 음수 자산 ID, 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
+        """
+        for tx_schema in new_transactions:
+            resolved_schema, asset, transfer_pair = self._resolve_and_validate_tx(
+                tx_schema, account_id, asset_ctx
+            )
+
+            if transfer_pair is not None:
+                self.db.add_all(transfer_pair)
+            else:
+                is_cash_asset = asset.major_category == "현금"
+                self.db.add(
+                    self._create_transaction_from_schema(
+                        resolved_schema,
+                        asset.id,
+                        preserve_zero_quantity=not is_cash_asset,
+                    )
+                )
+
     def _process_brokerage_accounts(
         self,
         snapshot_date: date,
         accounts: List[BrokerageSaveAccountRequest],
-        krw_asset_id: int,
-        usd_asset_id: int
+        asset_ctx: _AssetContext,
     ):
         """증권 계좌의 신규 거래 및 잔고 보정 내역(CASH_ADJUSTMENT)을 삽입합니다.
 
@@ -446,37 +539,23 @@ class SnapshotEngine:
         Args:
             snapshot_date (date): 기준 일자.
             accounts (List[BrokerageSaveAccountRequest]): 증권 계좌 저장 요청 목록.
-            krw_asset_id (int): 원화 자산 ID.
-            usd_asset_id (int): 달러 자산 ID.
+            asset_ctx (_AssetContext): 자산 맵 및 KRW/USD 기준 자산 컨텍스트.
 
         Raises:
             ValueError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
         """
-        asset_map = {a.id: a for a in self.db.query(Asset).all()}
-
         for acc_req in accounts:
-            for tx_schema in acc_req.new_transactions:
-                resolved_schema, asset, transfer_pair = self._resolve_and_validate_brokerage_tx(
-                    tx_schema, acc_req.account_id, asset_map, krw_asset_id, usd_asset_id
-                )
-
-                if transfer_pair is not None:
-                    self.db.add_all(transfer_pair)
-                else:
-                    is_cash_asset = asset.major_category == "현금"
-                    self.db.add(
-                        self._create_transaction_from_schema(
-                            resolved_schema,
-                            asset.id,
-                            preserve_zero_quantity=not is_cash_asset,
-                        )
-                    )
+            self._apply_new_transactions(
+                acc_req.account_id,
+                acc_req.new_transactions,
+                asset_ctx,
+            )
             
             # 차액 보정 저장
             if abs(acc_req.diff_krw) > 0.01:
                 self.db.add(Transaction(
                     account_id=acc_req.account_id,
-                    asset_id=krw_asset_id,
+                    asset_id=asset_ctx.krw_asset_id,
                     transaction_date=snapshot_date,
                     type="CASH_ADJUSTMENT",
                     quantity=acc_req.diff_krw,
@@ -488,7 +567,7 @@ class SnapshotEngine:
             if abs(acc_req.diff_usd) > 0.01:
                 self.db.add(Transaction(
                     account_id=acc_req.account_id,
-                    asset_id=usd_asset_id,
+                    asset_id=asset_ctx.usd_asset_id,
                     transaction_date=snapshot_date,
                     type="CASH_ADJUSTMENT",
                     quantity=acc_req.diff_usd,
@@ -497,27 +576,34 @@ class SnapshotEngine:
                     currency="USD"
                 ))
 
-    def _process_bank_accounts(self, accounts: List[BankSaveAccountRequest], krw_asset_id: int):
-        """은행 계좌의 신규 거래 내역을 삽입합니다.
-        
+    def _process_bank_accounts(
+        self,
+        accounts: List[BankSaveAccountRequest],
+        krw_asset_id: Optional[int] = None,
+        asset_ctx: Optional[_AssetContext] = None,
+    ):
+        """은행 계좌의 신규 거래 내역을 검증하고 삽입합니다.
+
+        asset_id > 0인 신규 거래는 증권 경로와 동일하게 거래 서비스 검증 규칙을 통과하며,
+        asset_id == 0 레거시 요청에 대해서만 통화(KRW/USD) 기준 현금 자산으로 폴백합니다.
         이체(TRANSFER) 거래의 경우 출발 계좌(WITHDRAW)와 도착 계좌(DEPOSIT) 쌍을 원자적으로 생성합니다.
-        
+
         Args:
             accounts (List[BankSaveAccountRequest]): 은행 계좌 저장 요청 목록.
-            krw_asset_id (int): 원화 자산 ID.
-            
+            krw_asset_id (Optional[int]): 원화 자산 ID (asset_ctx 미전달 시 사용).
+            asset_ctx (Optional[_AssetContext]): 사전 구성된 자산 컨텍스트 (생략 시 생성).
+
         Raises:
-            ValueError: 이체 검증 실패 시.
+            ValueError: 지원하지 않는 통화, 자산 미존재, 또는 거래 유형/이체 검증 실패 시.
         """
+        resolved_ctx = asset_ctx if asset_ctx is not None else self._build_asset_context(krw_asset_id=krw_asset_id)
+
         for acc_req in accounts:
-            for tx_schema in acc_req.new_transactions:
-                if tx_schema.type == "TRANSFER":
-                    pair_txs, _ = self.transaction_service.build_transfer_pair_from_schema(
-                        tx_schema, source_account_id=acc_req.account_id, asset_id=krw_asset_id
-                    )
-                    self.db.add_all(pair_txs)
-                else:
-                    self.db.add(self._create_transaction_from_schema(tx_schema, krw_asset_id))
+            self._apply_new_transactions(
+                acc_req.account_id,
+                acc_req.new_transactions,
+                resolved_ctx,
+            )
 
     def _update_bank_previews(
         self,
@@ -701,36 +787,73 @@ class SnapshotEngine:
                 self.db.rollback()
             raise
 
-    async def save_unified(self, req: UnifiedSaveRequest) -> List[AccountSnapshot]:
-        """환율 기록, 정산 보정 거래, 중간 날짜 연속 스냅샷 및 오늘 스냅샷을 단일 트랜잭션으로 원자적 커밋합니다.
-        
+    def _load_validated_asset_context(self, require_usd: bool = True) -> _AssetContext:
+        """자산 마스터를 1회 조회해 컨텍스트를 구성하고 필수 현금 자산(KRW/선택적 USD) 존재를 검증합니다.
+
         Args:
-            req (UnifiedSaveRequest): 통합 저장 요청 정보.
-            
+            require_usd (bool): USD 자산을 필수로 요구할지 여부.
+
         Returns:
-            List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록.
-            
+            _AssetContext: 필수 현금 자산 검증이 완료된 공용 자산 컨텍스트.
+
         Raises:
-            ValueError: 필수 자산(KRW, USD)이 존재하지 않는 경우.
+            ValueError: 필수 현금 자산이 데이터베이스에 존재하지 않을 때.
         """
-        krw_asset = self.db.query(Asset).filter(Asset.ticker == "KRW").first()
-        usd_asset = self.db.query(Asset).filter(Asset.ticker == "USD").first()
-        
-        if not krw_asset or not usd_asset:
-            raise ValueError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
+        asset_ctx = self._build_asset_context()
+
+        if require_usd:
+            if asset_ctx.krw_asset_id is None or asset_ctx.usd_asset_id is None:
+                raise ValueError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
+        elif asset_ctx.krw_asset_id is None:
+            raise ValueError("데이터베이스에서 KRW 자산을 찾을 수 없습니다.")
+
+        return asset_ctx
+
+    async def _execute_atomic_save(
+        self,
+        snapshot_date: date,
+        exchange_rate: Optional[float],
+        bank_accounts: Optional[List[BankSaveAccountRequest]] = None,
+        brokerage_accounts: Optional[List[BrokerageSaveAccountRequest]] = None,
+        require_usd: bool = True,
+    ) -> List[AccountSnapshot]:
+        """현금 자산 조회 → 거래 반영 → 중간 스냅샷 → 프리뷰 → 영속화 → 커밋/롤백을 단일 트랜잭션으로 수행합니다.
+
+        Args:
+            snapshot_date (date): 저장 대상 기준 일자.
+            exchange_rate (Optional[float]): 명시 환율 (None이면 기준일 기준 DB 환율 조회).
+            bank_accounts (Optional[List[BankSaveAccountRequest]]): 은행 계좌 저장 요청 목록.
+            brokerage_accounts (Optional[List[BrokerageSaveAccountRequest]]): 증권 계좌 저장 요청 목록.
+            require_usd (bool): USD 자산 필수 여부.
+
+        Returns:
+            List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록 (중간 생성분 포함).
+
+        Raises:
+            ValueError: 필수 자산(KRW/USD)이 존재하지 않거나 거래 검증에 실패한 경우.
+        """
+        asset_ctx = self._load_validated_asset_context(require_usd=require_usd or bool(brokerage_accounts))
 
         try:
-            self._save_exchange_rate(req.snapshot_date, req.exchange_rate)
-            self._process_bank_accounts(req.bank_accounts, krw_asset.id)
-            self._process_brokerage_accounts(req.snapshot_date, req.brokerage_accounts, krw_asset.id, usd_asset.id)
+            if exchange_rate is not None:
+                effective_rate = exchange_rate
+                self._save_exchange_rate(snapshot_date, effective_rate)
+            else:
+                effective_rate = self.valuation.resolve_exchange_rate_sync(snapshot_date)
+
+            if bank_accounts:
+                self._process_bank_accounts(bank_accounts, asset_ctx=asset_ctx)
+            if brokerage_accounts:
+                self._process_brokerage_accounts(snapshot_date, brokerage_accounts, asset_ctx=asset_ctx)
             self.db.flush()
 
             # 1. 직전 스냅샷부터 어제까지 중간 날짜 연속 스냅샷 자동 산출 및 DB 반영
-            intermediate_snaps = self._generate_intermediate_snapshots(req.snapshot_date, req.exchange_rate)
+            intermediate_snaps = self._generate_intermediate_snapshots(snapshot_date, effective_rate)
 
             # 2. 오늘 날짜 스냅샷 미리보기 산출 (중간 스냅샷이 flush되어 직전 스냅샷으로 적용됨)
-            previews = await self.preview(req.snapshot_date, req.exchange_rate)
-            self._update_bank_previews(previews, req.bank_accounts)
+            previews = await self.preview(snapshot_date, effective_rate)
+            if bank_accounts:
+                self._update_bank_previews(previews, bank_accounts)
 
             # 3. 오늘 날짜 스냅샷 삽입
             today_snaps = self._persist_snapshots(previews)
@@ -745,6 +868,26 @@ class SnapshotEngine:
             self.db.rollback()
             raise
 
+    async def save_unified(self, req: UnifiedSaveRequest) -> List[AccountSnapshot]:
+        """환율 기록, 정산 보정 거래, 중간 날짜 연속 스냅샷 및 오늘 스냅샷을 단일 트랜잭션으로 원자적 커밋합니다.
+        
+        Args:
+            req (UnifiedSaveRequest): 통합 저장 요청 정보.
+            
+        Returns:
+            List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록.
+            
+        Raises:
+            ValueError: 필수 자산(KRW, USD)이 존재하지 않는 경우.
+        """
+        return await self._execute_atomic_save(
+            snapshot_date=req.snapshot_date,
+            exchange_rate=req.exchange_rate,
+            bank_accounts=req.bank_accounts,
+            brokerage_accounts=req.brokerage_accounts,
+            require_usd=True,
+        )
+
     async def save_brokerage(self, req: BrokerageSaveRequest) -> List[AccountSnapshot]:
         """증권 계좌 전용 스냅샷 및 중간 날짜 연속 스냅샷을 원자적으로 저장합니다.
         
@@ -757,30 +900,12 @@ class SnapshotEngine:
         Raises:
             ValueError: 필수 자산(KRW, USD)이 존재하지 않는 경우.
         """
-        krw_asset = self.db.query(Asset).filter(Asset.ticker == "KRW").first()
-        usd_asset = self.db.query(Asset).filter(Asset.ticker == "USD").first()
-        
-        if not krw_asset or not usd_asset:
-            raise ValueError("데이터베이스에서 KRW 또는 USD 자산을 찾을 수 없습니다.")
-
-        try:
-            self._save_exchange_rate(req.snapshot_date, req.exchange_rate)
-            self._process_brokerage_accounts(req.snapshot_date, req.accounts, krw_asset.id, usd_asset.id)
-            self.db.flush()
-
-            intermediate_snaps = self._generate_intermediate_snapshots(req.snapshot_date, req.exchange_rate)
-
-            previews = await self.preview(req.snapshot_date, req.exchange_rate)
-            today_snaps = self._persist_snapshots(previews)
-            all_snaps = intermediate_snaps + today_snaps
-
-            self.db.commit()
-            for snap in all_snaps:
-                self.db.refresh(snap)
-            return all_snaps
-        except Exception:
-            self.db.rollback()
-            raise
+        return await self._execute_atomic_save(
+            snapshot_date=req.snapshot_date,
+            exchange_rate=req.exchange_rate,
+            brokerage_accounts=req.accounts,
+            require_usd=True,
+        )
 
     async def save_bank(self, req: BankSaveRequest) -> List[AccountSnapshot]:
         """은행 계좌 전용 스냅샷 및 중간 날짜 연속 스냅샷을 원자적으로 저장합니다.
@@ -792,33 +917,15 @@ class SnapshotEngine:
             List[AccountSnapshot]: 영속화된 계좌 스냅샷 목록.
             
         Raises:
-            ValueError: 원화 자산(KRW)이 존재하지 않는 경우.
+            ValueError: 원화 자산(KRW) 미존재, USD 레거시(asset_id=0) 요청 시 USD 자산 미존재, 또는 거래 검증 실패 시.
+            CashAssetValidationError: 현금 전용 거래 유형에 비현금 자산이 지정된 경우.
         """
-        krw_asset = self.db.query(Asset).filter(Asset.ticker == "KRW").first()
-        if not krw_asset:
-            raise ValueError("데이터베이스에서 KRW 자산을 찾을 수 없습니다.")
-
-        try:
-            latest_rate = self.valuation.resolve_exchange_rate_sync(req.snapshot_date)
-
-            self._process_bank_accounts(req.accounts, krw_asset.id)
-            self.db.flush()
-
-            intermediate_snaps = self._generate_intermediate_snapshots(req.snapshot_date, latest_rate)
-
-            previews = await self.preview(req.snapshot_date, latest_rate)
-            self._update_bank_previews(previews, req.accounts)
-
-            today_snaps = self._persist_snapshots(previews)
-            all_snaps = intermediate_snaps + today_snaps
-
-            self.db.commit()
-            for snap in all_snaps:
-                self.db.refresh(snap)
-            return all_snaps
-        except Exception:
-            self.db.rollback()
-            raise
+        return await self._execute_atomic_save(
+            snapshot_date=req.snapshot_date,
+            exchange_rate=None,
+            bank_accounts=req.accounts,
+            require_usd=False,
+        )
 
     def get_snapshots(self) -> List[AccountSnapshot]:
         """전체 자산 스냅샷 목록을 최신순으로 조회합니다.
