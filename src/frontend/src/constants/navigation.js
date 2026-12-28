@@ -74,7 +74,6 @@ export const DESKTOP_NAV_SECTIONS = [
         id: 'data-management',
         label: '데이터 관리',
         path: '/db',
-        adminOnly: true,
         tabs: [
           { label: '마스터 관리', to: '/db', end: true },
           { label: '스냅샷 생성', to: '/db/snapshots/new', end: true },
@@ -85,7 +84,6 @@ export const DESKTOP_NAV_SECTIONS = [
         id: 'system',
         label: '시스템',
         path: '/system/settings',
-        adminOnly: true,
         tabs: [
           { label: '환경 설정', to: '/system/settings', end: true },
           { label: 'API 연결', to: '/connection', end: true },
@@ -106,6 +104,20 @@ const EXTRA_ROUTE_TITLES = {
 };
 
 /**
+ * 경로의 후행 슬래시를 정규화합니다 (루트 `'/'`는 유지).
+ *
+ * @param {string} pathname
+ * @returns {string}
+ */
+export function normalizePathname(pathname) {
+  if (!pathname) return '';
+  if (pathname.length > 1) {
+    return pathname.replace(/\/+$/, '') || '/';
+  }
+  return pathname;
+}
+
+/**
  * 주어진 경로가 특정 메뉴 항목(또는 하위 탭)에 해당하는지 판별합니다.
  *
  * @param {{ path: string, matchPaths?: string[], tabs?: Array<{ to: string }> }} item
@@ -113,18 +125,20 @@ const EXTRA_ROUTE_TITLES = {
  * @returns {boolean}
  */
 export function isNavItemActive(item, pathname) {
-  if (!item || !pathname) return false;
+  const normalized = normalizePathname(pathname);
+  if (!item || !normalized) return false;
   if (item.tabs?.length) {
-    return item.tabs.some((tab) => tab.to === pathname);
+    return item.tabs.some((tab) => tab.to === normalized);
   }
   if (item.matchPaths?.length) {
-    return item.matchPaths.includes(pathname);
+    return item.matchPaths.includes(normalized);
   }
-  return item.path === pathname;
+  return item.path === normalized;
 }
 
 /**
  * 현재 경로가 소속된 데스크톱 네비게이션 메뉴 항목을 반환합니다.
+ * 섹션의 `adminOnly` 플래그를 병합하여 단일 진실 공급원을 유지합니다.
  *
  * @param {string} pathname
  * @returns {Object|null}
@@ -133,7 +147,10 @@ export function findNavItemByPath(pathname) {
   for (const section of DESKTOP_NAV_SECTIONS) {
     for (const item of section.items) {
       if (isNavItemActive(item, pathname)) {
-        return item;
+        return {
+          ...item,
+          adminOnly: Boolean(item.adminOnly || section.adminOnly),
+        };
       }
     }
   }

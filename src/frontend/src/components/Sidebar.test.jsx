@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { BrowserRouter, MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Sidebar from './Sidebar';
 import { MaskingProvider } from '../contexts/MaskingContext';
@@ -193,15 +193,7 @@ describe('Sidebar Component', () => {
       },
     });
 
-    const { unmount } = render(
-      <BrowserRouter>
-        <AuthProvider>
-          <MaskingProvider>
-            <Sidebar />
-          </MaskingProvider>
-        </AuthProvider>
-      </BrowserRouter>
-    );
+    const { unmount } = renderSidebar({ auth: true });
 
     await screen.findByText('admin@example.com');
     fireEvent.click(screen.getByLabelText('사이드바 접기'));
@@ -210,15 +202,7 @@ describe('Sidebar Component', () => {
     unmount();
 
     // 재마운트 시 localStorage에서 접힘 상태가 복원되어야 한다
-    render(
-      <BrowserRouter>
-        <AuthProvider>
-          <MaskingProvider>
-            <Sidebar />
-          </MaskingProvider>
-        </AuthProvider>
-      </BrowserRouter>
-    );
+    renderSidebar({ auth: true });
 
     expect(screen.getByLabelText('사이드바 펼치기')).toBeInTheDocument();
     expect(screen.queryByText('대시보드')).not.toBeInTheDocument();
@@ -260,6 +244,8 @@ describe('Sidebar Component', () => {
       ['/db/watchlist-sector', '데이터 관리'],
       ['/connection', '시스템'],
       ['/system/logs', '시스템'],
+      ['/performance/', '포트폴리오 분석'],
+      ['/benchmark/compare-returns/', '시장 분석'],
     ];
 
     for (const [path, expectedActiveLabel] of cases) {

@@ -52,8 +52,14 @@ function writeCollapsed(collapsed) {
   }
 }
 
-function getRoleBadgeClass(isViewer) {
-  return isViewer ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700';
+function RoleBadge({ role, isViewer }) {
+  if (!role) return null;
+  const colorClass = isViewer ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700';
+  return (
+    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${colorClass}`}>
+      {role}
+    </span>
+  );
 }
 
 /**
@@ -278,15 +284,7 @@ const Sidebar = () => {
                 <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-700">
                   {user?.email || '계정'}
                 </span>
-                {user?.role && (
-                  <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${getRoleBadgeClass(
-                      isViewer
-                    )}`}
-                  >
-                    {user.role}
-                  </span>
-                )}
+                <RoleBadge role={user?.role} isViewer={isViewer} />
                 <ChevronsUpDown size={14} className="shrink-0 text-slate-400" />
               </>
             )}
@@ -307,15 +305,7 @@ const Sidebar = () => {
                     <span className="truncate text-xs font-medium text-slate-800" title={user?.email}>
                       {user?.email || '계정'}
                     </span>
-                    {user?.role && (
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${getRoleBadgeClass(
-                          isViewer
-                        )}`}
-                      >
-                        {user.role}
-                      </span>
-                    )}
+                    <RoleBadge role={user?.role} isViewer={isViewer} />
                   </div>
                 </div>
               )}

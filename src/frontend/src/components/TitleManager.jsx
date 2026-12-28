@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { buildTitleMap } from '../constants/navigation';
+import { buildTitleMap, normalizePathname } from '../constants/navigation';
 
 const TITLE_MAP = buildTitleMap();
 
@@ -14,7 +14,7 @@ const TitleManager = () => {
   const location = useLocation();
 
   useEffect(() => {
-    const pageTitle = TITLE_MAP[location.pathname];
+    const pageTitle = TITLE_MAP[normalizePathname(location.pathname)];
     if (pageTitle) {
       document.title = `AssetManager - ${pageTitle}`;
     } else {

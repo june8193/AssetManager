@@ -135,6 +135,8 @@ describe('TitleManager', () => {
       ['/system/db-explorer', 'AssetManager - DB 탐색기'],
       ['/system/logs', 'AssetManager - 시스템 로그'],
       ['/changelog', 'AssetManager - 업데이트 내역'],
+      ['/performance/', 'AssetManager - 리스크 관리'],
+      ['/connection/', 'AssetManager - API 연결'],
     ];
 
     for (const [path, expectedTitle] of cases) {

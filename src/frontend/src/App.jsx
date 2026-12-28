@@ -113,11 +113,11 @@ function DesktopAppRoutes() {
         className="flex-1 min-w-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
       >
         {showSubNavTabs && (
-          <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs">
+          <div className="border-b border-slate-200/80 bg-white">
             <SubNavTabs
               items={activeNavItem.tabs}
               ariaLabel={`${activeNavItem.label} 하위 메뉴`}
-              className="px-6 md:px-8"
+              className="mx-auto w-full max-w-7xl border-b-0 px-6 md:px-8"
             />
           </div>
         )}

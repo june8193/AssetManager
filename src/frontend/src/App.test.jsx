@@ -247,6 +247,14 @@ describe('App 적응형 레이아웃 분기', () => {
         tabs: ['환경 설정', 'API 연결', 'DB 탐색기', '시스템 로그'],
         title: 'AssetManager - API 연결',
       },
+      {
+        path: '/performance/',
+        navLabel: '포트폴리오 분석 하위 메뉴',
+        sidebarLabel: '포트폴리오 분석',
+        activeTab: '리스크 관리',
+        tabs: ['비중 점검', '리스크 관리', '배당 분석', '벤치마크 비교'],
+        title: 'AssetManager - 리스크 관리',
+      },
     ];
 
     for (const c of cases) {
@@ -254,6 +262,8 @@ describe('App 적응형 레이아웃 분기', () => {
       const { unmount } = render(<App />);
 
       const subNav = await screen.findByRole('navigation', { name: c.navLabel });
+      expect(subNav, `path=${c.path}`).toHaveClass('max-w-7xl', 'mx-auto');
+      expect(subNav.parentElement, `path=${c.path}`).not.toHaveClass('sticky');
       const tabLinks = Array.from(subNav.querySelectorAll('a'));
       expect(tabLinks.map((el) => el.textContent.trim()), `path=${c.path}`).toEqual(c.tabs);
 

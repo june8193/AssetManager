@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { normalizePathname } from '../../constants/navigation';
 
 /**
  * 페이지 내 하위 라우트를 전환하는 밑줄 스타일 상단 네비게이션 탭 바입니다.
@@ -20,41 +21,51 @@ export default function SubNavTabs({
 }) {
   const navRef = useRef(null);
   const { pathname } = useLocation();
+  const normalizedPathname = normalizePathname(pathname);
+  const hasBorderOverride = /\bborder-b-0\b/.test(className);
 
   useEffect(() => {
     const activeLink = navRef.current?.querySelector('[aria-current="page"]');
     if (typeof activeLink?.scrollIntoView === 'function') {
       activeLink.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
     }
-  }, [pathname]);
+  }, [normalizedPathname]);
 
   return (
     <nav
       ref={navRef}
       aria-label={ariaLabel}
-      className={`overflow-x-auto border-b border-slate-200/80 ${className}`.trim()}
+      className={`overflow-x-auto ${hasBorderOverride ? '' : 'border-b border-slate-200/80'} ${className}`.trim()}
       {...rest}
     >
       <ul className="flex min-w-max flex-nowrap items-center gap-1">
-        {items.map((item) => (
-          <li key={item.to} className="shrink-0">
-            <NavLink
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                [
+        {items.map((item) => {
+          const normalizedTo = normalizePathname(item.to);
+          const isActive = item.end
+            ? normalizedPathname === normalizedTo
+            : normalizedPathname === normalizedTo ||
+              (normalizedTo === '/'
+                ? false
+                : normalizedPathname.startsWith(`${normalizedTo}/`));
+
+          return (
+            <li key={item.to} className="shrink-0">
+              <Link
+                to={item.to}
+                aria-current={isActive ? 'page' : undefined}
+                className={[
                   '-mb-px inline-flex items-center whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors',
                   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 focus-visible:rounded-t-md',
                   isActive
                     ? 'border-blue-600 text-blue-700'
                     : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900',
-                ].join(' ')
-              }
-            >
-              {item.label}
-            </NavLink>
-          </li>
-        ))}
+                ].join(' ')}
+              >
+                {item.label}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );
