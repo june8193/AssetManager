@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Check } from 'lucide-react';
 import { dbService } from '../../services';
 import { useMasking } from '../../contexts/MaskingContext';
+import { useConfirm } from '../../contexts/ConfirmContext';
 
 const INITIAL_FORM_STATE = {
   user_id: '',
@@ -22,6 +23,7 @@ const AccountsTab = () => {
   const [loading, setLoading] = useState(true); // 로딩 상태
   const [editingId, setEditingId] = useState(null); // 현재 수정 중인 계좌 ID
   const { maskValue } = useMasking();
+  const { confirm } = useConfirm();
   
   // 입력 폼 데이터 상태
   const [formData, setFormData] = useState(INITIAL_FORM_STATE);
@@ -102,7 +104,13 @@ const AccountsTab = () => {
    * 계좌 삭제 핸들러
    */
   const handleDelete = async (id) => {
-    if (!window.confirm('정말 삭제하시겠습니까?')) return;
+    const confirmed = await confirm({
+      title: '계좌 삭제',
+      message: '정말 삭제하시겠습니까?',
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       await dbService.deleteAccount(id);
       await fetchData();

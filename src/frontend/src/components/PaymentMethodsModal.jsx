@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useId } from 'react';
 import { X, Plus, Edit2, Trash2, Check, CreditCard, ShieldCheck, AlertCircle } from 'lucide-react';
 import { expenseService } from '../services/expenseService';
+import { useConfirm } from '../contexts/ConfirmContext';
 import NativeDialog from './NativeDialog';
 
 /**
@@ -13,6 +14,7 @@ import NativeDialog from './NativeDialog';
  */
 export default function PaymentMethodsModal({ isOpen, onClose, onSuccess }) {
   const titleId = useId();
+  const { confirm } = useConfirm();
   const [methods, setMethods] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -104,7 +106,13 @@ export default function PaymentMethodsModal({ isOpen, onClose, onSuccess }) {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`'${name}' 결제수단을 정말 삭제하시겠습니까?`)) {
+    const confirmed = await confirm({
+      title: '결제수단 삭제',
+      message: `'${name}' 결제수단을 정말 삭제하시겠습니까?`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 

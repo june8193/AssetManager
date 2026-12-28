@@ -20,6 +20,8 @@ import {
   Layout,
 } from 'lucide-react';
 import { systemService } from '../services/systemService';
+import { useToast } from '../contexts/ToastContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import AuthSettingsSection from '../components/settings/AuthSettingsSection';
 import RebalancingAlertSettingsSection from '../components/settings/RebalancingAlertSettingsSection';
 import NativeDialog from '../components/NativeDialog';
@@ -68,6 +70,8 @@ const serializeRebalancingAlert = (alert) => ({
  */
 const SystemSettingsPage = () => {
   const restartModalTitleId = useId();
+  const { toast } = useToast();
+  const { confirm } = useConfirm();
   // 탭 상태: 'form' | 'raw'
   const [activeTab, setActiveTab] = useState('form');
 
@@ -258,7 +262,7 @@ const SystemSettingsPage = () => {
   // 계좌 삭제
   const handleDeleteAccount = (index) => {
     if (formData.accounts.length <= 1) {
-      alert('최소 1개 이상의 계좌 설정이 필요합니다.');
+      toast.warning('최소 1개 이상의 계좌 설정이 필요합니다.');
       return;
     }
     setFormData((prev) => ({
@@ -354,9 +358,12 @@ const SystemSettingsPage = () => {
    */
   const handleRestore = async () => {
     if (!hasBackup) return;
-    const confirmed = window.confirm(
-      '직전 백업 설정(settings.toml.bak)으로 복원하시겠습니까?\n현재 저장되지 않은 수정 사항은 취소됩니다.'
-    );
+    const confirmed = await confirm({
+      title: '직전 설정 복원',
+      message: '직전 백업 설정(settings.toml.bak)으로 복원하시겠습니까?\n현재 저장되지 않은 수정 사항은 취소됩니다.',
+      confirmLabel: '복원',
+      destructive: true,
+    });
     if (!confirmed) return;
 
     try {
@@ -439,10 +446,13 @@ const SystemSettingsPage = () => {
   /**
    * 단독 서버 재시작 확인
    */
-  const handleRestartClick = () => {
-    const confirmed = window.confirm(
-      '서버를 재시작하시겠습니까?\n재기동 중에는 일시적으로 서비스 연결이 중단됩니다.'
-    );
+  const handleRestartClick = async () => {
+    const confirmed = await confirm({
+      title: '서버 재시작',
+      message: '서버를 재시작하시겠습니까?\n재기동 중에는 일시적으로 서비스 연결이 중단됩니다.',
+      confirmLabel: '재시작',
+      destructive: true,
+    });
     if (confirmed) {
       executeServerRestart();
     }
@@ -451,10 +461,13 @@ const SystemSettingsPage = () => {
   /**
    * 저장 후 서버 재시작 확인
    */
-  const handleSaveAndRestartClick = () => {
-    const confirmed = window.confirm(
-      '현재 설정을 저장하고 서버를 재시작하시겠습니까?\n재기동 중에는 일시적으로 서비스 연결이 중단됩니다.'
-    );
+  const handleSaveAndRestartClick = async () => {
+    const confirmed = await confirm({
+      title: '저장 후 서버 재시작',
+      message: '현재 설정을 저장하고 서버를 재시작하시겠습니까?\n재기동 중에는 일시적으로 서비스 연결이 중단됩니다.',
+      confirmLabel: '저장 후 재시작',
+      destructive: true,
+    });
     if (confirmed) {
       handleSave(true);
     }

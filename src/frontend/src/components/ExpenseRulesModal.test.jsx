@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ExpenseRulesModal from './ExpenseRulesModal';
 import { installFakeFetch } from '../test/fakeHttp';
+import { renderWithProviders } from '../test/renderWithProviders';
 
 describe('ExpenseRulesModal 컴포넌트', () => {
   let fakeHttp;
@@ -78,14 +79,14 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('isOpen이 false이면 렌더링되지 않는다', () => {
-    const { container } = render(
+    renderWithProviders(
       <ExpenseRulesModal isOpen={false} onClose={mockOnClose} />
     );
-    expect(container.firstChild).toBeNull();
+    expect(screen.queryByTestId('expense-rules-modal')).not.toBeInTheDocument();
   });
 
   it('isOpen이 true이면 규칙 목록 및 키워드, 카테고리 태그 또는 통계 제외 뱃지가 렌더링된다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -107,7 +108,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('실시간 키워드/카테고리 검색 입력창을 통해 목록을 필터링한다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -132,7 +133,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('규칙 추가 폼에서 [카테고리 분류] 규칙을 등록할 수 있다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -167,7 +168,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('규칙 추가 폼에서 [통계 제외] 선택 시 카테고리 선택이 비활성화되고 통계 제외 규칙으로 등록된다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -202,7 +203,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('유효성 검사: 키워드가 없거나 카테고리 분류에서 카테고리를 선택하지 않으면 에러를 표시한다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -231,7 +232,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('수정 버튼 클릭 시 기존 정보가 폼에 채워지고 수정을 완료한다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -264,10 +265,10 @@ describe('ExpenseRulesModal 컴포넌트', () => {
     });
   });
 
-  it('삭제 버튼 클릭 시 확인 창 후 deleteRule API를 호출한다', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('삭제 버튼 클릭 시 Confirm 모달 확인 후 deleteRule API를 호출하고 취소 시 호출하지 않는다', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
 
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -280,9 +281,19 @@ describe('ExpenseRulesModal 컴포넌트', () => {
       expect(screen.getByText('스타벅스')).toBeInTheDocument();
     });
 
+    // 취소 시 삭제 API 미호출
     fireEvent.click(screen.getAllByLabelText(/삭제:/i)[0]);
+    let dialog = await screen.findByTestId('confirm-dialog');
+    expect(within(dialog).getByText(/스타벅스/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '취소' }));
+    expect(fakeHttp.requests.some((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/rules/1')).toBe(false);
 
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('스타벅스'));
+    // 확인 시 삭제 API 호출
+    fireEvent.click(screen.getAllByLabelText(/삭제:/i)[0]);
+    dialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
 
     await waitFor(() => {
       expect(fakeHttp.requests.some((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/rules/1')).toBe(true);
@@ -291,7 +302,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('닫기 버튼 클릭 시 onClose 콜백이 호출된다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}
@@ -308,7 +319,7 @@ describe('ExpenseRulesModal 컴포넌트', () => {
   });
 
   it('네이티브 <dialog>로 렌더링되고 중복 role/aria-modal 없이 제목과 연결되며 close 이벤트 시 onClose를 호출한다', async () => {
-    render(
+    renderWithProviders(
       <ExpenseRulesModal
         isOpen={true}
         onClose={mockOnClose}

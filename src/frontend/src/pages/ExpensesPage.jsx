@@ -31,6 +31,8 @@ import {
 import { expenseService } from '../services/expenseService';
 import useFormatters from '../hooks/useFormatters';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import { useExpenses } from '../hooks/useExpenses';
 import { EXPENSE_OWNER_OPTIONS } from '../utils/expenseDomain';
 import ExpensePeriodSelector from '../components/ExpensePeriodSelector';
@@ -47,6 +49,8 @@ const OWNER_OPTIONS = EXPENSE_OWNER_OPTIONS;
 export default function ExpensesPage() {
   const { formatCurrency, isMasked } = useFormatters();
   const { isViewer } = useAuth();
+  const { toast } = useToast();
+  const { confirm } = useConfirm();
   const {
     selectedOwner,
     setSelectedOwner,
@@ -104,7 +108,7 @@ export default function ExpensesPage() {
     try {
       await loadMore();
     } catch (err) {
-      alert(`거래 추가 로드 실패: ${err.message}`);
+      toast.error(`거래 추가 로드 실패: ${err.message}`);
     }
   };
 
@@ -132,7 +136,7 @@ export default function ExpensesPage() {
       // 대시보드 통계 새로고침
       await refreshStats();
     } catch (err) {
-      alert(`카테고리 변경 실패: ${err.message}`);
+      toast.error(`카테고리 변경 실패: ${err.message}`);
     }
   };
 
@@ -151,7 +155,7 @@ export default function ExpensesPage() {
       // 대시보드 통계 새로고침
       await refreshStats();
     } catch (err) {
-      alert(`통계 제외 설정 실패: ${err.message}`);
+      toast.error(`통계 제외 설정 실패: ${err.message}`);
     }
   };
 
@@ -172,7 +176,13 @@ export default function ExpensesPage() {
 
   // 단일 거래 삭제 핸들러
   const handleDeleteExpense = async (expenseId) => {
-    if (!window.confirm('해당 지출 내역을 삭제하시겠습니까?')) return;
+    const confirmed = await confirm({
+      title: '지출 내역 삭제',
+      message: '해당 지출 내역을 삭제하시겠습니까?',
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     try {
       await expenseService.deleteExpense(expenseId);
@@ -182,7 +192,7 @@ export default function ExpensesPage() {
       // 통계 새로고침
       await refreshStats();
     } catch (err) {
-      alert(`거래 삭제 실패: ${err.message}`);
+      toast.error(`거래 삭제 실패: ${err.message}`);
     }
   };
 
@@ -208,7 +218,13 @@ export default function ExpensesPage() {
   // 선택 항목 일괄 삭제 핸들러
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
-    if (!window.confirm(`선택한 ${selectedIds.length}건의 지출 내역을 일괄 삭제하시겠습니까?`)) {
+    const confirmed = await confirm({
+      title: '지출 내역 일괄 삭제',
+      message: `선택한 ${selectedIds.length}건의 지출 내역을 일괄 삭제하시겠습니까?`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -218,7 +234,7 @@ export default function ExpensesPage() {
       // 목록 및 통계 새로고침
       await fetchData();
     } catch (err) {
-      alert(`일괄 삭제 실패: ${err.message}`);
+      toast.error(`일괄 삭제 실패: ${err.message}`);
     }
   };
 
@@ -271,7 +287,13 @@ export default function ExpensesPage() {
       .join(' / ');
 
     const confirmMsg = `${conditionDesc ? `[${conditionDesc}] ` : ''}해당 조건 거래 전체를 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`;
-    if (!window.confirm(confirmMsg)) {
+    const confirmed = await confirm({
+      title: '조건부 전체 삭제',
+      message: confirmMsg,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -286,7 +308,7 @@ export default function ExpensesPage() {
       // 목록 및 통계 새로고침
       await fetchData();
     } catch (err) {
-      alert(`조건부 전체 삭제 실패: ${err.message}`);
+      toast.error(`조건부 전체 삭제 실패: ${err.message}`);
     }
   };
 

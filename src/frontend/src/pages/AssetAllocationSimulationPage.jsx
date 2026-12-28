@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useMasking } from '../contexts/MaskingContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { formatWithCommas } from '../utils/formatters';
 import { apiClient } from '../services/apiClient';
 import DynamicSimulationDetailSection, { STRATEGY_NAMES } from '../components/simulation/DynamicSimulationDetailSection';
@@ -46,6 +47,7 @@ const INITIAL_ALLOCATIONS = [
 const AssetAllocationSimulationPage = () => {
   const { maskValue, isMasked } = useMasking();
   const { isViewer } = useAuth();
+  const { toast } = useToast();
 
   // 상태 관리 정의
   const [activeTab, setActiveTab] = useState('recurring'); // 'recurring' | 'lump' | 'dynamic'
@@ -288,18 +290,18 @@ const AssetAllocationSimulationPage = () => {
   const handleAddCustom = (e) => {
     e.preventDefault();
     if (!customName.trim()) {
-      alert('조합 이름을 입력해 주세요.');
+      toast.warning('조합 이름을 입력해 주세요.');
       return;
     }
     const ratioNum = parseFloat(customStockRatio);
     if (isNaN(ratioNum) || ratioNum < 0 || ratioNum > 100) {
-      alert('주식 비중은 0%에서 100% 사이의 숫자여야 합니다.');
+      toast.warning('주식 비중은 0%에서 100% 사이의 숫자여야 합니다.');
       return;
     }
 
     // 이름 중복 검사
     if (allocations.some(a => a.name === customName.trim())) {
-      alert('이미 동일한 이름의 조합이 존재합니다.');
+      toast.warning('이미 동일한 이름의 조합이 존재합니다.');
       return;
     }
 

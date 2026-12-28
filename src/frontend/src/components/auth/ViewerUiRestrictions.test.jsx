@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../../contexts/AuthContext';
 import { MaskingProvider } from '../../contexts/MaskingContext';
 import { ToastProvider } from '../../contexts/ToastContext';
+import { ConfirmProvider } from '../../contexts/ConfirmContext';
 import DashboardPage from '../../pages/DashboardPage';
 import ExpensesPage from '../../pages/ExpensesPage';
 import RatioCheckPage from '../../pages/RatioCheckPage';
@@ -108,9 +109,13 @@ describe('Viewer 역할 화면 내 쓰기/편집/삭제 버튼 숨김', () => {
     render(
       <MemoryRouter>
         <AuthProvider>
-          <MaskingProvider>
-            <ExpensesPage />
-          </MaskingProvider>
+          <ToastProvider>
+            <ConfirmProvider>
+              <MaskingProvider>
+                <ExpensesPage />
+              </MaskingProvider>
+            </ConfirmProvider>
+          </ToastProvider>
         </AuthProvider>
       </MemoryRouter>,
     );
@@ -133,9 +138,11 @@ describe('Viewer 역할 화면 내 쓰기/편집/삭제 버튼 숨김', () => {
     render(
       <MemoryRouter>
         <AuthProvider>
-          <MaskingProvider>
-            <RatioCheckPage />
-          </MaskingProvider>
+          <ToastProvider>
+            <MaskingProvider>
+              <RatioCheckPage />
+            </MaskingProvider>
+          </ToastProvider>
         </AuthProvider>
       </MemoryRouter>,
     );

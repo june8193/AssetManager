@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import SnapshotsTab from './SnapshotsTab';
 import { MaskingProvider } from '../../contexts/MaskingContext';
+import { ToastProvider } from '../../contexts/ToastContext';
+import { ConfirmProvider } from '../../contexts/ConfirmContext';
 
 // useNavigate 모킹
 const mockNavigate = vi.fn();
@@ -38,9 +40,13 @@ describe('SnapshotsTab Component', () => {
 
   const renderComponent = () => render(
     <MemoryRouter>
-      <MaskingProvider>
-        <SnapshotsTab />
-      </MaskingProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <MaskingProvider>
+            <SnapshotsTab />
+          </MaskingProvider>
+        </ConfirmProvider>
+      </ToastProvider>
     </MemoryRouter>
   );
 
@@ -193,9 +199,9 @@ describe('SnapshotsTab Component', () => {
       expect(screen.getByRole('button', { name: /선택 삭제 \(3개\)/i })).toBeInTheDocument();
     });
 
-    it('선택 삭제 버튼 클릭 및 확인 시 백엔드 일괄 삭제 API를 호출하고 목록을 새로고침해야 한다', async () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(true);
-      vi.spyOn(window, 'alert').mockReturnValue(undefined);
+    it('선택 삭제 버튼 클릭 및 Confirm 모달 확인 시 백엔드 일괄 삭제 API를 호출하고 Toast를 표시해야 한다', async () => {
+      const confirmSpy = vi.spyOn(window, 'confirm');
+      const alertSpy = vi.spyOn(window, 'alert');
 
       renderComponent();
 
@@ -206,7 +212,10 @@ describe('SnapshotsTab Component', () => {
       const deleteBtn = screen.getByRole('button', { name: /선택 삭제 \(2개\)/i });
       fireEvent.click(deleteBtn);
 
-      expect(window.confirm).toHaveBeenCalled();
+      const dialog = await screen.findByTestId('confirm-dialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+      expect(confirmSpy).not.toHaveBeenCalled();
       await waitFor(() => {
         expect(fetch).toHaveBeenCalledWith(
           expect.stringContaining('/snapshots/batch'),
@@ -214,7 +223,9 @@ describe('SnapshotsTab Component', () => {
             method: 'DELETE',
           })
         );
+        expect(screen.getByText(/스냅샷이 정상적으로 삭제되었습니다/)).toBeInTheDocument();
       });
+      expect(alertSpy).not.toHaveBeenCalled();
     });
   });
 });

@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { dbService } from '../../services/dbService';
 import { Camera, Calendar, Clock, Trash2, RefreshCw } from 'lucide-react';
 import { useMasking } from '../../contexts/MaskingContext';
+import { useToast } from '../../contexts/ToastContext';
+import { useConfirm } from '../../contexts/ConfirmContext';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
 
 /**
@@ -19,6 +21,8 @@ const SnapshotsTab = () => {
   const [lastClickedIndex, setLastClickedIndex] = useState(null); // Shift+클릭용 마지막 클릭 행 인덱스
   const headerCheckboxRef = useRef(null);
   const { maskValue } = useMasking();
+  const { toast } = useToast();
+  const { confirm } = useConfirm();
   const navigate = useNavigate();
 
   /**
@@ -46,7 +50,13 @@ const SnapshotsTab = () => {
   };
 
   const handleDelete = async (snapshotDate) => {
-    if (!window.confirm(`${snapshotDate} 날짜의 모든 계좌 스냅샷과 관련 보정 거래(CASH_ADJUSTMENT)가 함께 삭제됩니다.\n정말 삭제하시겠습니까?`)) {
+    const confirmed = await confirm({
+      title: '스냅샷 삭제',
+      message: `${snapshotDate} 날짜의 모든 계좌 스냅샷과 관련 보정 거래(CASH_ADJUSTMENT)가 함께 삭제됩니다.\n정말 삭제하시겠습니까?`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -54,11 +64,11 @@ const SnapshotsTab = () => {
       setLoading(true);
       await dbService.deleteSnapshotByDate(snapshotDate);
 
-      alert(`${snapshotDate} 날짜의 스냅샷이 정상적으로 삭제되었습니다.`);
+      toast.success(`${snapshotDate} 날짜의 스냅샷이 정상적으로 삭제되었습니다.`);
       await fetchData();
     } catch (error) {
       console.error('스냅샷 삭제 오류:', error);
-      alert(`스냅샷 삭제에 실패했습니다: ${error.message}`);
+      toast.error(`스냅샷 삭제에 실패했습니다: ${error.message}`);
       setLoading(false);
     }
   };
@@ -72,7 +82,13 @@ const SnapshotsTab = () => {
     const selectedSnapshots = snapshots.filter(s => selectedIds.has(s.id));
     const targetDates = Array.from(new Set(selectedSnapshots.map(s => s.snapshot_date)));
 
-    if (!window.confirm(`선택한 ${targetDates.length}개 일자 (${selectedIds.size}개 스냅샷)의 모든 데이터와 관련 보정 거래(CASH_ADJUSTMENT)가 함께 삭제됩니다.\n정말 삭제하시겠습니까?`)) {
+    const confirmed = await confirm({
+      title: '스냅샷 일괄 삭제',
+      message: `선택한 ${targetDates.length}개 일자 (${selectedIds.size}개 스냅샷)의 모든 데이터와 관련 보정 거래(CASH_ADJUSTMENT)가 함께 삭제됩니다.\n정말 삭제하시겠습니까?`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -80,11 +96,11 @@ const SnapshotsTab = () => {
       setLoading(true);
       await dbService.deleteSnapshotsBatch(targetDates);
 
-      alert(`${targetDates.length}개 일자의 스냅샷이 정상적으로 삭제되었습니다.`);
+      toast.success(`${targetDates.length}개 일자의 스냅샷이 정상적으로 삭제되었습니다.`);
       await fetchData();
     } catch (error) {
       console.error('스냅샷 일괄 삭제 오류:', error);
-      alert(`스냅샷 일괄 삭제에 실패했습니다: ${error.message}`);
+      toast.error(`스냅샷 일괄 삭제에 실패했습니다: ${error.message}`);
       setLoading(false);
     }
   };

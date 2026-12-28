@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useId } from 'react';
 import { X, Plus, Edit2, Trash2, Filter, AlertCircle, Search, Ban } from 'lucide-react';
 import { expenseService } from '../services/expenseService';
+import { useConfirm } from '../contexts/ConfirmContext';
 import NativeDialog from './NativeDialog';
 
 /**
@@ -14,6 +15,7 @@ import NativeDialog from './NativeDialog';
  */
 export default function ExpenseRulesModal({ isOpen, onClose, onSuccess, categories: propCategories }) {
   const titleId = useId();
+  const { confirm } = useConfirm();
   const [rules, setRules] = useState([]);
   const [categories, setCategories] = useState(propCategories || []);
   const [loading, setLoading] = useState(false);
@@ -129,7 +131,13 @@ export default function ExpenseRulesModal({ isOpen, onClose, onSuccess, categori
   };
 
   const handleDelete = async (id, keyword) => {
-    if (!window.confirm(`'${keyword}' 규칙을 정말 삭제하시겠습니까?`)) {
+    const confirmed = await confirm({
+      title: '자동분류 규칙 삭제',
+      message: `'${keyword}' 규칙을 정말 삭제하시겠습니까?`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Link2, Plus, ShieldAlert, Trash2, X } from 'lucide-react';
 import { getApiErrorMessage } from '../../services/apiClient';
 import { oauthService } from '../../services/oauthService';
+import { useConfirm } from '../../contexts/ConfirmContext';
 import { formatDateTime } from '../../utils/formatters';
 
 /**
@@ -12,6 +13,7 @@ import { formatDateTime } from '../../utils/formatters';
  * @param {Function} props.onError - 오류 메시지 표시 콜백
  */
 const OAuthManagementSection = ({ onSuccess, onError }) => {
+  const { confirm } = useConfirm();
   const [clients, setClients] = useState([]);
   const [connections, setConnections] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -96,9 +98,12 @@ const OAuthManagementSection = ({ onSuccess, onError }) => {
    * 사전 등록 OAuth 클라이언트를 삭제합니다.
    */
   const handleDeleteClient = async (client) => {
-    const confirmed = window.confirm(
-      `'${client.client_name}' 클라이언트를 삭제하시겠습니까?\n연결된 모든 OAuth 토큰도 함께 폐기됩니다.`
-    );
+    const confirmed = await confirm({
+      title: 'OAuth 클라이언트 삭제',
+      message: `'${client.client_name}' 클라이언트를 삭제하시겠습니까?\n연결된 모든 OAuth 토큰도 함께 폐기됩니다.`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
     if (!confirmed) return;
 
     try {
@@ -116,9 +121,12 @@ const OAuthManagementSection = ({ onSuccess, onError }) => {
    * 임의 사용자의 OAuth 연결을 강제 해제합니다.
    */
   const handleForceRevokeConnection = async (conn) => {
-    const confirmed = window.confirm(
-      `${conn.user_email} 사용자의 '${conn.client_name}' 연결을 강제 해제하시겠습니까?`
-    );
+    const confirmed = await confirm({
+      title: 'OAuth 연결 강제 해제',
+      message: `${conn.user_email} 사용자의 '${conn.client_name}' 연결을 강제 해제하시겠습니까?`,
+      confirmLabel: '강제 해제',
+      destructive: true,
+    });
     if (!confirmed) return;
 
     try {

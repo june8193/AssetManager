@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Camera, ChevronLeft, ChevronRight, RefreshCw, Save } from 'lucide-react';
 import { useSnapshotWizardEngine } from '../hooks/useSnapshotWizardEngine';
+import { useToast } from '../contexts/ToastContext';
+import { useConfirm } from '../contexts/ConfirmContext';
 import {
   WizardProgressBar,
   Step1BasicInfo,
@@ -18,6 +20,8 @@ import {
  */
 const SnapshotWizardPage = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
+  const { confirm } = useConfirm();
   const engine = useSnapshotWizardEngine();
   const stepContentRef = useRef(null);
   const prevStepRef = useRef(engine.step);
@@ -31,29 +35,40 @@ const SnapshotWizardPage = () => {
     }
   }, [engine.step]);
 
-  const handleCancel = () => {
-    if (window.confirm('스냅샷 생성을 취소하시겠습니까? 입력 중인 데이터는 저장되지 않습니다.')) {
+  const handleCancel = async () => {
+    const confirmed = await confirm({
+      title: '스냅샷 생성 취소',
+      message: '스냅샷 생성을 취소하시겠습니까? 입력 중인 데이터는 저장되지 않습니다.',
+      confirmLabel: '취소하고 나가기',
+      destructive: true,
+    });
+    if (confirmed) {
       navigate('/db');
     }
   };
 
-  const withAlert = (fn) => async (...args) => {
+  const withToast = (fn) => async (...args) => {
     const res = await fn(...args);
     if (res && res.ok === false && res.message) {
-      window.alert(res.message);
+      toast.error(res.message);
     }
     return res;
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     const res = engine.goToNext();
     if (res && res.ok === false) {
       if (res.needsConfirmation) {
-        if (window.confirm(res.message)) {
+        const confirmed = await confirm({
+          title: '단계 건너뛰기',
+          message: res.message,
+          confirmLabel: '건너뛰기',
+        });
+        if (confirmed) {
           engine.goToNext({ confirmed: true });
         }
       } else if (res.message) {
-        window.alert(res.message);
+        toast.warning(res.message);
       }
     }
   };
@@ -61,10 +76,10 @@ const SnapshotWizardPage = () => {
   const handleSave = async () => {
     const res = await engine.handleFinalSave();
     if (res?.ok) {
-      window.alert('스냅샷이 성공적으로 저장되었습니다.');
+      toast.success('스냅샷이 성공적으로 저장되었습니다.');
       navigate('/db');
     } else if (res?.message) {
-      window.alert(res.message);
+      toast.error(res.message);
     }
   };
 
@@ -134,8 +149,8 @@ const SnapshotWizardPage = () => {
             addTx={engine.addTx}
             removeTx={engine.removeTx}
             updateTx={engine.updateTx}
-            calculateBankDiff={withAlert(engine.calculateBankDiff)}
-            handleConfirmAccount={withAlert(engine.handleConfirmAccount)}
+            calculateBankDiff={withToast(engine.calculateBankDiff)}
+            handleConfirmAccount={withToast(engine.handleConfirmAccount)}
           />
         )}
         {engine.step === 3 && (
@@ -163,8 +178,8 @@ const SnapshotWizardPage = () => {
             addTx={engine.addTx}
             removeTx={engine.removeTx}
             updateTx={engine.updateTx}
-            calculateAccountDiff={withAlert(engine.calculateAccountDiff)}
-            handleConfirmAccount={withAlert(engine.handleConfirmAccount)}
+            calculateAccountDiff={withToast(engine.calculateAccountDiff)}
+            handleConfirmAccount={withToast(engine.handleConfirmAccount)}
           />
         )}
         {engine.step === 5 && (

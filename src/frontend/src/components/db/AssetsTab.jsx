@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, Check } from 'lucide-react';
 import { dbService } from '../../services/dbService';
+import { useConfirm } from '../../contexts/ConfirmContext';
 
 /**
  * 자산 마스터 관리 탭 컴포넌트입니다.
  * 시스템에서 관리할 자산(종목, 통화 등) 목록을 조회하고 편집합니다.
  */
 const AssetsTab = () => {
+  const { confirm } = useConfirm();
   const [assets, setAssets] = useState([]); // 자산 목록 상태
   const [loading, setLoading] = useState(true); // 로딩 상태
   const [editingId, setEditingId] = useState(null); // 수정 중인 자산 ID
@@ -167,7 +169,13 @@ const AssetsTab = () => {
    * 자산 삭제 핸들러
    */
   const handleDelete = async (id) => {
-    if (!window.confirm('정말 삭제하시겠습니까?')) return;
+    const confirmed = await confirm({
+      title: '자산 삭제',
+      message: '정말 삭제하시겠습니까?',
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) return;
     try {
       await dbService.deleteAsset(id);
       fetchData();

@@ -3,6 +3,8 @@ import { Plus, Edit2, Trash2, Check, Search, AlertTriangle, X, RotateCcw } from 
 import { dbService } from '../../services/dbService';
 import { getApiErrorMessage } from '../../services/apiClient';
 import { useMasking } from '../../contexts/MaskingContext';
+import { useToast } from '../../contexts/ToastContext';
+import { useConfirm } from '../../contexts/ConfirmContext';
 import { PastTransactionWarningModal } from './PastTransactionWarningModal';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
 import { formatWithCommas, formatKoreanAmount, getAmountInputMode } from '../../utils/formatters';
@@ -212,6 +214,8 @@ const TransactionsTab = () => {
   });
 
   const { isMasked, maskValue } = useMasking();
+  const { toast } = useToast();
+  const { confirm } = useConfirm();
   
   // 신규 거래 다중 입력 시트 행 배열 상태
   const [draftRows, setDraftRows] = useState([]);
@@ -350,7 +354,7 @@ const TransactionsTab = () => {
       setDraftRows([createInitialDraftRow({ accounts, assets, defaultAccountId: defaultAcc })]);
     } catch (err) {
       console.error('거래 내역 일괄 등록 오류:', err);
-      alert(err.message || '다중 거래 내역 일괄 등록에 실패했습니다.');
+      toast.error(err.message || '다중 거래 내역 일괄 등록에 실패했습니다.');
     }
   };
 
@@ -361,7 +365,7 @@ const TransactionsTab = () => {
     for (let i = 0; i < draftRows.length; i++) {
       const validation = validateTransactionRow(draftRows[i], i);
       if (!validation.isValid) {
-        alert(validation.errorMessage);
+        toast.warning(validation.errorMessage);
         return;
       }
     }
@@ -407,7 +411,7 @@ const TransactionsTab = () => {
     if (!editingId) return;
     const validation = validateTransactionRow(editFormData);
     if (!validation.isValid) {
-      alert(validation.errorMessage);
+      toast.warning(validation.errorMessage);
       return;
     }
 
@@ -419,7 +423,7 @@ const TransactionsTab = () => {
       setEditingId(null);
     } catch (err) {
       console.error('인라인 거래 수정 오류:', err);
-      alert(err.message || '거래 내역 수정에 실패했습니다.');
+      toast.error(err.message || '거래 내역 수정에 실패했습니다.');
     }
   };
 
@@ -495,7 +499,13 @@ const TransactionsTab = () => {
       return;
     }
 
-    if (!window.confirm('정말 삭제하시겠습니까?')) return;
+    const confirmed = await confirm({
+      title: '거래 내역 삭제',
+      message: '정말 삭제하시겠습니까?',
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) return;
     await executeDelete(id);
   };
 

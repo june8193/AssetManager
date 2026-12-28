@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PaymentMethodsModal from './PaymentMethodsModal';
 import { installFakeFetch } from '../test/fakeHttp';
+import { renderWithProviders } from '../test/renderWithProviders';
 
 describe('PaymentMethodsModal 컴포넌트', () => {
   let fakeHttp;
@@ -44,14 +45,14 @@ describe('PaymentMethodsModal 컴포넌트', () => {
   });
 
   it('isOpen이 false이면 렌더링되지 않는다', () => {
-    const { container } = render(
+    renderWithProviders(
       <PaymentMethodsModal isOpen={false} onClose={mockOnClose} />
     );
-    expect(container.firstChild).toBeNull();
+    expect(screen.queryByTestId('payment-methods-modal')).not.toBeInTheDocument();
   });
 
   it('isOpen이 true이면 결제수단 목록이 렌더링되고 비밀번호 컬럼이 존재하지 않는다', async () => {
-    render(
+    renderWithProviders(
       <PaymentMethodsModal isOpen={true} onClose={mockOnClose} onSuccess={mockOnSuccess} />
     );
 
@@ -68,7 +69,7 @@ describe('PaymentMethodsModal 컴포넌트', () => {
   });
 
   it('결제수단 추가 버튼 클릭 시 비밀번호 입력란 없이 신규 등록을 수행한다', async () => {
-    render(
+    renderWithProviders(
       <PaymentMethodsModal isOpen={true} onClose={mockOnClose} onSuccess={mockOnSuccess} />
     );
 
@@ -97,7 +98,7 @@ describe('PaymentMethodsModal 컴포넌트', () => {
   });
 
   it('수정 버튼 클릭 시 비밀번호 입력란 없이 수정 저장을 수행한다', async () => {
-    render(
+    renderWithProviders(
       <PaymentMethodsModal isOpen={true} onClose={mockOnClose} onSuccess={mockOnSuccess} />
     );
 
@@ -121,10 +122,10 @@ describe('PaymentMethodsModal 컴포넌트', () => {
     });
   });
 
-  it('삭제 버튼 클릭 시 확인 후 삭제 API를 호출한다', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('삭제 버튼 클릭 시 Confirm 모달 확인 후 삭제 API를 호출한다', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
 
-    render(
+    renderWithProviders(
       <PaymentMethodsModal isOpen={true} onClose={mockOnClose} onSuccess={mockOnSuccess} />
     );
 
@@ -134,7 +135,10 @@ describe('PaymentMethodsModal 컴포넌트', () => {
 
     fireEvent.click(screen.getAllByLabelText(/삭제:/i)[0]);
 
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(fakeHttp.requests.some((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/payment-methods/1')).toBe(true);
       expect(mockOnSuccess).toHaveBeenCalled();
@@ -142,7 +146,7 @@ describe('PaymentMethodsModal 컴포넌트', () => {
   });
 
   it('닫기 버튼 클릭 시 onClose 콜백이 호출된다', async () => {
-    render(
+    renderWithProviders(
       <PaymentMethodsModal isOpen={true} onClose={mockOnClose} />
     );
 
@@ -155,7 +159,7 @@ describe('PaymentMethodsModal 컴포넌트', () => {
   });
 
   it('네이티브 <dialog>로 렌더링되고 중복 role/aria-modal 없이 제목과 연결되며 close 이벤트 시 onClose를 호출한다', async () => {
-    render(
+    renderWithProviders(
       <PaymentMethodsModal isOpen={true} onClose={mockOnClose} />
     );
 

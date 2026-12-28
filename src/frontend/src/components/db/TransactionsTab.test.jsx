@@ -1,7 +1,17 @@
-import { render, screen, fireEvent, waitFor, createEvent } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, waitFor, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TransactionsTab from './TransactionsTab';
 import { MaskingProvider } from '../../contexts/MaskingContext';
+import { ToastProvider } from '../../contexts/ToastContext';
+import { ConfirmProvider } from '../../contexts/ConfirmContext';
+
+const render = (ui, options) =>
+  rtlRender(
+    <ToastProvider>
+      <ConfirmProvider>{ui}</ConfirmProvider>
+    </ToastProvider>,
+    options
+  );
 
 describe('TransactionsTab', () => {
   const mockTransactions = [

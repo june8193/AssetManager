@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useRatios } from '../hooks/useRatios';
 import { useMasking } from '../contexts/MaskingContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { PieChart as ReChartsPieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { PieChart, ChevronRight, ChevronDown, ChevronUp, Home, RotateCcw, AlertCircle, Loader2, Save, Calculator, DollarSign, Sparkles } from 'lucide-react';
 import {
@@ -105,6 +106,7 @@ const RatioCheckPage = () => {
   const { hierarchy, loading, error, refreshHierarchy, updateTargets } = useRatios();
   const { isMasked, maskValue } = useMasking();
   const { isViewer } = useAuth();
+  const { toast } = useToast();
 
   // 탭 상태관리 ('list' or 'calc')
   const [activeTab, setActiveTab] = useState('list');
@@ -380,7 +382,7 @@ const RatioCheckPage = () => {
   // 목표 비중 저장 핸들러
   const handleSaveTargets = async () => {
     if (!isRatioTotalValid(currentTotalPercentage)) {
-      alert('비중 합계가 100%여야 저장이 가능합니다.');
+      toast.warning('비중 합계가 100%여야 저장이 가능합니다.');
       return;
     }
 
@@ -388,10 +390,10 @@ const RatioCheckPage = () => {
 
     try {
       await updateTargets(flatTargets);
-      alert('목표 비중이 성공적으로 저장되었습니다.');
+      toast.success('목표 비중이 성공적으로 저장되었습니다.');
       refreshHierarchy();
     } catch (err) {
-      alert('저장 실패: ' + err.message);
+      toast.error('저장 실패: ' + err.message);
     }
   };
 

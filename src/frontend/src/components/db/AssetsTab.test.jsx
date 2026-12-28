@@ -1,7 +1,10 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
+import { renderWithProviders } from '../../test/renderWithProviders';
 import AssetsTab from './AssetsTab';
+
+const render = renderWithProviders;
 
 describe('AssetsTab', () => {
   const mockAssets = [

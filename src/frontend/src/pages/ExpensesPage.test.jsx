@@ -238,7 +238,7 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
   });
 
   it('거래 삭제 버튼 클릭 및 확인 시 deleteExpense가 호출되고 목록에서 제거되어야 한다', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirmSpy = vi.spyOn(window, 'confirm');
 
     renderComponent();
 
@@ -250,6 +250,10 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
     const deleteButtons = screen.getAllByTitle('삭제');
     fireEvent.click(deleteButtons[0]);
 
+    const dialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(fakeHttp.requests.some((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/101')).toBe(true);
     });
@@ -472,7 +476,7 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
 
   describe('지출 내역 일괄 삭제 (Bulk Delete & Clear) 기능', () => {
     it('개별 행 선택 체크박스를 클릭하면 액션바가 나타나고 일괄 삭제 시 bulkDeleteExpenses가 호출되어야 한다', async () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const confirmSpy = vi.spyOn(window, 'confirm');
 
       renderComponent();
 
@@ -498,8 +502,12 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
       const bulkDeleteBtn = screen.getByRole('button', { name: /선택 항목 일괄 삭제/i });
       fireEvent.click(bulkDeleteBtn);
 
+      const dialog = await screen.findByTestId('confirm-dialog');
+      expect(within(dialog).getByText(/2건/)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+      expect(confirmSpy).not.toHaveBeenCalled();
       await waitFor(() => {
-        expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('2건'));
         const bulkReq = fakeHttp.requests.find((r) => r.method === 'POST' && r.pathname === '/api/expenses/bulk-delete');
         expect(bulkReq?.body).toEqual({ ids: [101, 102] });
         expect(fakeHttp.requests.filter((r) => r.pathname === '/api/expenses/stats')).toHaveLength(2);
@@ -529,7 +537,7 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
     });
 
     it('현재 조건 전체 삭제 버튼 클릭 및 확인 시 clearExpenses가 호출되어야 한다', async () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const confirmSpy = vi.spyOn(window, 'confirm');
 
       renderComponent();
 
@@ -540,8 +548,12 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
       const clearBtn = screen.getByRole('button', { name: /현재 조건 전체 삭제/i });
       fireEvent.click(clearBtn);
 
+      const dialog = await screen.findByTestId('confirm-dialog');
+      expect(within(dialog).getByText(/해당 조건 거래 전체를 삭제하시겠습니까/)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+      expect(confirmSpy).not.toHaveBeenCalled();
       await waitFor(() => {
-        expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/해당 조건 거래 전체를 삭제하시겠습니까/));
         const clearReq = fakeHttp.requests.find((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/clear');
         expect(clearReq?.searchParams.get('year_month')).toBe('2026-08');
         expect(fakeHttp.requests.filter((r) => r.pathname === '/api/expenses/stats')).toHaveLength(2);
@@ -677,7 +689,7 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
     });
 
     it('결제수단 필터 선택 후 현재 조건 전체 삭제 시 확인 팝업에 결제수단명이 노출되고 clearExpenses에 payment_method_id가 전달되어야 한다', async () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const confirmSpy = vi.spyOn(window, 'confirm');
 
       renderComponent();
 
@@ -695,11 +707,12 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
       const clearBtn = screen.getByRole('button', { name: /현재 조건 전체 삭제/i });
       fireEvent.click(clearBtn);
 
+      const dialog = await screen.findByTestId('confirm-dialog');
+      expect(within(dialog).getByText(/장준 현대카드/)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+      expect(confirmSpy).not.toHaveBeenCalled();
       await waitFor(() => {
-        // 확인 창 메시지에 결제수단 별칭('장준 현대카드')이 포함되어야 함
-        expect(window.confirm).toHaveBeenCalledWith(
-          expect.stringContaining('장준 현대카드')
-        );
         const clearReq = fakeHttp.requests.find((r) => r.method === 'DELETE' && r.pathname === '/api/expenses/clear');
         expect(clearReq?.searchParams.get('payment_method_id')).toBe('1');
       });

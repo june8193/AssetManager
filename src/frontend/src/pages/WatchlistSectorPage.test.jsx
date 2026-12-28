@@ -1,6 +1,9 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderWithProviders } from '../test/renderWithProviders';
 import WatchlistSectorPage from './WatchlistSectorPage';
+
+const render = renderWithProviders;
 
 const mockWatchlistData = [
   { id: 1, stock_code: "005930", stock_name: "삼성전자", country: "KR" }

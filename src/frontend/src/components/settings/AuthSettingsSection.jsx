@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Shield, Save, Key, Copy, Check, UserPlus, X } from 'lucide-react';
 import { systemService } from '../../services/systemService';
 import { useAuth } from '../../contexts/AuthContext';
+import { useConfirm } from '../../contexts/ConfirmContext';
 import OAuthManagementSection from './OAuthManagementSection';
 
 /**
@@ -88,6 +89,7 @@ const WhitelistSection = ({
  */
 const AuthSettingsSection = ({ initialAuth, onSettingsUpdated, onSuccess, onError }) => {
   const { user: currentUser } = useAuth();
+  const { confirm } = useConfirm();
   const [savingWhitelist, setSavingWhitelist] = useState(false);
   const [rotatingKey, setRotatingKey] = useState(false);
   const [authState, setAuthState] = useState({
@@ -184,9 +186,12 @@ const AuthSettingsSection = ({ initialAuth, onSettingsUpdated, onSuccess, onErro
    */
   const handleRotateMcpApiKey = async () => {
     if (authState.mcp_api_key_configured) {
-      const confirmed = window.confirm(
-        'MCP API Key를 재발급하시겠습니까?\n기존 키는 즉시 무효화되며 원격 MCP 설정을 새 키로 업데이트해야 합니다.'
-      );
+      const confirmed = await confirm({
+        title: 'MCP API Key 재발급',
+        message: 'MCP API Key를 재발급하시겠습니까?\n기존 키는 즉시 무효화되며 원격 MCP 설정을 새 키로 업데이트해야 합니다.',
+        confirmLabel: '재발급',
+        destructive: true,
+      });
       if (!confirmed) return;
     }
 

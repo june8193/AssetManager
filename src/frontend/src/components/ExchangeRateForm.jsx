@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Save, AlertCircle, Loader2 } from 'lucide-react';
 import { marketService } from '../services/marketService';
+import { useConfirm } from '../contexts/ConfirmContext';
 
 /**
  * 환율 입력 및 최근 내역 조회 폼 컴포넌트입니다.
@@ -11,6 +12,7 @@ import { marketService } from '../services/marketService';
  * @returns {JSX.Element} 환율 입력 폼 및 내역 테이블
  */
 export default function ExchangeRateForm() {
+  const { confirm } = useConfirm();
   const today = new Date().toISOString().split('T')[0];
   const [formData, setFormData] = useState({
     date: today,
@@ -64,7 +66,12 @@ export default function ExchangeRateForm() {
       applySaveSuccess('환율이 성공적으로 저장되었습니다.');
     } catch (err) {
       if (err?.status === 409) {
-        const confirmUpdate = window.confirm('해당 날짜에 이미 환율이 존재합니다. 새로운 값으로 덮어쓰시겠습니까?');
+        const confirmUpdate = await confirm({
+          title: '환율 덮어쓰기',
+          message: '해당 날짜에 이미 환율이 존재합니다. 새로운 값으로 덮어쓰시겠습니까?',
+          confirmLabel: '덮어쓰기',
+          destructive: true,
+        });
         if (confirmUpdate) {
           try {
             await marketService.saveExchangeRate(payload, true);

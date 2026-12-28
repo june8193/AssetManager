@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useId } from 'react';
 import { X, Plus, Edit2, Trash2, Tag, AlertCircle } from 'lucide-react';
 import { expenseService } from '../services/expenseService';
+import { useConfirm } from '../contexts/ConfirmContext';
 import NativeDialog from './NativeDialog';
 
 const PRESET_COLORS = [
@@ -21,6 +22,7 @@ const PRESET_COLORS = [
  */
 export default function ExpenseCategoriesModal({ isOpen, onClose, onSuccess }) {
   const titleId = useId();
+  const { confirm } = useConfirm();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -104,7 +106,13 @@ export default function ExpenseCategoriesModal({ isOpen, onClose, onSuccess }) {
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`'${name}' 카테고리를 정말 삭제하시겠습니까?`)) {
+    const confirmed = await confirm({
+      title: '카테고리 삭제',
+      message: `'${name}' 카테고리를 정말 삭제하시겠습니까?`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) {
       return;
     }
 

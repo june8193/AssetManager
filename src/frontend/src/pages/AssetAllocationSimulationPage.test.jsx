@@ -1,8 +1,11 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderWithProviders } from '../test/renderWithProviders';
 import AssetAllocationSimulationPage from './AssetAllocationSimulationPage';
 import { MaskingProvider } from '../contexts/MaskingContext';
+
+const render = renderWithProviders;
 
 // API Fetch 모킹
 global.fetch = vi.fn();

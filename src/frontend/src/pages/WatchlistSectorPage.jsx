@@ -5,10 +5,12 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiErrorMessage } from '../services/apiClient';
+import { useConfirm } from '../contexts/ConfirmContext';
 import NativeDialog from '../components/NativeDialog';
 
 const WatchlistSectorPage = () => {
   const sectorModalTitleId = useId();
+  const { confirm } = useConfirm();
   const [country, setCountry] = useState('KR'); // 'KR' | 'US'
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -119,7 +121,13 @@ const WatchlistSectorPage = () => {
 
   // 5. 관심종목 삭제
   const handleRemoveFromWatchlist = async (stockCode, stockName) => {
-    if (!window.confirm(`[${stockName}] 종목을 관심종목에서 삭제하시겠습니까?`)) return;
+    const confirmed = await confirm({
+      title: '관심종목 삭제',
+      message: `[${stockName}] 종목을 관심종목에서 삭제하시겠습니까?`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     try {
       await apiClient.delete(`/api/watchlist/${stockCode}`);
@@ -153,7 +161,13 @@ const WatchlistSectorPage = () => {
 
   // 7. 커스텀 섹터 삭제
   const handleRemoveSector = async (sectorId, sectorName) => {
-    if (!window.confirm(`[${sectorName}] 섹터를 정말 삭제하시겠습니까?\n섹터 삭제 시 소속 종목들도 모두 함께 제거됩니다.`)) return;
+    const confirmed = await confirm({
+      title: '커스텀 섹터 삭제',
+      message: `[${sectorName}] 섹터를 정말 삭제하시겠습니까?\n섹터 삭제 시 소속 종목들도 모두 함께 제거됩니다.`,
+      confirmLabel: '삭제',
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     try {
       await apiClient.delete(`/api/sector/custom/${sectorId}`);
@@ -211,7 +225,13 @@ const WatchlistSectorPage = () => {
 
   // 10. 섹터 내 소속 종목 삭제
   const handleRemoveStockFromSector = async (sectorId, stockCode, stockName) => {
-    if (!window.confirm(`해당 섹터에서 [${stockName}] 종목을 제거하시겠습니까?`)) return;
+    const confirmed = await confirm({
+      title: '섹터 종목 제거',
+      message: `해당 섹터에서 [${stockName}] 종목을 제거하시겠습니까?`,
+      confirmLabel: '제거',
+      destructive: true,
+    });
+    if (!confirmed) return;
 
     try {
       await apiClient.delete(`/api/sector/custom/${sectorId}/stock/${stockCode}`);

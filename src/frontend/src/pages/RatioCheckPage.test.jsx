@@ -1,6 +1,6 @@
 import React from 'react';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import RatioCheckPage, { renderCustomizedLabel } from './RatioCheckPage';
 import { installFakeFetch } from '../test/fakeHttp';
 import { renderWithProviders } from '../test/renderWithProviders';
@@ -233,6 +233,7 @@ describe('RatioCheckPage', () => {
     expect(screen.getByText(/추가 매수: \+40,000,000원/i)).toBeDefined();
     expect(screen.getByText(/추가 매수: \+10,000,000원/i)).toBeDefined();
 
+    const alertSpy = vi.spyOn(window, 'alert');
     fireEvent.click(saveButton);
     await waitFor(() => {
       const postReq = fakeHttp.requests.find((r) => r.method === 'POST' && r.pathname === '/api/ratios/targets');
@@ -243,7 +244,9 @@ describe('RatioCheckPage', () => {
           expect.objectContaining({ category_name: '현금', category_type: 'major', target_percentage: 40 }),
         ])
       );
+      expect(screen.getByText('목표 비중이 성공적으로 저장되었습니다.')).toBeInTheDocument();
     });
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it('하위 레벨 진입 시 고대비 멀티컬러 팔레트가 적용되어 서로 다른 색상이 지정된다', async () => {

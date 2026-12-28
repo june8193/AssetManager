@@ -1,6 +1,7 @@
 import React, { useId, useState } from 'react';
 import { RefreshCw, X, AlertTriangle, CheckCircle2, ArrowRight, Layers } from 'lucide-react';
 import { dbService } from '../../services/dbService';
+import { useToast } from '../../contexts/ToastContext';
 import NativeDialog from '../NativeDialog';
 
 /**
@@ -31,6 +32,7 @@ const renderDiffBadge = (diff) => {
  */
 const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess }) => {
   const titleId = useId();
+  const { toast } = useToast();
   const [fromDate, setFromDate] = useState('');
   const [accountId, setAccountId] = useState('');
   const [loading, setLoading] = useState(false);
@@ -77,7 +79,7 @@ const SnapshotRecalculateModal = ({ isOpen, accounts = [], onClose, onSuccess })
       };
 
       const data = await dbService.recalculateSnapshots(payload);
-      alert(data.summary_message || '스냅샷 재계산이 성공적으로 반영되었습니다.');
+      toast.success(data.summary_message || '스냅샷 재계산이 성공적으로 반영되었습니다.');
       if (onSuccess) onSuccess();
       onClose();
     } catch (err) {

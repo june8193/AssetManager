@@ -1,9 +1,9 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { BrowserRouter } from 'react-router-dom';
+import { renderWithProviders } from '../test/renderWithProviders';
 import SnapshotWizardPage from './SnapshotWizardPage';
 
-// window.confirm & alert 스파이
+// window.confirm & alert 스파이 (미호출 검증용)
 const confirmSpy = vi.spyOn(window, 'confirm');
 const alertSpy = vi.spyOn(window, 'alert');
 
@@ -18,7 +18,7 @@ const mockResponse = (data, status = 200) => ({
 global.fetch = vi.fn();
 
 const renderWithRouter = (ui) => {
-  return render(ui, { wrapper: BrowserRouter });
+  return renderWithProviders(ui);
 };
 
 const mockAccounts = [
@@ -71,10 +71,11 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     const nextButton = screen.getByRole('button', { name: /다음/i });
     fireEvent.click(nextButton);
 
-    expect(alertSpy).toHaveBeenCalledWith('기준 일자를 선택해주세요.');
+    expect(await screen.findByText('기준 일자를 선택해주세요.')).toBeInTheDocument();
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
-  it('은행 계좌 선택 없이 진행 시 건너뛰기 확인 창이 뜬다', async () => {
+  it('은행 계좌 선택 없이 진행 시 건너뛰기 Confirm 모달이 뜬다', async () => {
     renderWithRouter(<SnapshotWizardPage />);
 
     await waitFor(() => expect(screen.getByText('은행 계좌 1 (국민은행별칭)')).toBeDefined());
@@ -82,7 +83,9 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     const nextButton = screen.getByRole('button', { name: /다음/i });
     fireEvent.click(nextButton);
 
-    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('은행 단계를 건너뛰시겠습니까'));
+    const dialog = await screen.findByTestId('confirm-dialog');
+    expect(within(dialog).getByText(/은행 단계를 건너뛰시겠습니까/)).toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled();
   });
 
   it('은행 계좌 정산 후 증권 계좌 선택 단계로 이동한다', async () => {
@@ -224,10 +227,11 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     expect(saveButton).toBeDefined();
     fireEvent.click(saveButton);
 
-    // 저장 성공 후 리다이렉트 대기
+    // 저장 성공 후 Toast 노출 검증
     await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith('스냅샷이 성공적으로 저장되었습니다.');
+      expect(screen.getByText('스냅샷이 성공적으로 저장되었습니다.')).toBeInTheDocument();
     });
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it('4단계 증권 상세 입력 단계에서 금액 필드에 숫자를 입력하면 천단위 쉼표가 자동으로 적용된다', async () => {
@@ -244,6 +248,7 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     // 1단계에서 은행 건너뛰기
     await waitFor(() => expect(screen.getByText('은행 계좌 1 (국민은행별칭)')).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /다음/i }));
+    fireEvent.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: '건너뛰기' }));
 
     // 3단계(증권 선택)에서 증권 선택 후 다음
     await waitFor(() => expect(screen.getByRole('heading', { name: '증권 계좌 선택', level: 2 })).toBeDefined());
@@ -400,6 +405,7 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     // Step 1 은행 건너뛰기
     await waitFor(() => expect(screen.getByText('은행 계좌 1 (국민은행별칭)')).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /다음/i }));
+    fireEvent.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: '건너뛰기' }));
 
     // Step 3 증권 선택
     await waitFor(() => expect(screen.getByRole('heading', { name: '증권 계좌 선택', level: 2 })).toBeDefined());
@@ -453,6 +459,7 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
 
     await waitFor(() => expect(screen.getByText('은행 계좌 1 (국민은행별칭)')).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /다음/i })); // 1 -> 3
+    fireEvent.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: '건너뛰기' }));
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '증권 계좌 선택', level: 2 })).toBeDefined());
     fireEvent.click(screen.getByText('증권 계좌 1 (KB증권별칭)'));
@@ -500,6 +507,7 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
 
     // 1 -> 3 이동
     fireEvent.click(screen.getByRole('button', { name: /다음/i }));
+    fireEvent.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: '건너뛰기' }));
     const step3Heading = await screen.findByRole('heading', { name: '증권 계좌 선택', level: 2 });
     expect(step3Heading).toHaveAttribute('tabindex', '-1');
     expect(document.activeElement).toBe(step3Heading);

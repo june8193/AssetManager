@@ -1,7 +1,10 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderWithProviders } from '../../test/renderWithProviders';
 import SnapshotRecalculateModal from './SnapshotRecalculateModal';
+
+const render = renderWithProviders;
 
 describe('SnapshotRecalculateModal 컴포넌트', () => {
   const mockAccounts = [
@@ -210,6 +213,7 @@ describe('SnapshotRecalculateModal 컴포넌트', () => {
         })
       );
       expect(mockOnSuccess).toHaveBeenCalled();
+      expect(screen.getByText('1개 스냅샷 갱신 완료')).toBeInTheDocument();
     });
   });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SystemSettingsPage from './SystemSettingsPage';
 import { installFakeFetch } from '../test/fakeHttp';
@@ -171,8 +171,8 @@ describe('SystemSettingsPage Component', () => {
     });
   });
 
-  it('직전 설정 복원 클릭 시 확인 후 복원 API를 호출한다', async () => {
-    window.confirm = vi.fn(() => true);
+  it('직전 설정 복원 클릭 시 Confirm 모달 확인 후 복원 API를 호출한다', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
     installSettingsRoutes();
 
     renderWithProviders(<SystemSettingsPage />);
@@ -184,7 +184,10 @@ describe('SystemSettingsPage Component', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: /직전 설정 복원/i })[0]);
 
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '복원' }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(fakeHttp.requests.some((r) => r.method === 'POST' && r.pathname === '/api/v1/system/settings/restore')).toBe(true);
     });
@@ -192,8 +195,8 @@ describe('SystemSettingsPage Component', () => {
     expect(await screen.findByText(/설정이 이전 백업본으로 복원되었습니다/i)).toBeInTheDocument();
   });
 
-  it('서버 재시작 시 확인 모달 표시 후 재시작 API 및 헬스체크 폴링을 수행한다', async () => {
-    window.confirm = vi.fn(() => true);
+  it('서버 재시작 시 Confirm 모달 확인 후 재시작 API 및 헬스체크 폴링을 수행한다', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
     installSettingsRoutes();
 
     renderWithProviders(<SystemSettingsPage />);
@@ -204,7 +207,10 @@ describe('SystemSettingsPage Component', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: /^서버 재시작$/i })[0]);
 
-    expect(window.confirm).toHaveBeenCalled();
+    const confirmDialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '재시작' }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(fakeHttp.requests.some((r) => r.method === 'POST' && r.pathname === '/api/v1/system/restart')).toBe(true);
     });
@@ -288,8 +294,8 @@ describe('SystemSettingsPage Component', () => {
     expect(await screen.findByText(/이메일 화이트리스트가 저장되었습니다/i)).toBeInTheDocument();
   });
 
-  it('MCP API Key 원클릭 재발급 시 1회 원문을 표시하고 클립보드 복사를 지원한다', async () => {
-    window.confirm = vi.fn(() => true);
+  it('MCP API Key 원클릭 재발급 시 Confirm 모달 확인 후 1회 원문을 표시하고 클립보드 복사를 지원한다', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: writeTextMock },
@@ -312,7 +318,10 @@ describe('SystemSettingsPage Component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /MCP API Key 재발급/i }));
 
-    expect(window.confirm).toHaveBeenCalled();
+    const confirmDialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '재발급' }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(await screen.findByText('mcp_generated_once_token_9999')).toBeInTheDocument();
     expect(screen.getByText('****9999')).toBeInTheDocument();
 
@@ -323,7 +332,7 @@ describe('SystemSettingsPage Component', () => {
   });
 
   it('사전 등록 OAuth 클라이언트 목록 조회, 생성(1회성 client_secret 복사) 및 삭제를 수행한다', async () => {
-    window.confirm = vi.fn(() => true);
+    const confirmSpy = vi.spyOn(window, 'confirm');
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: writeTextMock },
@@ -390,7 +399,9 @@ describe('SystemSettingsPage Component', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Existing Client 삭제/i }));
-    expect(window.confirm).toHaveBeenCalled();
+    const deleteDialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: '삭제' }));
+    expect(confirmSpy).not.toHaveBeenCalled();
 
     await waitFor(() => {
       expect(screen.queryByText('Existing Client')).not.toBeInTheDocument();
@@ -398,7 +409,7 @@ describe('SystemSettingsPage Component', () => {
   });
 
   it('전체 사용자 OAuth 연결 목록을 조회하고 임의 연결을 강제 해제한다', async () => {
-    window.confirm = vi.fn(() => true);
+    const confirmSpy = vi.spyOn(window, 'confirm');
     let connections = [
       {
         id: 11,
@@ -445,7 +456,9 @@ describe('SystemSettingsPage Component', () => {
     const revokeBtn = screen.getByRole('button', { name: /Gemini Mobile 강제 해제/i });
     fireEvent.click(revokeBtn);
 
-    expect(window.confirm).toHaveBeenCalled();
+    const revokeDialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(revokeDialog).getByRole('button', { name: '강제 해제' }));
+    expect(confirmSpy).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(
         fakeHttp.requests.some(
