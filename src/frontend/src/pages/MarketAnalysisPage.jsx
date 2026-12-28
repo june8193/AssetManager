@@ -11,6 +11,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { marketService } from '../services/marketService';
 import { getApiErrorMessage } from '../services/apiClient';
 import RebalancingSignalCard from '../components/market/RebalancingSignalCard';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 import {
   MAJOR_INDICES as INDICES,
   VIX_REFERENCE_LINES,
@@ -45,7 +47,7 @@ function IntegratedChartTooltip({ active, payload, label, activeIndexInfo, chart
   const vixVal = currentPoint.vix;
 
   return (
-    <div className="bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 rounded-2xl shadow-xl text-white text-xs min-w-[210px] z-50">
+    <div className="bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 rounded-2xl shadow-lg text-white text-xs min-w-[210px] z-50 tabular-nums">
       <div className="font-bold text-slate-400 mb-2 border-b border-slate-800/80 pb-1.5 flex items-center justify-between">
         <span>{label}</span>
         <span className="text-[10px] text-slate-500 font-normal">통합 동기화</span>
@@ -209,7 +211,7 @@ export default function MarketAnalysisPage() {
     const isNegative = val < 0;
     
     return (
-      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-black border ${
+      <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold tabular-nums border ${
         isPositive 
           ? 'bg-emerald-50 text-emerald-700 border-emerald-100' 
           : isNegative 
@@ -222,41 +224,37 @@ export default function MarketAnalysisPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      {/* 1. 상단 타이틀 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl font-black text-slate-800 flex items-center gap-3">
-            <TrendingUp className="text-blue-600" size={32} />
-            지수분석
-          </h1>
-          <p className="text-slate-500 text-sm font-medium mt-1">S&P500, NASDAQ, KOSPI, KOSDAQ의 역대 지수 시각화 및 기간별 통계를 조회합니다.</p>
-        </div>
-
-        {/* 메인 탭 전환 */}
-        <div className="flex bg-slate-100 p-1.5 rounded-2xl border border-slate-200/50 shadow-inner">
-          <button
-            onClick={() => handleTabChange('individual')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
-              activeTab === 'individual' 
-                ? 'bg-white text-slate-800 shadow-sm' 
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            지수별 상세 분석
-          </button>
-          <button
-            onClick={() => handleTabChange('comparison')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
-              activeTab === 'comparison' 
-                ? 'bg-white text-slate-800 shadow-sm' 
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            4대 지수 연간 수익률 비교
-          </button>
-        </div>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="지수분석"
+        description="S&P500, NASDAQ, KOSPI, KOSDAQ의 역대 지수 시각화 및 기간별 통계를 조회합니다."
+        actions={
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => handleTabChange('individual')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeTab === 'individual'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              지수별 상세 분석
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabChange('comparison')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeTab === 'comparison'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              4대 지수 연간 수익률 비교
+            </button>
+          </div>
+        }
+      />
 
       {/* 동적 리밸런싱 신호 상태 카드 */}
       <RebalancingSignalCard />
@@ -271,13 +269,14 @@ export default function MarketAnalysisPage() {
 
       {error && !loading && (
         <div className="max-w-xl mx-auto py-12 text-center">
-          <div className="bg-red-50 border border-red-100 p-8 rounded-3xl inline-flex flex-col items-center">
-            <AlertCircle className="text-red-500 mb-4" size={48} />
+          <div className="bg-red-50 border border-red-200/80 p-8 rounded-2xl shadow-sm inline-flex flex-col items-center">
+            <AlertCircle className="text-red-500 mb-4" size={44} />
             <h2 className="text-xl font-bold text-red-900 mb-2">오류가 발생했습니다</h2>
             <p className="text-red-700 mb-6">{error}</p>
             <button
+              type="button"
               onClick={activeTab === 'comparison' ? fetchComparisonData : fetchIndividualData}
-              className="px-6 py-2.5 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-colors shadow-lg shadow-red-200"
+              className="px-6 py-2.5 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-colors shadow-xs"
             >
               다시 시도
             </button>
@@ -298,7 +297,7 @@ export default function MarketAnalysisPage() {
               className="space-y-6"
             >
               {/* 상단 컨트롤바 (지수 필터 & 기간 필터) */}
-              <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
                 {/* 지수 선택 */}
                 <div className="flex flex-wrap gap-2.5">
                   {INDICES.map(idx => (
@@ -336,7 +335,7 @@ export default function MarketAnalysisPage() {
               </div>
 
               {/* 지수 추이, MDD, VIX 3단 통합 차트 카드 */}
-              <div data-testid="integrated-market-chart" className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
+              <div data-testid="integrated-market-chart" className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-6">
                 {/* 1) 카드 상단 원스톱 헤더 & 요약 바 */}
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-4 border-b border-slate-100">
                   <div>
@@ -354,7 +353,7 @@ export default function MarketAnalysisPage() {
 
                   {/* 3대 지표 실시간 요약 배지 그룹 */}
                   {chartData.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-3 bg-slate-50/80 p-2.5 rounded-2xl border border-slate-100">
+                    <div className="flex flex-wrap items-center gap-3 bg-slate-50/80 p-2.5 rounded-2xl border border-slate-200/70 tabular-nums">
                       {/* 최근 종가 */}
                       <div className="px-3 py-1.5 rounded-xl bg-white border border-slate-200/60 shadow-xs">
                         <span className="text-[10px] font-bold text-slate-400 block uppercase">최근 종가</span>
@@ -426,7 +425,7 @@ export default function MarketAnalysisPage() {
                               animate={{ opacity: 1, y: 0, scale: 1 }}
                               exit={{ opacity: 0, y: 6, scale: 0.98 }}
                               transition={{ duration: 0.15 }}
-                              className="absolute z-50 right-0 top-full mt-2 w-80 sm:w-96 p-5 bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border border-slate-100 text-left"
+                              className="absolute z-50 right-0 top-full mt-2 w-80 sm:w-96 p-5 bg-white rounded-2xl shadow-lg border border-slate-200/80 text-left"
                             >
                               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                                 <div className="flex items-center gap-2">
@@ -697,7 +696,7 @@ export default function MarketAnalysisPage() {
               </div>
 
               {/* 월별, 연도별 상세 데이터 테이블 */}
-              <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden mt-6">
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden mt-6">
                 <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className="p-2.5 bg-blue-50 text-blue-600 rounded-2xl">
@@ -749,14 +748,14 @@ export default function MarketAnalysisPage() {
                                 {row.year}년 {row.month}월
                               </span>
                             </td>
-                            <td className="px-6 py-4 text-right font-black text-slate-800">
+                            <td className="px-6 py-4 text-right font-bold tabular-nums text-slate-800">
                               {row.close_price.toLocaleString()} pt
                             </td>
                             <td className="px-6 py-4 text-center">
                               {renderReturnBadge(row.return_rate)}
                             </td>
                             <td className="px-6 py-4 text-center">
-                              <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${row.mdd < 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-50 text-slate-500'}`}>
+                              <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${row.mdd < 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-50 text-slate-500'}`}>
                                 {row.mdd.toFixed(2)}%
                               </span>
                             </td>
@@ -787,14 +786,14 @@ export default function MarketAnalysisPage() {
                                 {row.year}년
                               </span>
                             </td>
-                            <td className="px-6 py-4 text-right font-black text-slate-800">
+                            <td className="px-6 py-4 text-right font-bold tabular-nums text-slate-800">
                               {row.close_price.toLocaleString()} pt
                             </td>
                             <td className="px-6 py-4 text-center">
                               {renderReturnBadge(row.return_rate)}
                             </td>
                             <td className="px-6 py-4 text-center">
-                              <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold ${row.mdd < 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-50 text-slate-500'}`}>
+                              <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-bold tabular-nums ${row.mdd < 0 ? 'bg-rose-50 text-rose-600' : 'bg-slate-50 text-slate-500'}`}>
                                 {row.mdd.toFixed(2)}%
                               </span>
                             </td>
@@ -821,7 +820,7 @@ export default function MarketAnalysisPage() {
               className="space-y-6"
             >
               {/* 4대 지수 연간 수익률 비교 표 */}
-              <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden">
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
@@ -894,6 +893,6 @@ export default function MarketAnalysisPage() {
           )}
         </AnimatePresence>
       )}
-    </div>
+    </PageShell>
   );
 }

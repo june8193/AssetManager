@@ -181,5 +181,27 @@ describe('CompoundInterestPage - Unit Test', () => {
       expect(screen.getByText('30 년')).toBeDefined(); // 2056 - 2026 = 30년
     });
   });
+
+  it('PageShell·단일 h1 PageHeader와 수치 tabular-nums를 적용한다', async () => {
+    fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => mockStatsResponse
+    });
+
+    const { container } = render(
+      <MaskingProvider>
+        <CompoundInterestPage />
+      </MaskingProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: '시뮬레이션 복리 계산기' })).toBeDefined();
+    });
+
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByText('연도별 상세 추이표').closest('div').parentElement.querySelector('tbody').className).toContain('tabular-nums');
+  });
 });
 

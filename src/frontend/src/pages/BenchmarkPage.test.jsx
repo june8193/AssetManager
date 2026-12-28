@@ -165,4 +165,21 @@ describe('BenchmarkPage', () => {
     fireEvent.mouseDown(document.body);
     expect(screen.queryByText('왜 필요한가요?')).toBeNull();
   });
+
+  it('PageShell·단일 h1 PageHeader와 클린 라이트 토큰 및 Alpha 수치 tabular-nums를 적용한다', async () => {
+    fakeHttp = installFakeFetch({
+      'GET /api/benchmark': mockBenchmarkData,
+    });
+
+    const { container } = renderWithProviders(<BenchmarkPage />);
+
+    expect(await screen.findByRole('heading', { level: 1, name: '벤치마크 비교' })).toBeInTheDocument();
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(container.innerHTML).not.toContain('rounded-[2.5rem]');
+    expect(container.innerHTML).not.toContain('shadow-xl');
+    const tbody = screen.getAllByRole('table')[0].querySelector('tbody');
+    expect(tbody.innerHTML).toContain('tabular-nums');
+  });
 });

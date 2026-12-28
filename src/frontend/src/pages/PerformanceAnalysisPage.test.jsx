@@ -704,4 +704,24 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     fireEvent.click(nvdaRow.querySelector('button[data-action="sell-all"]'));
     expect(spectrumCard).toHaveTextContent('조정 후 7.85% (0.58배)');
   });
+
+  it('PageShell 패딩·최대 폭 복구, 단일 h1 PageHeader, 종목 테이블 sticky 헤더 및 수치 tabular-nums가 적용된다', async () => {
+    const { container } = renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('sim-row-NVDA')).toBeInTheDocument();
+    });
+
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: '리스크 관리' })).toBeInTheDocument();
+
+    const table = screen.getByTestId('sim-row-NVDA').closest('table');
+    const thead = table.querySelector('thead');
+    expect(thead.className).toContain('sticky');
+    expect(thead.className).toContain('top-0');
+    expect(screen.getByText('14.82%').className).toContain('tabular-nums');
+    expect(within(screen.getByTestId('sim-row-NVDA')).getByText('30.0%').className).toContain('tabular-nums');
+  });
 });

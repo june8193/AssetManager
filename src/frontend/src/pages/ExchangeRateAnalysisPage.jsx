@@ -10,8 +10,10 @@ import {
   ReferenceLine,
   ReferenceDot,
 } from 'recharts';
-import { DollarSign, AlertCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient, getApiErrorMessage } from '../services/apiClient';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 // 조회 기간 정의 (MarketAnalysisPage 패턴 통일 + 단기 1개월/3개월 포함)
 const PERIODS = [
@@ -75,7 +77,7 @@ function ExchangeRateSyncTooltip({ active, payload, label, summary }) {
   const fromLowPct = lowRate ? (fromLowWon / lowRate) * 100 : null;
 
   return (
-    <div className="bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 rounded-2xl shadow-xl text-white text-xs min-w-[235px] z-50">
+    <div className="bg-slate-900/95 backdrop-blur-md border border-slate-800 p-3.5 rounded-2xl shadow-lg text-white text-xs min-w-[235px] z-50">
       <div className="font-bold text-slate-300 mb-2 border-b border-slate-800/80 pb-1.5 flex items-center justify-between gap-3">
         <span className="tabular-nums">{label}</span>
         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-semibold">
@@ -209,38 +211,26 @@ export default function ExchangeRateAnalysisPage() {
   const summary = analysisData?.summary;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
-      {/* 1. 상단 타이틀 & 데이터 출처 배지 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-3xl font-black text-slate-800 flex items-center gap-3">
-              <DollarSign className="text-blue-600" size={30} />
-              환율분석
-            </h1>
-            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200/70">
-              USD/KRW · DXY
+    <PageShell>
+      <PageHeader
+        title="환율분석"
+        description="원/달러(USD/KRW) 환율과 미국 달러인덱스(DXY) 추이 및 기간 고점·저점 대비 위치를 조회합니다."
+        actions={
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 text-slate-600 inline-flex items-center gap-1.5 shadow-xs">
+              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+              원/달러: 키움 API 일원화
+            </span>
+            <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200/80 text-slate-600 inline-flex items-center gap-1.5 shadow-xs">
+              <span className="w-2 h-2 rounded-full bg-purple-500"></span>
+              DXY: 일일 동기화 DB
             </span>
           </div>
-          <p className="text-slate-500 text-sm font-medium mt-1">
-            원/달러(USD/KRW) 환율과 미국 달러인덱스(DXY) 추이 및 기간 고점·저점 대비 위치를 조회합니다.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center gap-1.5 shadow-xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-            원/달러: 키움 API 일원화
-          </span>
-          <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 flex items-center gap-1.5 shadow-xs">
-            <span className="w-2 h-2 rounded-full bg-purple-500"></span>
-            DXY: 일일 동기화 DB
-          </span>
-        </div>
-      </div>
+        }
+      />
 
       {/* 2. 상단 컨트롤바 (조회 기간 필터) */}
-      <div className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
           <span className="font-black text-slate-700">조회 기간</span>
           <span className="tabular-nums">
@@ -278,14 +268,14 @@ export default function ExchangeRateAnalysisPage() {
 
       {error && !loading && (
         <div className="max-w-xl mx-auto py-12 text-center">
-          <div className="bg-red-50 border border-red-100 p-8 rounded-3xl inline-flex flex-col items-center">
-            <AlertCircle className="text-red-500 mb-4" size={48} />
+          <div className="bg-red-50 border border-red-200/80 p-8 rounded-2xl shadow-sm inline-flex flex-col items-center">
+            <AlertCircle className="text-red-500 mb-4" size={44} />
             <h2 className="text-xl font-bold text-red-900 mb-2">오류가 발생했습니다</h2>
             <p className="text-red-700 mb-6">{error}</p>
             <button
               type="button"
               onClick={fetchExchangeRateData}
-              className="px-6 py-2.5 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-colors shadow-lg shadow-red-200"
+              className="px-6 py-2.5 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition-colors shadow-xs"
             >
               다시 시도
             </button>
@@ -299,7 +289,7 @@ export default function ExchangeRateAnalysisPage() {
           {/* 4-1. 선택 기간 고점·저점 대비 현재 위치 패널 (USD/KRW) */}
           <section
             data-testid="exchange-rate-position-panel"
-            className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4"
+            className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -396,7 +386,7 @@ export default function ExchangeRateAnalysisPage() {
           {/* 4-2. 통합 동기화 2단 차트 카드 */}
           <section
             data-testid="integrated-exchange-rate-chart"
-            className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6"
+            className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-6"
           >
             {/* 상단 헤더 & KPI 배지 */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-4 border-b border-slate-100">
@@ -605,10 +595,10 @@ export default function ExchangeRateAnalysisPage() {
       )}
 
       {!loading && !error && (!analysisData || chartData.length === 0) && (
-        <div className="bg-white p-12 rounded-[2rem] border border-slate-100 text-center text-slate-500 font-bold">
+        <div className="bg-white p-12 rounded-2xl border border-slate-200/80 shadow-sm text-center text-slate-500 font-bold">
           조회된 환율 데이터가 없습니다.
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }

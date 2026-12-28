@@ -3,6 +3,8 @@ import { useRatios } from '../hooks/useRatios';
 import { useMasking } from '../contexts/MaskingContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 import { PieChart as ReChartsPieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { PieChart, ChevronRight, ChevronDown, ChevronUp, Home, RotateCcw, AlertCircle, Loader2, Save, Calculator, DollarSign, Sparkles } from 'lucide-react';
 import {
@@ -424,29 +426,25 @@ const RatioCheckPage = () => {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto flex flex-col gap-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2 text-slate-800 font-headline">
-            <PieChart className="w-6 h-6 text-indigo-600" />
-            자산 비중 점검
-          </h1>
-          <p className="text-slate-500 mt-1 text-sm">
-            포트폴리오의 비중을 대분류, 중분류, 종목 계층별로 입체적으로 분석하고, 추가 투자 계산을 바로 수행합니다.
-          </p>
-        </div>
-        <button
-          onClick={handleReset}
-          className="self-start sm:self-center px-4 py-2 text-xs font-semibold text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100/80 rounded-xl border border-indigo-100 transition-all flex items-center gap-1.5"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          전체 보기 (초기화)
-        </button>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="자산 비중 점검"
+        description="포트폴리오의 비중을 대분류, 중분류, 종목 계층별로 입체적으로 분석하고, 추가 투자 계산을 바로 수행합니다."
+        actions={
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:text-blue-700 bg-white hover:bg-slate-50 rounded-xl border border-slate-200/80 shadow-xs transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            전체 보기 (초기화)
+          </button>
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* 왼쪽: 차트 패널 */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/60 shadow-sm p-6 flex flex-col gap-6">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 flex flex-col gap-6">
           <div className="flex items-center justify-between">
             {/* Breadcrumb 내비게이션 */}
             <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400 overflow-x-auto py-1">
@@ -686,33 +684,32 @@ const RatioCheckPage = () => {
 
         {/* 오른쪽 패널 (탭 지원) */}
         <div className="lg:col-span-5 flex flex-col gap-6">
-          {/* 요약 메인 카드 */}
-          <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-2xl text-white p-6 shadow-sm relative overflow-hidden">
-            <div className="absolute -right-16 -bottom-16 w-36 h-36 rounded-full bg-indigo-500/10 blur-2xl"></div>
-            <div className="relative z-10 flex flex-col gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+          {/* 요약 메인 카드 (클린 라이트) */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm">
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">
                 {titleLabel}
               </span>
-              <h2 className="text-xl font-extrabold font-headline">{titleName}</h2>
-              
-              <div className="mt-4 pt-4 border-t border-white/10 flex flex-col gap-2">
+              <h2 className="text-xl font-bold text-slate-900">{titleName}</h2>
+
+              <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col gap-2">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-xs text-slate-400">현재 평가 금액</span>
-                  <span className="text-lg font-black font-headline text-slate-100">
+                  <span className="text-xs text-slate-500">현재 평가 금액</span>
+                  <span className="text-lg font-bold tabular-nums text-slate-900">
                     {formatCurrency(currentValuation)}
                   </span>
                 </div>
                 {activeTab === 'calc' && (
                   <>
-                    <div className="flex items-baseline justify-between border-t border-white/5 pt-2">
-                      <span className="text-xs text-slate-400">추가 투자금</span>
-                      <span className="text-sm font-bold font-mono text-emerald-400">
+                    <div className="flex items-baseline justify-between border-t border-slate-100 pt-2">
+                      <span className="text-xs text-slate-500">추가 투자금</span>
+                      <span className="text-sm font-bold font-mono tabular-nums text-emerald-600">
                         +{formatCurrency(additionalCash)}
                       </span>
                     </div>
-                    <div className="flex items-baseline justify-between border-t border-white/5 pt-2">
-                      <span className="text-xs text-indigo-200 font-bold">목표 평가 금액</span>
-                      <span className="text-xl font-black font-headline text-indigo-300">
+                    <div className="flex items-baseline justify-between border-t border-slate-100 pt-2">
+                      <span className="text-xs text-blue-700 font-bold">목표 평가 금액</span>
+                      <span className="text-xl font-bold tabular-nums text-blue-700">
                         {formatCurrency(targetValuation)}
                       </span>
                     </div>
@@ -750,7 +747,7 @@ const RatioCheckPage = () => {
           {/* 탭 내용 분기 */}
           {activeTab === 'list' ? (
             /* 기존 구성 리스트 카드 */
-            <div className="bg-white rounded-2xl border border-slate-200/60 shadow-sm p-6 flex flex-col gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 flex flex-col gap-4">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                 <h3 className="font-bold text-slate-800 text-sm">{titleName} 구성 비중</h3>
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
@@ -777,13 +774,13 @@ const RatioCheckPage = () => {
                           <span className="text-xs font-semibold text-slate-700 group-hover:text-indigo-600 transition-colors">
                             {item.name} {item.ticker ? `(${item.ticker})` : ''}
                           </span>
-                          <span className="text-[10px] text-slate-400 mt-0.5">
+                          <span className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
                             {formatCurrency(item.value)}
                           </span>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold font-headline text-slate-800">
+                        <span className="text-xs font-bold tabular-nums text-slate-800">
                           {formatPercent(item.ratio)}
                         </span>
                         {level !== 'sub' ? (
@@ -815,7 +812,7 @@ const RatioCheckPage = () => {
                                   {accountLabel}
                                 </span>
                               </div>
-                              <span className="text-xs font-bold text-slate-800 font-headline">
+                              <span className="text-xs font-bold text-slate-800 tabular-nums">
                                 {formatCurrency(acc.valuation_krw)}
                               </span>
                             </div>
@@ -834,7 +831,7 @@ const RatioCheckPage = () => {
             </div>
           ) : (
             /* 투자 계산기 카드 */
-            <div className="bg-white rounded-2xl border border-slate-200/60 shadow-sm p-6 flex flex-col gap-5">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 flex flex-col gap-5">
               {/* 추가 투자금 입력창 */}
               <div>
                 <label className="text-xs font-bold text-slate-500 block mb-2 flex items-center gap-1">
@@ -928,7 +925,7 @@ const RatioCheckPage = () => {
                   <button
                     onClick={handleSaveTargets}
                     disabled={Math.abs(currentTotalPercentage - 100) > 0.001 || loading}
-                    className="w-full py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
+                    className="w-full py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-indigo-700 transition-colors shadow-xs disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
                   >
                     <Save className="w-3.5 h-3.5" />
                     목표 비중 저장
@@ -939,7 +936,7 @@ const RatioCheckPage = () => {
           )}
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 };
 

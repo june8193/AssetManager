@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { useMasking } from '../contexts/MaskingContext';
 import { apiClient, getApiErrorMessage } from '../services/apiClient';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 const SectorPage = () => {
   const { isMasked } = useMasking();
@@ -83,46 +85,40 @@ const SectorPage = () => {
   }, [query]);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* 상단 타이틀 영역 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <TrendingUp className="text-blue-600" size={32} />
-            섹터 분석 대시보드
-          </h1>
-          <p className="text-slate-500 mt-1">
-            구성 종목 시가총액 가중 기반 커스텀 섹터의 성과와 관심종목 성과를 비교 분석합니다.
-          </p>
-        </div>
-        
-        {/* 국적 탭 전환 */}
-        <div className="flex bg-slate-100 p-1.5 rounded-xl border border-slate-200 self-start md:self-center">
-          <button
-            onClick={() => handleCountryChange('KR')}
-            className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all ${
-              country === 'KR' 
-                ? 'bg-white text-blue-700 shadow-sm' 
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            한국 주식 (KRW)
-          </button>
-          <button
-            onClick={() => handleCountryChange('US')}
-            className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all ${
-              country === 'US' 
-                ? 'bg-white text-blue-700 shadow-sm' 
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            미국 주식 (USD)
-          </button>
-        </div>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="섹터·수익률 비교"
+        description="구성 종목 시가총액 가중 기반 커스텀 섹터의 성과와 관심종목 성과를 비교 분석합니다."
+        actions={
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => handleCountryChange('KR')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                country === 'KR'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              한국 주식 (KRW)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCountryChange('US')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                country === 'US'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              미국 주식 (USD)
+            </button>
+          </div>
+        }
+      />
 
       {/* 컨트롤 영역: 기간 및 비교 지수 설정 */}
-      <div className="bg-white/80 backdrop-blur-md border border-slate-200/80 p-4 rounded-2xl shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
         {/* 기간 선택 바 */}
         <div className="flex flex-wrap gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200">
           {['YTD', '1W', '1M', '3M', '6M', 'Custom'].map((p) => (
@@ -235,7 +231,7 @@ const SectorPage = () => {
                         {isBaseIndex && <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded-full text-[10px] font-bold">비교 기준</span>}
                       </h3>
                     </div>
-                    <span className={`flex items-center gap-0.5 text-sm font-bold px-2 py-1 rounded-lg ${
+                    <span className={`flex items-center gap-0.5 text-sm font-bold px-2 py-1 rounded-lg tabular-nums ${
                       isPositive ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'
                     }`}>
                       {isPositive ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
@@ -244,7 +240,7 @@ const SectorPage = () => {
                   </div>
                   
                   <div className="mt-4 flex items-baseline gap-2">
-                    <span className="text-2xl font-black text-slate-950 font-headline">
+                    <span className="text-2xl font-bold text-slate-900 tabular-nums">
                       {data.current ? data.current.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-'}
                     </span>
                     <span className="text-xs text-slate-400">포인트</span>
@@ -258,7 +254,7 @@ const SectorPage = () => {
           <div className="flex flex-col gap-6">
             
             {/* 커스텀 섹터 수익률 대시보드 */}
-            <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="p-2 bg-blue-50 text-blue-600 rounded-xl">
@@ -311,13 +307,13 @@ const SectorPage = () => {
                                 <Users size={10} /> 구성종목 {sec.stock_count}개
                               </div>
                             </td>
-                            <td className={`py-4 px-2 text-right font-bold ${
+                            <td className={`py-4 px-2 text-right font-bold tabular-nums ${
                               sec.return_rate >= 0 ? 'text-red-600' : 'text-blue-600'
                             }`}>
                               {sec.return_rate >= 0 ? '+' : ''}{sec.return_rate}%
                             </td>
                             <td className="py-4 px-2 text-right">
-                              <span className={`inline-block font-semibold px-2 py-0.5 rounded ${
+                              <span className={`inline-block font-semibold tabular-nums px-2 py-0.5 rounded ${
                                 sec.alpha >= 0 ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'
                               }`}>
                                 {sec.alpha >= 0 ? '+' : ''}{sec.alpha}%p
@@ -351,15 +347,15 @@ const SectorPage = () => {
                                                 <span className="font-semibold text-slate-800">{stock.stock_name}</span>
                                                 <span className="text-[10px] text-slate-400 ml-1.5">{stock.stock_code}</span>
                                               </td>
-                                              <td className={`py-2.5 px-2 text-right font-bold ${isStockPositive ? 'text-red-600' : 'text-blue-600'}`}>
+                                              <td className={`py-2.5 px-2 text-right font-bold tabular-nums ${isStockPositive ? 'text-red-600' : 'text-blue-600'}`}>
                                                 {isStockPositive ? '+' : ''}{stock.return_rate}%
                                               </td>
                                               <td className="py-2.5 px-2 text-right">
-                                                <span className={`inline-block font-semibold px-2 py-0.5 rounded ${stock.alpha >= 0 ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'}`}>
+                                                <span className={`inline-block font-semibold tabular-nums px-2 py-0.5 rounded ${stock.alpha >= 0 ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'}`}>
                                                   {stock.alpha >= 0 ? '+' : ''}{stock.alpha}%p
                                                 </span>
                                               </td>
-                                              <td className={`py-2.5 px-2 text-right text-slate-500 font-mono ${isMasked ? 'blur-sm select-none' : ''}`}>
+                                              <td className={`py-2.5 px-2 text-right text-slate-500 font-mono tabular-nums ${isMasked ? 'blur-sm select-none' : ''}`}>
                                                 {stock.shares_outstanding ? stock.shares_outstanding.toLocaleString() : '0'} 주
                                               </td>
                                             </tr>
@@ -407,7 +403,7 @@ const SectorPage = () => {
             </div>
 
             {/* 개별종목 수익률 대시보드 */}
-            <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="p-2 bg-rose-50 text-rose-600 rounded-xl">
@@ -464,13 +460,13 @@ const SectorPage = () => {
                             </div>
                             <div className="text-[10px] text-slate-400 mt-0.5">{item.ticker}</div>
                           </td>
-                          <td className={`py-4 px-2 text-right font-bold ${
+                          <td className={`py-4 px-2 text-right font-bold tabular-nums ${
                             item.return_rate >= 0 ? 'text-red-600' : 'text-blue-600'
                           }`}>
                             {item.return_rate >= 0 ? '+' : ''}{item.return_rate}%
                           </td>
                           <td className="py-4 px-2 text-right">
-                            <span className={`inline-block font-semibold px-2 py-0.5 rounded ${
+                            <span className={`inline-block font-semibold tabular-nums px-2 py-0.5 rounded ${
                               item.alpha >= 0 ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'
                             }`}>
                               {item.alpha >= 0 ? '+' : ''}{item.alpha}%p
@@ -507,7 +503,7 @@ const SectorPage = () => {
           </div>
 
           {/* 초과수익률(알파) 시각화 분석 패널 */}
-          <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-4">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm space-y-4">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <BarChart2 size={18} className="text-blue-600" />
               기준 지수 대비 초과 성과 (알파) 요약
@@ -522,7 +518,7 @@ const SectorPage = () => {
                       <div key={item.id} className="space-y-1">
                         <div className="flex justify-between text-xs font-semibold">
                           <span className="text-slate-700">{item.name}</span>
-                          <span className={item.alpha >= 0 ? 'text-red-600' : 'text-blue-600'}>
+                          <span className={`tabular-nums ${item.alpha >= 0 ? 'text-red-600' : 'text-blue-600'}`}>
                             {item.alpha >= 0 ? '+' : ''}{item.alpha}%p
                           </span>
                         </div>
@@ -564,7 +560,7 @@ const SectorPage = () => {
                       <div key={item.ticker} className="space-y-1">
                         <div className="flex justify-between text-xs font-semibold">
                           <span className="text-slate-700">{item.name}</span>
-                          <span className={item.alpha >= 0 ? 'text-red-600' : 'text-blue-600'}>
+                          <span className={`tabular-nums ${item.alpha >= 0 ? 'text-red-600' : 'text-blue-600'}`}>
                             {item.alpha >= 0 ? '+' : ''}{item.alpha}%p
                           </span>
                         </div>
@@ -601,7 +597,7 @@ const SectorPage = () => {
 
         </div>
       )}
-    </div>
+    </PageShell>
   );
 };
 

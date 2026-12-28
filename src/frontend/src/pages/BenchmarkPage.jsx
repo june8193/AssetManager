@@ -1,7 +1,9 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useBenchmark } from '../hooks/useBenchmark';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { TrendingUp, RefreshCw, AlertCircle, HelpCircle, X } from 'lucide-react';
+import { RefreshCw, AlertCircle, HelpCircle, X } from 'lucide-react';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 import PerformanceTable from '../components/PerformanceTable';
 import { BENCHMARK_PERIODS, buildBenchmarkChartData } from '../utils/marketDomain';
 
@@ -98,72 +100,69 @@ const BenchmarkPage = () => {
 
   if (error) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-12 text-center">
-        <div className="bg-red-50 border border-red-100 p-8 rounded-3xl inline-flex flex-col items-center">
-          <AlertCircle className="text-red-500 mb-4" size={48} />
-          <h2 className="text-xl font-bold text-red-900 mb-2">오류가 발생했습니다</h2>
-          <p className="text-red-700 mb-6">{error}</p>
-          <button
-            onClick={refresh}
-            className="px-6 py-2 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-colors shadow-lg shadow-red-200"
-          >
-            다시 시도
-          </button>
+      <PageShell>
+        <div className="max-w-xl mx-auto py-12 text-center">
+          <div className="bg-red-50 border border-red-200/80 p-8 rounded-2xl shadow-sm inline-flex flex-col items-center">
+            <AlertCircle className="text-red-500 mb-4" size={44} />
+            <h2 className="text-xl font-bold text-red-900 mb-2">오류가 발생했습니다</h2>
+            <p className="text-red-700 mb-6">{error}</p>
+            <button
+              type="button"
+              onClick={refresh}
+              className="px-6 py-2 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-colors shadow-xs"
+            >
+              다시 시도
+            </button>
+          </div>
         </div>
-      </div>
+      </PageShell>
     );
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      {/* 상단 타이틀 & 필터 선택 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl font-black text-slate-800 flex items-center gap-3">
-            <TrendingUp className="text-blue-600" size={32} />
-            벤치마크 비교
-          </h1>
-          <p className="text-slate-500 text-sm font-medium mt-1">
-            주요 시장 지수 대비 포트폴리오 성과 및 초과수익률(Alpha)을 비교 분석합니다.
-          </p>
-        </div>
+    <PageShell>
+      <PageHeader
+        title="벤치마크 비교"
+        description="주요 시장 지수 대비 포트폴리오 성과 및 초과수익률(Alpha)을 비교 분석합니다."
+        actions={
+          <>
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+              {PERIOD_TABS.map((tab) => {
+                const isActive = period === tab.value;
+                return (
+                  <button
+                    key={tab.value}
+                    type="button"
+                    onClick={() => setPeriod(tab.value)}
+                    aria-pressed={isActive}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-        <div className="flex items-center gap-3">
-          {/* 기간 선택 탭 버튼 그룹 */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
-            {PERIOD_TABS.map((tab) => {
-              const isActive = period === tab.value;
-              return (
-                <button
-                  key={tab.value}
-                  onClick={() => setPeriod(tab.value)}
-                  aria-pressed={isActive}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/50'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            onClick={refresh}
-            className="flex items-center justify-center p-2.5 bg-white border border-slate-200 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-50 hover:shadow-sm transition-all"
-            title="새로고침"
-            aria-label="새로고침"
-          >
-            <RefreshCw size={18} />
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={refresh}
+              className="flex items-center justify-center p-2 bg-white border border-slate-200/80 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-50 shadow-xs transition-colors"
+              title="새로고침"
+              aria-label="새로고침"
+            >
+              <RefreshCw size={16} />
+            </button>
+          </>
+        }
+      />
 
       {/* 1. 벤치마크 초과수익률 (Alpha) 분석 표 */}
-      <div className="w-full mb-8">
-        <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+      <div className="w-full">
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
             <div className="flex items-center gap-2">
               <div className="w-2.5 h-2.5 bg-blue-600 rounded-full"></div>
@@ -200,7 +199,7 @@ const BenchmarkPage = () => {
                   </button>
 
                   {showHelpPopover && (
-                    <div className="absolute right-0 top-full mt-2 z-50 w-80 sm:w-96 bg-white p-5 rounded-2xl border border-slate-200 shadow-xl text-left animate-in fade-in zoom-in-95 duration-150">
+                    <div className="absolute right-0 top-full mt-2 z-50 w-80 sm:w-96 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-lg text-left animate-in fade-in zoom-in-95 duration-150">
                       <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
                         <span className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
                           <HelpCircle size={16} className="text-blue-600" />
@@ -274,9 +273,9 @@ const BenchmarkPage = () => {
                   return (
                     <tr key={item.ticker} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-4 py-4 font-bold text-slate-700">vs {item.benchmark}</td>
-                      <td className="px-4 py-4 text-right font-medium text-slate-500">{item.benchmark_return >= 0 ? "+" : ""}{item.benchmark_return}%</td>
-                      <td className="px-4 py-4 text-right font-semibold text-blue-600">{item.portfolio_return >= 0 ? "+" : ""}{item.portfolio_return}%</td>
-                      <td className={`px-4 py-4 text-right font-bold ${isPlus ? "text-emerald-500" : "text-rose-500"}`}>
+                      <td className="px-4 py-4 text-right font-medium text-slate-500 tabular-nums">{item.benchmark_return >= 0 ? "+" : ""}{item.benchmark_return}%</td>
+                      <td className="px-4 py-4 text-right font-semibold text-blue-600 tabular-nums">{item.portfolio_return >= 0 ? "+" : ""}{item.portfolio_return}%</td>
+                      <td className={`px-4 py-4 text-right font-bold tabular-nums ${isPlus ? "text-emerald-600" : "text-rose-600"}`}>
                         {isPlus ? "+" : ""}{item.alpha}%p
                       </td>
                       <td className="px-4 py-4 text-center">
@@ -303,7 +302,7 @@ const BenchmarkPage = () => {
       </div>
 
       {/* 2. 중앙 비교 추이 차트 */}
-      <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm mb-8">
+      <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
         <div className="flex items-center gap-2 mb-6">
           <div className="w-2 h-6 bg-blue-600 rounded-full"></div>
           <div>
@@ -415,8 +414,8 @@ const BenchmarkPage = () => {
       </div>
 
       {/* 기간별 성과 탭 컨트롤 */}
-      <div className="mt-12 flex items-center justify-between">
-        <div className="inline-flex p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/60 shadow-inner">
+      <div className="flex items-center justify-between">
+        <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/80">
           {[
             { key: 'yearly', label: '연도별' },
             { key: 'monthly', label: '월별' },
@@ -446,9 +445,8 @@ const BenchmarkPage = () => {
         type="comparison"
         period={selectedPeriod}
         data={data?.[`${selectedPeriod}_comparison`]} 
-        className="mt-6"
       />
-    </div>
+    </PageShell>
   );
 };
 

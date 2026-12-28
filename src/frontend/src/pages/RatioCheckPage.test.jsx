@@ -262,4 +262,21 @@ describe('RatioCheckPage', () => {
     expect(firstColor).not.toBe('');
     expect(firstColor).not.toBe(secondColor);
   });
+
+  it('PageShell·단일 h1 PageHeader와 클린 라이트 요약 카드 및 tabular-nums를 적용한다', async () => {
+    installRatioRoutes();
+    const { container } = renderWithProviders(<RatioCheckPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: '자산 비중 점검' })).toBeInTheDocument();
+    });
+
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(container.innerHTML).not.toContain('bg-gradient-to-br from-slate-900');
+    expect(container.innerHTML).not.toContain('blur-2xl');
+    const ratioRows = await screen.findAllByTestId('ratio-row');
+    expect(ratioRows[0].innerHTML).toContain('tabular-nums');
+  });
 });

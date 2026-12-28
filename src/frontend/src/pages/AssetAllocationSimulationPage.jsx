@@ -12,6 +12,8 @@ import { apiClient } from '../services/apiClient';
 import DynamicSimulationDetailSection, { STRATEGY_NAMES } from '../components/simulation/DynamicSimulationDetailSection';
 import DynamicTierEditor from '../components/simulation/DynamicTierEditor';
 import DynamicPresetToolbar from '../components/simulation/DynamicPresetToolbar';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 
 // 차트 렌더링에 사용될 고유 테마 색상들
@@ -379,80 +381,75 @@ const AssetAllocationSimulationPage = () => {
   }, [currentTableData, benchmarkTableData, activeTableTab]);
 
   return (
-    <div className="max-w-[1600px] mx-auto px-6 py-8 space-y-8">
-      {/* 1. 헤더 영역 */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="p-3 bg-gradient-to-tr from-blue-600 to-indigo-600 text-white rounded-2xl shadow-md">
-            <Calculator size={28} />
+    <PageShell maxWidth="wide">
+      <PageHeader
+        title="자산배분 시뮬레이션"
+        description="S&P500 지수와 현금을 활용한 과거 성과 백테스트 및 비교 대시보드"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 탭 네비게이션 스위치 */}
+            <div className="flex flex-wrap bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => setActiveTab('recurring')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  activeTab === 'recurring'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                적립식 시뮬레이션
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('lump')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  activeTab === 'lump'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                거치식 백테스트
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('dynamic')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  activeTab === 'dynamic'
+                    ? 'bg-white text-blue-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                동적 리밸런싱 (MDD/VIX)
+              </button>
+            </div>
+
+            {/* 기간 설정 버튼 프리셋 */}
+            <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+              {[
+                { key: '5Y', label: '최근 5년' },
+                { key: '10Y', label: '최근 10년' },
+                { key: '20Y', label: '최근 20년' },
+                { key: '30Y', label: '최근 30년' },
+                { key: 'ALL', label: '전체 기간' }
+              ].map(opt => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setPeriod(opt.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    period === opt.key
+                      ? 'bg-white text-blue-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-black text-slate-800 tracking-tight">자산배분 시뮬레이션</h1>
-            <p className="text-xs text-slate-400 mt-1 flex items-center gap-1 font-medium">
-              <Info size={12} className="text-blue-500" />
-              S&P500 지수와 현금을 활용한 과거 성과 백테스트 및 비교 대시보드
-            </p>
-          </div>
-        </div>
-
-        {/* 탭 네비게이션 스위치 */}
-        <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200/40">
-          <button
-            onClick={() => setActiveTab('recurring')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-              activeTab === 'recurring'
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            적립식 시뮬레이션
-          </button>
-          <button
-            onClick={() => setActiveTab('lump')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-              activeTab === 'lump'
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            거치식 백테스트
-          </button>
-          <button
-            onClick={() => setActiveTab('dynamic')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-              activeTab === 'dynamic'
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            동적 리밸런싱 (MDD/VIX)
-          </button>
-        </div>
-
-
-        {/* 기간 설정 버튼 프리셋 */}
-        <div className="flex flex-wrap items-center gap-2 bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/50">
-          {[
-            { key: '5Y', label: '최근 5년' },
-            { key: '10Y', label: '최근 10년' },
-            { key: '20Y', label: '최근 20년' },
-            { key: '30Y', label: '최근 30년' },
-            { key: 'ALL', label: '전체 기간' }
-          ].map(opt => (
-            <button
-              key={opt.key}
-              onClick={() => setPeriod(opt.key)}
-              className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
-                period === opt.key 
-                  ? 'bg-white text-blue-600 shadow-sm' 
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
+        }
+      />
 
       {/* 2. 주 제어 및 시뮬레이션 설정 영역 (2컬럼 레이아웃) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -474,7 +471,7 @@ const AssetAllocationSimulationPage = () => {
 
               {/* 기본 주식 비중 슬라이더 카드 */}
 
-              <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
                 <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center justify-between">
                   <span className="flex items-center gap-2">
                     <Calculator size={16} className="text-blue-600" />
@@ -503,7 +500,7 @@ const AssetAllocationSimulationPage = () => {
               </div>
 
               {/* 운용 모드 선택 카드 (적립식 vs 거치식) */}
-              <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
                 <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center gap-2">
                   <RefreshCw size={16} className="text-indigo-600" />
                   투자 운용 방식
@@ -536,7 +533,7 @@ const AssetAllocationSimulationPage = () => {
 
               {/* 매년 추가 적립금 설정 카드 (적립식 모드일 때만) */}
               {dynamicMode === 'recurring' && (
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
                   <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center justify-between">
                     <span className="flex items-center gap-2">
                       <Calculator size={16} className="text-emerald-600" />
@@ -565,7 +562,7 @@ const AssetAllocationSimulationPage = () => {
               )}
 
               {/* 리밸런싱 주기 설정 카드 */}
-              <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
                 <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center gap-2">
                   <Calendar size={16} className="text-blue-600" />
                   정기 점검 주기 (기본 비중 복귀)
@@ -609,7 +606,7 @@ const AssetAllocationSimulationPage = () => {
           ) : (
             <>
               {/* 리밸런싱 설정 카드 */}
-              <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
                 <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center gap-2">
                   <Calendar size={16} className="text-blue-600" />
                   리밸런싱 주기 설정
@@ -645,7 +642,7 @@ const AssetAllocationSimulationPage = () => {
 
               {/* 매년 추가 적립금 설정 카드 (적립식 시뮬레이션 탭일 때만 노출) */}
               {activeTab === 'recurring' && (
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
                   <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center justify-between">
                     <span className="flex items-center gap-2">
                       <Calculator size={16} className="text-emerald-600" />
@@ -674,7 +671,7 @@ const AssetAllocationSimulationPage = () => {
               )}
 
               {/* 비중 조합 추가 및 리스트 관리 카드 */}
-              <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-between min-h-[400px]">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between min-h-[400px]">
                 <div className="space-y-4">
                   <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center justify-between">
                     <span>비중 조합 비교 리스트</span>
@@ -762,7 +759,7 @@ const AssetAllocationSimulationPage = () => {
 
 
         {/* 우측 패널: 시뮬레이션 차트 시계열 (Lg 8/12) */}
-        <div className="lg:col-span-8 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-between min-h-[500px]">
+        <div className="lg:col-span-8 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between min-h-[500px]">
           <h2 className="text-sm font-black text-slate-800 border-b border-slate-50 pb-3 flex items-center gap-2">
             <TrendingUp size={16} className="text-blue-600" />
             {activeTab === 'dynamic'
@@ -883,7 +880,7 @@ const AssetAllocationSimulationPage = () => {
                 <HelpCircle size={15} />
               </button>
               {showCagrTooltip && (
-                <div className="absolute z-50 w-80 p-4 bg-slate-800 text-white text-[11px] rounded-2xl shadow-xl left-6 -top-12 leading-relaxed border border-slate-700 transition-all duration-300">
+                <div className="absolute z-50 w-80 p-4 bg-slate-800 text-white text-[11px] rounded-2xl shadow-lg left-6 -top-12 leading-relaxed border border-slate-700 transition-all duration-300">
                   <p className="font-black text-xs text-blue-400 mb-1">기하 연평균 수익률 (CAGR)</p>
                   <p>포트폴리오의 과거 연평균 복리 성장 속도입니다.</p>
                   <p className="font-black text-[10px] text-amber-400 mt-2">최대 낙폭 (MDD)</p>
@@ -906,7 +903,7 @@ const AssetAllocationSimulationPage = () => {
               return (
                 <div 
                   key={item.name} 
-                  className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col justify-between gap-3 relative overflow-hidden group hover:shadow-md transition-shadow"
+                  className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between gap-3 relative overflow-hidden group hover:shadow-md transition-shadow"
                 >
                   <div className="absolute left-0 top-0 bottom-0 w-1.5" style={{ backgroundColor: matchedColor }} />
                   
@@ -923,7 +920,7 @@ const AssetAllocationSimulationPage = () => {
                     </p>
                   </div>
                   
-                  <div className="space-y-1.5 pl-1">
+                  <div className="space-y-1.5 pl-1 tabular-nums">
                     {isAmountCard ? (
                       <>
                         <div className="flex items-center justify-between text-[10px] border-b border-slate-50 pb-0.5">
@@ -998,7 +995,7 @@ const AssetAllocationSimulationPage = () => {
 
       {/* 5. 기존 일반 시뮬레이션(적립식 / 거치식) 상세 현황 테이블 */}
       {apiData && activeTab !== 'dynamic' && allocations.filter(a => a.isVisible).length > 0 && (
-        <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
+        <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-6">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-50 pb-4">
             <div className="flex items-center gap-4">
               <span className="text-slate-700 text-xs font-black">비중 조합 상세 조회</span>
@@ -1228,7 +1225,7 @@ const AssetAllocationSimulationPage = () => {
           </div>
         </div>
       )}
-    </div>
+    </PageShell>
   );
 };
 

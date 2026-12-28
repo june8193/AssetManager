@@ -147,4 +147,22 @@ describe('StockAnalysisPage', () => {
       expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('tickers=%5EKS11'), expect.any(Object)); // ^KS11
     });
   });
+
+  it('PageShell·단일 h1 PageHeader와 클린 라이트 토큰을 적용한다', async () => {
+    const { container } = render(
+      <MaskingProvider>
+        <StockAnalysisPage />
+      </MaskingProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: '종목분석' })).toBeDefined();
+    });
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(container.innerHTML).not.toContain('rounded-[2rem]');
+    expect(container.innerHTML).not.toContain('rounded-[2.5rem]');
+    expect(container.innerHTML).not.toContain('shadow-xl');
+  });
 });

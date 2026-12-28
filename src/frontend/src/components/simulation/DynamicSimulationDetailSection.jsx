@@ -83,7 +83,7 @@ const DynamicSimulationDetailSection = ({ apiData, dynamicMode, formatKRW }) => 
   }, [apiData, dynamicDetailTab]);
 
   return (
-    <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
+    <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-6">
       {/* 탭 네비게이션 헤더 */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-50 pb-4">
         <div className="flex items-center gap-3">
@@ -225,7 +225,7 @@ const DynamicSimulationDetailSection = ({ apiData, dynamicMode, formatKRW }) => 
                   <th className="px-3 py-2 text-right">MDD</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50 text-xs">
+              <tbody className="divide-y divide-slate-50 text-xs tabular-nums">
                 {comparisonData.map((row, idx) => {
                   const dRet = dynamicDetailTab === 'yearly' ? row.dynamic.year_return : row.dynamic.month_return;
                   const rRet = dynamicDetailTab === 'yearly' ? row.regular.year_return : row.regular.month_return;
@@ -304,7 +304,7 @@ const DynamicSimulationDetailSection = ({ apiData, dynamicMode, formatKRW }) => 
                   <th className="px-3 py-2 text-right">MDD</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50 text-xs">
+              <tbody className="divide-y divide-slate-50 text-xs tabular-nums">
                 {comparisonData.map((row, idx) => {
                   const dRet = dynamicDetailTab === 'yearly' ? row.dynamic.year_return : row.dynamic.month_return;
                   const rRet = dynamicDetailTab === 'yearly' ? row.regular.year_return : row.regular.month_return;

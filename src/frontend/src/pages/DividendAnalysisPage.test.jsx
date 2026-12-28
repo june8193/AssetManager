@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import DividendAnalysisPage from './DividendAnalysisPage';
+import { MaskingProvider } from '../contexts/MaskingContext';
 
 const mockSummary = {
   total_krw: 1000000,
@@ -16,8 +17,16 @@ const mockStocks = [
   { id: 3, name: '테슬라', ticker: 'TSLA', major_category: '주식', sub_category: '알파(성장)', currency: 'USD', current_price: 200, buy_price: 180, ytd_amount: 0, annual_estimate: 0, yield_current: 0, yield_cost: 0, cumulative: 0 }
 ];
 
+const renderPage = () =>
+  render(
+    <MaskingProvider>
+      <DividendAnalysisPage />
+    </MaskingProvider>
+  );
+
 describe('DividendAnalysisPage - 카테고리 탭 필터링', () => {
   beforeEach(() => {
+    localStorage.clear();
     vi.stubGlobal('fetch', vi.fn((url) => {
       if (url === '/api/dividend/summary') {
         return Promise.resolve({
@@ -35,8 +44,12 @@ describe('DividendAnalysisPage - 카테고리 탭 필터링', () => {
     }));
   });
 
+  afterEach(() => {
+    localStorage.clear();
+  });
+
   it('기본 상태에서는 [주식] 탭이 선택되어 주식 자산만 표에 노출된다', async () => {
-    render(<DividendAnalysisPage />);
+    renderPage();
 
     await waitFor(() => {
       expect(screen.getByText('종목별 배당 수익률 & 가상 주가 시뮬레이터')).toBeDefined();
@@ -58,7 +71,7 @@ describe('DividendAnalysisPage - 카테고리 탭 필터링', () => {
   });
 
   it('[채권] 탭 클릭 시 채권 자산만 표에 노출된다', async () => {
-    render(<DividendAnalysisPage />);
+    renderPage();
 
     await waitFor(() => {
       expect(screen.getByText('삼성전자우')).toBeDefined();
@@ -75,7 +88,7 @@ describe('DividendAnalysisPage - 카테고리 탭 필터링', () => {
   });
 
   it('[전체 자산] 탭 클릭 시 모든 자산이 표에 노출된다', async () => {
-    render(<DividendAnalysisPage />);
+    renderPage();
 
     await waitFor(() => {
       expect(screen.getByText('삼성전자우')).toBeDefined();
@@ -88,5 +101,43 @@ describe('DividendAnalysisPage - 카테고리 탭 필터링', () => {
     expect(screen.getByText('삼성전자우')).toBeDefined();
     expect(screen.getByText('미국채10년')).toBeDefined();
     expect(screen.getByText('테슬라')).toBeDefined();
+  });
+
+  it('PageShell·단일 h1 PageHeader와 수치 tabular-nums를 적용한다', async () => {
+    const { container } = renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('종목별 배당 수익률 & 가상 주가 시뮬레이터')).toBeDefined();
+    });
+
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getByText('₩1,000,000').className).toContain('tabular-nums');
+    expect(screen.getByText('3.50%').className).toContain('tabular-nums');
+  });
+
+  it('모자이크 모드 활성 시 누적·올해·월평균 배당금과 종목별 금액을 마스킹한다', async () => {
+    localStorage.setItem('isMasked', 'true');
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('삼성전자우')).toBeDefined();
+    });
+
+    // 상단 KPI 금액 마스킹 (배당률 %는 유지)
+    expect(screen.queryByText('₩1,000,000')).toBeNull();
+    expect(screen.queryByText('₩500,000')).toBeNull();
+    expect(screen.queryByText('₩40,000')).toBeNull();
+    expect(screen.getByText('3.50%')).toBeDefined();
+
+    // 종목 행 금액 마스킹 (배당률 %는 유지)
+    const samsungRow = screen.getByText('삼성전자우').closest('tr');
+    const rowUtils = within(samsungRow);
+    expect(rowUtils.queryByText(/58,000/)).toBeNull();
+    expect(rowUtils.queryByText(/140,000/)).toBeNull();
+    expect(rowUtils.queryByText(/200,000/)).toBeNull();
+    expect(rowUtils.getByText('2.41%')).toBeDefined();
+    expect(rowUtils.getAllByText('***').length).toBeGreaterThanOrEqual(4);
   });
 });

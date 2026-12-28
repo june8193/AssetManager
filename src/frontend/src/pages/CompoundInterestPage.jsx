@@ -10,6 +10,8 @@ import {
 import { useMasking } from '../contexts/MaskingContext';
 import { formatWithCommas } from '../utils/formatters';
 import { apiClient } from '../services/apiClient';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 const CompoundInterestPage = () => {
   const { maskValue, isMasked } = useMasking();
@@ -231,44 +233,37 @@ const CompoundInterestPage = () => {
   }, [birthYear, targetYear]);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      
-      {/* 헤더 타이틀 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-blue-600 rounded-xl text-white shadow-md shadow-blue-600/10">
-            <Calculator size={28} />
+    <PageShell>
+      <PageHeader
+        title="시뮬레이션 복리 계산기"
+        description="스냅샷 분석을 통해 산출한 내 자산 성장률 기반 혹은 자유 설정을 통해 미래 가치를 시뮬레이션합니다."
+        actions={
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => handleTabChange('current-asset')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                activeTab === 'current-asset'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              현재 자산기반 계산
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabChange('free-calc')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                activeTab === 'free-calc'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              자유 계산
+            </button>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">시뮬레이션 복리 계산기</h1>
-            <p className="text-sm text-slate-500">스냅샷 분석을 통해 산출한 내 자산 성장률 기반 혹은 자유 설정을 통해 미래 가치를 시뮬레이션합니다.</p>
-          </div>
-        </div>
-
-        {/* 미려한 디자인의 탭 스위처 */}
-        <div className="flex bg-slate-100 p-1 rounded-xl self-start md:self-auto border border-slate-200/40">
-          <button
-            onClick={() => handleTabChange('current-asset')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-              activeTab === 'current-asset'
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            현재 자산기반 계산
-          </button>
-          <button
-            onClick={() => handleTabChange('free-calc')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all duration-200 ${
-              activeTab === 'free-calc'
-                ? 'bg-white text-blue-700 shadow-sm'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            자유 계산
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         
@@ -513,25 +508,25 @@ const CompoundInterestPage = () => {
                 </div>
               </div>
               <div>
-                <span className="text-lg font-bold text-slate-800 truncate block" title={formatKRW(summary.finalValuation)}>
+                <span className="text-lg font-bold text-slate-900 tabular-nums truncate block" title={formatKRW(summary.finalValuation)}>
                   {formatKRW(summary.finalValuation)}
                 </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
+                <span className="text-[10px] text-slate-400 block mt-0.5 tabular-nums">
                   {activeTab === 'current-asset' ? `${targetYear}년 (${calculatedAges.tgtAge}세) 시점` : `${investmentPeriod}년 후 시점`}
                 </span>
               </div>
             </div>
 
             {/* 누적 추가 원금 */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between h-28">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between h-28">
               <div className="flex justify-between items-start">
-                <span className="text-slate-400 text-xs font-semibold">누적 추가 원금</span>
+                <span className="text-slate-500 text-xs font-semibold">누적 추가 원금</span>
                 <div className="p-1 bg-emerald-50 text-emerald-600 rounded-lg">
                   <Calendar size={16} />
                 </div>
               </div>
               <div>
-                <span className="text-lg font-bold text-slate-800 truncate block" title={formatKRW(summary.finalInvested)}>
+                <span className="text-lg font-bold text-slate-900 tabular-nums truncate block" title={formatKRW(summary.finalInvested)}>
                   {formatKRW(summary.finalInvested)}
                 </span>
                 <span className="text-[10px] text-slate-400 block mt-0.5">총 추가 납입 금액 합계</span>
@@ -539,18 +534,18 @@ const CompoundInterestPage = () => {
             </div>
 
             {/* 복리 이자 수익 */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between h-28">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between h-28">
               <div className="flex justify-between items-start">
-                <span className="text-slate-400 text-xs font-semibold">복리 이자 수익</span>
+                <span className="text-slate-500 text-xs font-semibold">복리 이자 수익</span>
                 <div className="p-1 bg-indigo-50 text-indigo-600 rounded-lg">
                   <TrendingUp size={16} />
                 </div>
               </div>
               <div>
-                <span className="text-lg font-bold text-slate-800 truncate block" title={formatKRW(summary.finalInterest)}>
+                <span className="text-lg font-bold text-slate-900 tabular-nums truncate block" title={formatKRW(summary.finalInterest)}>
                   {formatKRW(summary.finalInterest)}
                 </span>
-                <span className="text-[10px] text-indigo-500 font-semibold block mt-0.5">원금 대비 +{summary.profitRate}%</span>
+                <span className="text-[10px] text-indigo-600 font-semibold tabular-nums block mt-0.5">원금 대비 +{summary.profitRate}%</span>
               </div>
             </div>
 
@@ -655,13 +650,13 @@ const CompoundInterestPage = () => {
         </div>
 
         {/* 연도별 상세 데이터 표 */}
-        <div className="lg:col-span-12 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="lg:col-span-12 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100">
             <h3 className="font-semibold text-slate-800 text-sm">연도별 상세 추이표</h3>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-auto max-h-[520px]">
             <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-50 text-slate-500 font-semibold sticky top-0">
+              <thead className="bg-slate-50 text-slate-600 font-semibold sticky top-0 z-10 border-b border-slate-200/80">
                 <tr>
                   <th className="px-4 py-3">경과 연수</th>
                   {activeTab === 'current-asset' && (
@@ -676,7 +671,7 @@ const CompoundInterestPage = () => {
                   <th className="px-4 py-3 text-right font-bold text-slate-700">기말 자산</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-600 font-mono">
+              <tbody className="divide-y divide-slate-100 text-slate-600 font-mono tabular-nums">
                 {simulationData.map((row) => (
                   <tr key={row.yearIndex} className="hover:bg-slate-50/50 transition-colors">
                     <td className="px-4 py-2.5">{row.yearIndex === 0 ? '시작' : `${row.yearIndex}년차`}</td>
@@ -698,7 +693,7 @@ const CompoundInterestPage = () => {
         </div>
 
       </div>
-    </div>
+    </PageShell>
   );
 };
 

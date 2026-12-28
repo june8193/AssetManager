@@ -3,7 +3,7 @@ import { Bookmark, BookmarkPlus, Edit3, Trash2, X, AlertTriangle } from 'lucide-
 import NativeDialog from '../NativeDialog';
 
 const PRESET_DIALOG_CLASS =
-  'm-auto p-0 bg-white rounded-3xl w-[calc(100%-2rem)] shadow-2xl border border-slate-100 backdrop:bg-black/40 backdrop:backdrop-blur-xs animate-in fade-in duration-150';
+  'm-auto p-0 bg-white rounded-2xl w-[calc(100%-2rem)] shadow-lg border border-slate-200/80 backdrop:bg-black/40 backdrop:backdrop-blur-xs animate-in fade-in duration-150';
 
 /**
  * 동적 리밸런싱 전략 프리셋 툴바 및 CRUD 모달 컴포넌트입니다.

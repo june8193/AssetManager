@@ -4,12 +4,14 @@ import {
   AreaChart, Area 
 } from 'recharts';
 import { 
-  TrendingUp, Activity, Star, Layers, Calendar, AlertCircle, RefreshCw, 
+  TrendingUp, Star, Layers, Calendar, AlertCircle, RefreshCw, 
   ChevronDown, ChevronUp, Info, Check, Search
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiErrorMessage } from '../services/apiClient';
 import { marketService } from '../services/marketService';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 // 국가별 대표 지수 티커
 const INDEX_OPTIONS = {
@@ -287,43 +289,37 @@ export default function StockAnalysisPage() {
   const currencySymbol = selectedCountry === 'KR' ? '원' : '$';
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      {/* 1. 상단 타이틀 및 국가 필터 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl font-black text-slate-800 flex items-center gap-3">
-            <Activity className="text-blue-600" size={32} />
-            종목분석
-          </h1>
-          <p className="text-slate-500 text-sm font-medium mt-1">
-            관심종목 및 커스텀 섹터 내 종목들의 주가 추이와 최대 낙폭(MDD)을 시장 지수와 비교 분석합니다.
-          </p>
-        </div>
-
-        {/* 국가 탭 */}
-        <div className="flex bg-slate-100 p-1.5 rounded-2xl border border-slate-200/50 shadow-inner">
-          <button
-            onClick={() => setSelectedCountry('KR')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
-              selectedCountry === 'KR' 
-                ? 'bg-white text-slate-800 shadow-sm' 
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            대한민국 (KR)
-          </button>
-          <button
-            onClick={() => setSelectedCountry('US')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all ${
-              selectedCountry === 'US' 
-                ? 'bg-white text-slate-800 shadow-sm' 
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            미국 (US)
-          </button>
-        </div>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="종목분석"
+        description="관심종목 및 커스텀 섹터 내 종목들의 주가 추이와 최대 낙폭(MDD)을 시장 지수와 비교 분석합니다."
+        actions={
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => setSelectedCountry('KR')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                selectedCountry === 'KR'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              대한민국 (KR)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedCountry('US')}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                selectedCountry === 'US'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              미국 (US)
+            </button>
+          </div>
+        }
+      />
 
       {/* 2. 메인 콘텐츠 그리드 레이아웃 (퀵 셀렉터 vs 차트 화면) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -332,7 +328,7 @@ export default function StockAnalysisPage() {
         <div className="lg:col-span-4 space-y-6">
           
           {/* 관심종목 카드 */}
-          <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
             <h2 className="text-sm font-bold text-slate-700 flex items-center gap-2 mb-4">
               <Star className="text-amber-500 fill-amber-500" size={18} />
               관심종목 퀵 선택
@@ -365,7 +361,7 @@ export default function StockAnalysisPage() {
           </div>
 
           {/* 커스텀 섹터 카드 */}
-          <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
             <h2 className="text-sm font-bold text-slate-700 flex items-center gap-2 mb-4">
               <Layers className="text-blue-600" size={18} />
               커스텀 섹터별 선택
@@ -432,7 +428,7 @@ export default function StockAnalysisPage() {
         <div className="lg:col-span-8 space-y-6">
           
           {!selectedStock ? (
-            <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-12 text-center flex flex-col items-center justify-center min-h-[450px]">
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-12 text-center flex flex-col items-center justify-center min-h-[450px]">
               <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mb-4">
                 <Search size={28} />
               </div>
@@ -444,7 +440,7 @@ export default function StockAnalysisPage() {
           ) : (
             <>
               {/* 종목별 컨트롤 패널 */}
-              <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm flex flex-col gap-4">
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col gap-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                   <div>
                     <h2 className="text-xl font-black text-slate-800 flex items-center gap-2">
@@ -494,7 +490,7 @@ export default function StockAnalysisPage() {
               </div>
 
               {/* 지수 비교 컨트롤바 */}
-              <div className="bg-white px-6 py-4 rounded-3xl border border-slate-100 shadow-sm flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-white px-6 py-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input 
@@ -538,12 +534,12 @@ export default function StockAnalysisPage() {
 
               {/* 로딩 / 에러 / 차트 렌더링 */}
               {loading ? (
-                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-12 text-center flex flex-col items-center justify-center min-h-[300px] gap-4">
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-12 text-center flex flex-col items-center justify-center min-h-[300px] gap-4">
                   <RefreshCw className="animate-spin text-blue-600" size={32} />
                   <p className="text-slate-500 font-bold text-sm">데이터를 조회하고 있습니다...</p>
                 </div>
               ) : error ? (
-                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-12 text-center flex flex-col items-center justify-center min-h-[300px]">
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-12 text-center flex flex-col items-center justify-center min-h-[300px]">
                   <AlertCircle className="text-rose-500 mb-2" size={40} />
                   <h3 className="text-base font-bold text-slate-800">에러가 발생했습니다</h3>
                   <p className="text-xs text-rose-600 mt-1">{error}</p>
@@ -553,30 +549,30 @@ export default function StockAnalysisPage() {
                   
                   {/* 주요 지표 퀵 카드 요약 */}
                   {summaryStats && (
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 tabular-nums">
+                      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
                         <span className="text-[10px] font-bold text-slate-400 block uppercase mb-1">현재가 / 종가</span>
-                        <span className="text-base font-black text-slate-800">
+                        <span className="text-base font-bold text-slate-900">
                           {summaryStats.currentPrice.toLocaleString()}{currencySymbol}
                         </span>
                       </div>
-                      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+                      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
                         <span className="text-[10px] font-bold text-slate-400 block uppercase mb-1">기간 내 수익률</span>
-                        <span className={`text-base font-black ${
+                        <span className={`text-base font-bold ${
                           summaryStats.periodReturn > 0 ? 'text-emerald-600' : summaryStats.periodReturn < 0 ? 'text-rose-600' : 'text-slate-600'
                         }`}>
                           {summaryStats.periodReturn > 0 ? '+' : ''}{summaryStats.periodReturn.toFixed(2)}%
                         </span>
                       </div>
-                      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+                      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
                         <span className="text-[10px] font-bold text-slate-400 block uppercase mb-1">기간 내 고가</span>
-                        <span className="text-base font-black text-slate-800">
+                        <span className="text-base font-bold text-slate-900">
                           {summaryStats.maxPrice.toLocaleString()}{currencySymbol}
                         </span>
                       </div>
-                      <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+                      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
                         <span className="text-[10px] font-bold text-slate-400 block uppercase mb-1">기간 내 MDD</span>
-                        <span className="text-base font-black text-rose-600">
+                        <span className="text-base font-bold text-rose-600">
                           {summaryStats.maxMdd.toFixed(2)}%
                         </span>
                       </div>
@@ -584,7 +580,7 @@ export default function StockAnalysisPage() {
                   )}
 
                   {/* 1) 주가 / 누적 수익률 차트 카드 */}
-                  <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                  <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
                     <div className="flex items-center justify-between mb-6 px-2">
                       <div>
                         <h3 className="text-base font-black text-slate-800 flex items-center gap-2">
@@ -662,7 +658,7 @@ export default function StockAnalysisPage() {
                   </div>
 
                   {/* 2) MDD 차트 카드 */}
-                  <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                  <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
                     <div className="flex items-center justify-between mb-6 px-2">
                       <div>
                         <h3 className="text-base font-black text-slate-800 flex items-center gap-2">
@@ -734,6 +730,6 @@ export default function StockAnalysisPage() {
         </div>
 
       </div>
-    </div>
+    </PageShell>
   );
 }

@@ -158,4 +158,28 @@ describe('SectorPage', () => {
       expect(lastUrl).toContain('compare_index=%5EGSPC');
     });
   });
+
+  it('PageShell·단일 h1 PageHeader와 통일 명칭(섹터·수익률 비교) 및 tabular-nums를 적용한다', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => mockDashboardData
+    });
+
+    const { container } = render(
+      <MaskingProvider>
+        <SectorPage />
+      </MaskingProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('2,650.00')).toBeDefined();
+    });
+
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: '섹터·수익률 비교' })).toBeDefined();
+    expect(screen.queryByText('섹터 분석 대시보드')).toBeNull();
+    expect(screen.getByText('2,650.00').className).toContain('tabular-nums');
+  });
 });

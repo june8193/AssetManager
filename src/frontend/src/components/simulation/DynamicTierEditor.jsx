@@ -50,7 +50,7 @@ const DynamicTierEditor = ({ tiers = [], onChange }) => {
   };
 
   return (
-    <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-4">
+    <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm space-y-4">
       <div className="flex items-center justify-between border-b border-slate-50 pb-3">
         <h2 className="text-sm font-black text-slate-800 flex items-center gap-2">
           <AlertCircle size={16} className="text-rose-500" />

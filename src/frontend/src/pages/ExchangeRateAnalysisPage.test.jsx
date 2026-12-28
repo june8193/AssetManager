@@ -127,4 +127,24 @@ describe('ExchangeRateAnalysisPage', () => {
     });
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
+
+  it('PageShell·단일 h1 PageHeader와 클린 라이트 토큰을 적용한다', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve(mockExchangeRateResponse),
+    });
+
+    const { container } = render(<ExchangeRateAnalysisPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('29.8%')).toBeInTheDocument();
+    });
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: '환율분석' })).toBeInTheDocument();
+    expect(container.innerHTML).not.toContain('rounded-[2rem]');
+    expect(container.innerHTML).not.toContain('rounded-[2.5rem]');
+    expect(container.innerHTML).not.toContain('shadow-xl');
+  });
 });

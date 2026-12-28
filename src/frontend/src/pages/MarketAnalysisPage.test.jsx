@@ -936,6 +936,23 @@ describe('MarketAnalysisPage', () => {
       expect(within(table).getByText('82.5%')).toBeDefined();
     });
   });
+
+  it('PageShell·단일 h1 PageHeader와 클린 라이트 토큰 및 RebalancingSignalCard 보존을 만족한다', async () => {
+    const { container } = render(
+      <MaskingProvider>
+        <MarketAnalysisPage />
+      </MaskingProvider>
+    );
+
+    await screen.findByTestId('rebalancing-signal-card');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: '지수분석' })).toBeDefined();
+    expect(container.innerHTML).not.toContain('rounded-[2rem]');
+    expect(container.innerHTML).not.toContain('rounded-[2.5rem]');
+    expect(container.innerHTML).not.toContain('shadow-xl');
+  });
 });
 
 

@@ -2,13 +2,14 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Activity,
   RefreshCw,
-  ShieldCheck,
   Flame,
   Shield,
   ArrowUpDown,
   AlertCircle,
 } from 'lucide-react';
 import { useFormatters } from '../hooks/useFormatters';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 import RiskChartsSection from '../components/Risk/RiskChartsSection';
 import AddTickerModal from '../components/Risk/AddTickerModal';
 import { RiskMetricPopoverTrigger } from '../components/Risk/RiskMetricInfo';
@@ -299,54 +300,50 @@ export default function PerformanceAnalysisPage() {
     : null;
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* 상단 헤더 및 기간 선택 */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-blue-600 uppercase tracking-wider mb-1">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Portfolio Implied Volatility</span>
-          </div>
-          <h1 className="text-2xl font-bold text-slate-800 tracking-tight">리스크 관리</h1>
-          <p className="text-xs text-slate-500 mt-1">
+    <PageShell>
+      <PageHeader
+        title="리스크 관리"
+        description={
+          <>
             현재 보유 비중과 유효 종가 공분산 행렬 기반의{' '}
             <span className="font-semibold text-slate-700">포트폴리오 내재 변동성</span>을 3대
             시장 지수와 비교해 진단합니다.
-          </p>
-        </div>
+          </>
+        }
+        actions={
+          <>
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/80">
+              {RISK_PERIODS.map((p) => {
+                const active = selectedPeriod === p.value;
+                return (
+                  <button
+                    key={p.value}
+                    type="button"
+                    onClick={() => setSelectedPeriod(p.value)}
+                    className={`px-3 py-1.5 text-xs rounded-lg transition-all ${
+                      active
+                        ? 'bg-white text-blue-700 shadow-xs font-bold'
+                        : 'text-slate-600 hover:text-slate-900 font-medium'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
-            {RISK_PERIODS.map((p) => {
-              const active = selectedPeriod === p.value;
-              return (
-                <button
-                  key={p.value}
-                  type="button"
-                  onClick={() => setSelectedPeriod(p.value)}
-                  className={`px-3 py-1.5 text-xs rounded-lg transition-all ${
-                    active
-                      ? 'bg-white text-blue-700 shadow-sm font-bold'
-                      : 'text-slate-600 hover:text-slate-900 font-medium'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => fetchVolatility(selectedPeriod, extraTickers, extraTickers.length > 0)}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 hover:text-blue-600 transition-colors disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>새로고침</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => fetchVolatility(selectedPeriod, extraTickers, extraTickers.length > 0)}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200/80 rounded-xl hover:bg-slate-50 hover:text-blue-600 shadow-xs transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>새로고침</span>
+            </button>
+          </>
+        }
+      />
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl flex items-center gap-2 text-sm">
@@ -371,13 +368,13 @@ export default function PerformanceAnalysisPage() {
                 </span>
               </div>
               <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-slate-900 font-mono tracking-tight">
+                <span className="text-3xl font-extrabold text-slate-900 font-mono tabular-nums tracking-tight">
                   {activeAnnVol.toFixed(2)}%
                 </span>
                 {simResult.isModified && (
                   <span
                     data-testid="sim-delta-badge"
-                    className={`px-2 py-0.5 rounded-full text-xs font-mono font-bold ${
+                    className={`px-2 py-0.5 rounded-full text-xs font-mono tabular-nums font-bold ${
                       simResult.deltaVolatilityPctp > 0
                         ? 'bg-rose-50 text-rose-600 border border-rose-200'
                         : simResult.deltaVolatilityPctp < 0
@@ -390,7 +387,7 @@ export default function PerformanceAnalysisPage() {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 mt-2">
+              <p className="text-xs text-slate-500 mt-2 tabular-nums">
                 연율화 표준편차 ({data.period} 기준 · {data.as_of_date})
               </p>
             </div>
@@ -404,10 +401,10 @@ export default function PerformanceAnalysisPage() {
                 </span>
                 <Activity className="w-4 h-4 text-blue-500" />
               </div>
-              <div className="text-3xl font-extrabold text-slate-900 font-mono tracking-tight">
+              <div className="text-3xl font-extrabold text-slate-900 font-mono tabular-nums tracking-tight">
                 ±{activeDailyPct.toFixed(2)}%
               </div>
-              <p className="text-xs text-slate-600 mt-2 font-medium">
+              <p className="text-xs text-slate-600 mt-2 font-medium tabular-nums">
                 원화 체감 폭: 약 ±{formatCurrency(activeDailyKrw)}
               </p>
             </div>
@@ -427,10 +424,10 @@ export default function PerformanceAnalysisPage() {
                   </span>
                 )}
               </div>
-              <div className="text-2xl font-extrabold text-slate-900 tracking-tight">
+              <div className="text-2xl font-extrabold text-slate-900 tracking-tight tabular-nums">
                 S&amp;P 500의 {activeSp500Ratio.toFixed(2)}배
               </div>
-              <p className="text-xs text-slate-500 mt-2">
+              <p className="text-xs text-slate-500 mt-2 tabular-nums">
                 NASDAQ {activeNasdaqRatio.toFixed(2)}배 · KOSPI{' '}
                 {activeKospiRatio.toFixed(2)}배
               </p>
@@ -706,10 +703,10 @@ export default function PerformanceAnalysisPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-auto max-h-[600px]">
               <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200/80">
+                <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200/80">
+                  <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                     <th className="py-3 px-5">종목</th>
                     <th className="py-3 px-4 text-right">
                       <button
@@ -782,7 +779,7 @@ export default function PerformanceAnalysisPage() {
                           </div>
                         </td>
                         <td
-                          className={`py-3.5 px-4 text-right font-mono ${
+                          className={`py-3.5 px-4 text-right font-mono tabular-nums ${
                             asset.is_cash && simResult.isCashShortage
                               ? 'text-rose-600 font-bold'
                               : 'text-slate-700'
@@ -856,10 +853,10 @@ export default function PerformanceAnalysisPage() {
                             </div>
                           )}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-slate-600">
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-600">
                           {asset.sim_weight.toFixed(1)}%
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-slate-700">
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-700">
                           {asset.annualized_volatility.toFixed(2)}%
                         </td>
                         <td className="py-3.5 px-5 text-right">
@@ -875,7 +872,7 @@ export default function PerformanceAnalysisPage() {
                                 }}
                               />
                             </div>
-                            <span className="font-mono font-bold text-slate-800 w-16 text-right">
+                            <span className="font-mono tabular-nums font-bold text-slate-800 w-16 text-right">
                               {asset.sim_volatility_share.toFixed(2)}%
                             </span>
                           </div>
@@ -896,6 +893,6 @@ export default function PerformanceAnalysisPage() {
         onSelectTicker={handleSelectExtraTicker}
         existingTickers={existingTickerSet}
       />
-    </div>
+    </PageShell>
   );
 }

@@ -8,11 +8,19 @@ import {
   Tooltip, Legend, CartesianGrid 
 } from 'recharts';
 import { apiClient, getApiErrorMessage } from '../services/apiClient';
+import { useMasking } from '../contexts/MaskingContext';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 /**
- * 배당 분석 메인 대시보드 페이지 (Variant A 대시보드 구조)
+ * 배당 분석 대시보드 페이지 컴포넌트입니다.
+ *
+ * PageShell · PageHeader 기반 클린 라이트 레이아웃과 모자이크 마스킹을 연동합니다.
+ *
+ * @returns {JSX.Element} 배당 분석 화면
  */
 const DividendAnalysisPage = () => {
+  const { isMasked, maskValue } = useMasking();
   const [summary, setSummary] = useState(null);
   const [stocks, setStocks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -20,6 +28,9 @@ const DividendAnalysisPage = () => {
   const [customPrices, setCustomPrices] = useState({});
 
   const [activeTab, setActiveTab] = useState('주식');
+
+  const formatMaskedMoney = (amount, symbol = '₩') =>
+    isMasked ? maskValue(amount) : `${symbol}${amount.toLocaleString()}`;
 
   const fetchData = async () => {
     setLoading(true);
@@ -58,109 +69,109 @@ const DividendAnalysisPage = () => {
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-slate-500 flex flex-col items-center justify-center min-h-[400px]">
-        <RefreshCw className="animate-spin text-blue-600 mb-3" size={32} />
-        <p className="text-sm font-medium">배당 수령 내역 및 연간 배당률 데이터를 로딩 중입니다...</p>
-      </div>
+      <PageShell>
+        <div className="p-8 text-center text-slate-500 flex flex-col items-center justify-center min-h-[400px]">
+          <RefreshCw className="animate-spin text-blue-600 mb-3" size={32} />
+          <p className="text-sm font-medium">배당 수령 내역 및 연간 배당률 데이터를 로딩 중입니다...</p>
+        </div>
+      </PageShell>
     );
   }
 
   if (error) {
     return (
-      <div className="p-8 text-center text-red-600 flex flex-col items-center justify-center min-h-[400px]">
-        <AlertCircle size={36} className="mb-2" />
-        <p className="font-bold text-lg mb-2">데이터 로딩 오류</p>
-        <p className="text-sm text-slate-600 mb-4">{error}</p>
-        <button 
-          onClick={fetchData}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 transition-colors"
-        >
-          다시 시도
-        </button>
-      </div>
+      <PageShell>
+        <div className="p-8 text-center text-red-600 flex flex-col items-center justify-center min-h-[400px]">
+          <AlertCircle size={36} className="mb-2" />
+          <p className="font-bold text-lg mb-2">데이터 로딩 오류</p>
+          <p className="text-sm text-slate-600 mb-4">{error}</p>
+          <button
+            type="button"
+            onClick={fetchData}
+            className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 transition-colors shadow-xs"
+          >
+            다시 시도
+          </button>
+        </div>
+      </PageShell>
     );
   }
 
   const { total_krw = 0, ytd_krw = 0, avg_yield = 0, monthly_avg = 0, monthly_data = [] } = summary || {};
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* 헤더 */}
-      <div className="flex justify-between items-center border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <DollarSign className="text-blue-600" size={28} />
-            배당 분석 대시보드
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            수령 배당금 추이, 종목별 고유 통화 기준 배당률 및 가상 주가 시뮬레이션
-          </p>
-        </div>
-        <button 
-          onClick={fetchData}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-sm transition-colors"
-        >
-          <RefreshCw size={14} />
-          새로고침
-        </button>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="배당 분석"
+        description="수령 배당금 추이, 종목별 고유 통화 기준 배당률 및 가상 주가 시뮬레이션"
+        actions={
+          <button
+            type="button"
+            onClick={fetchData}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200/80 rounded-xl hover:bg-slate-50 shadow-xs transition-colors"
+          >
+            <RefreshCw size={14} />
+            새로고침
+          </button>
+        }
+      />
 
       {/* 1. 상단 핵심 지표 카드 4종 */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-lg">
-            <DollarSign size={24} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl shrink-0">
+            <DollarSign size={20} />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-slate-500 font-medium">총 누적 배당금 (KRW 환산)</p>
-            <p className="text-xl font-bold text-slate-800">₩{total_krw.toLocaleString()}</p>
+            <p className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">{formatMaskedMoney(total_krw)}</p>
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg">
-            <Calendar size={24} />
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
+            <Calendar size={20} />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-slate-500 font-medium">올해 수령 배당금 (YTD)</p>
-            <p className="text-xl font-bold text-slate-800">₩{ytd_krw.toLocaleString()}</p>
+            <p className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">{formatMaskedMoney(ytd_krw)}</p>
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3 bg-violet-50 text-violet-600 rounded-lg">
-            <TrendingUp size={24} />
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+          <div className="p-3 bg-violet-50 text-violet-600 rounded-xl shrink-0">
+            <TrendingUp size={20} />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <p className="text-xs text-slate-500 font-medium">최근 1년 배당률</p>
-              <span className="text-[10px] text-violet-700 bg-violet-50 font-semibold px-1.5 py-0.5 rounded border border-violet-100">
+              <span className="text-[10px] text-violet-700 bg-violet-50 font-semibold px-1.5 py-0.5 rounded border border-violet-200/70">
                 주식+채권 기준
               </span>
             </div>
-            <p className="text-xl font-bold text-violet-600 mt-0.5">{avg_yield.toFixed(2)}%</p>
+            <p className="text-xl font-bold text-violet-600 tabular-nums mt-0.5">{avg_yield.toFixed(2)}%</p>
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-lg">
-            <BarChart3 size={24} />
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center gap-4">
+          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl shrink-0">
+            <BarChart3 size={20} />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-slate-500 font-medium">월평균 수령액</p>
-            <p className="text-xl font-bold text-slate-800">₩{monthly_avg.toLocaleString()}</p>
+            <p className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">{formatMaskedMoney(monthly_avg)}</p>
           </div>
         </div>
       </div>
 
       {/* 2. 중단 콤보 차트 */}
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+      <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
         <div className="flex justify-between items-center mb-4">
           <div>
-            <h3 className="text-base font-bold text-slate-800">월별 배당 수령액 & 누적 추이</h3>
+            <h2 className="text-base font-bold text-slate-900">월별 배당 수령액 & 누적 추이</h2>
             <p className="text-xs text-slate-500">막대: 당월 수령액 / 꺾은선: 누적 배당금</p>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-1 bg-blue-50 text-blue-600 rounded-full">
+          <span className="text-xs font-semibold px-2.5 py-1 bg-blue-50 text-blue-700 border border-blue-200/70 rounded-full tabular-nums">
             {new Date().getFullYear()}년 기준
           </span>
         </div>
@@ -170,11 +181,22 @@ const DividendAnalysisPage = () => {
               <ComposedChart data={monthly_data} margin={{ top: 10, right: 30, left: 10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="month" tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
-                <YAxis yAxisId="left" tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(v) => `₩${v / 10000}만`} />
-                <YAxis yAxisId="right" orientation="right" tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} tickFormatter={(v) => `₩${v / 10000}만`} />
-                <Tooltip 
-                  formatter={(val) => `₩${val.toLocaleString()}`}
-                  contentStyle={{ borderRadius: '8px', border: '1px solid #e2e8f0' }}
+                <YAxis
+                  yAxisId="left"
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: '#64748b' }}
+                  tickFormatter={(v) => (isMasked ? '***' : `₩${v / 10000}만`)}
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: '#64748b' }}
+                  tickFormatter={(v) => (isMasked ? '***' : `₩${v / 10000}만`)}
+                />
+                <Tooltip
+                  formatter={(val) => (isMasked ? maskValue(val) : `₩${val.toLocaleString()}`)}
+                  contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0' }}
                 />
                 <Legend />
                 <Bar yAxisId="left" dataKey="amount" name="당월 배당금" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={24} />
@@ -190,15 +212,15 @@ const DividendAnalysisPage = () => {
       </div>
 
       {/* 3. 하단 종목별 배당 표 (Inline 가상 주가 입력 시뮬레이터) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div className="p-5 border-b border-slate-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h3 className="text-base font-bold text-slate-800">종목별 배당 수익률 & 가상 주가 시뮬레이터</h3>
+            <h2 className="text-base font-bold text-slate-900">종목별 배당 수익률 & 가상 주가 시뮬레이터</h2>
             <p className="text-xs text-slate-500">가상 주가를 수정하면 즉시 가상 배당률(%)이 실시간으로 재계산됩니다.</p>
           </div>
 
           {/* 카테고리 탭 (주식 / 채권 / 전체 자산) */}
-          <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200">
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200/80">
             {[
               { id: '주식', label: '주식' },
               { id: '채권', label: '채권' },
@@ -206,10 +228,11 @@ const DividendAnalysisPage = () => {
             ].map((tab) => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
                   activeTab === tab.id
-                    ? 'bg-white text-blue-600 shadow-sm'
+                    ? 'bg-white text-blue-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -218,9 +241,9 @@ const DividendAnalysisPage = () => {
             ))}
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
           <table className="w-full text-sm text-left text-slate-600">
-            <thead className="bg-slate-50 text-slate-700 text-xs font-semibold uppercase border-b border-slate-200">
+            <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600 text-xs font-semibold border-b border-slate-200/80">
               <tr>
                 <th className="px-4 py-3">종목명 (티커)</th>
                 <th className="px-4 py-3 text-center">통화</th>
@@ -241,8 +264,8 @@ const DividendAnalysisPage = () => {
                   const ttmAmt = stock.ttm_amount ?? stock.annual_estimate ?? 0;
                   const qty = stock.quantity > 0 ? stock.quantity : 1;
                   const simValuation = inputVal * qty;
-                  const simYield = simValuation > 0 && ttmAmt > 0 
-                    ? ((ttmAmt / simValuation) * 100).toFixed(2) 
+                  const simYield = simValuation > 0 && ttmAmt > 0
+                    ? ((ttmAmt / simValuation) * 100).toFixed(2)
                     : '-';
                   const yieldVal = stock.yield_ttm_current ?? stock.yield_current ?? 0;
 
@@ -257,38 +280,40 @@ const DividendAnalysisPage = () => {
                           {stock.currency}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono">
-                        {stock.current_price > 0 ? `${symbol}${stock.current_price.toLocaleString()}` : '-'}
-                        <span className="block text-xs text-slate-400">
-                          {stock.buy_price > 0 ? `(${symbol}${stock.buy_price.toLocaleString()})` : '(-)'}
+                      <td className="px-4 py-3.5 text-right tabular-nums">
+                        {stock.current_price > 0 ? formatMaskedMoney(stock.current_price, symbol) : '-'}
+                        <span className="block text-xs text-slate-400 tabular-nums">
+                          {stock.buy_price > 0 ? (isMasked ? `(${maskValue(stock.buy_price)})` : `(${symbol}${stock.buy_price.toLocaleString()})`) : '(-)'}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono">
-                        {stock.ytd_amount > 0 ? `${symbol}${stock.ytd_amount.toLocaleString()}` : '-'}
+                      <td className="px-4 py-3.5 text-right tabular-nums">
+                        {stock.ytd_amount > 0 ? formatMaskedMoney(stock.ytd_amount, symbol) : '-'}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono font-medium text-slate-800">
-                        {ttmAmt > 0 ? `${symbol}${ttmAmt.toLocaleString()}` : '-'}
+                      <td className="px-4 py-3.5 text-right tabular-nums font-medium text-slate-800">
+                        {ttmAmt > 0 ? formatMaskedMoney(ttmAmt, symbol) : '-'}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-emerald-600 font-semibold">
+                      <td className="px-4 py-3.5 text-right tabular-nums text-emerald-600 font-semibold">
                         {yieldVal > 0 ? `${yieldVal.toFixed(2)}%` : '-'}
                       </td>
                       <td className="px-4 py-3.5 text-center bg-blue-50/40">
-                        <div className="inline-flex items-center gap-1 border border-blue-200 rounded px-2 py-1 bg-white focus-within:ring-2 focus-within:ring-blue-400">
+                        <div className="inline-flex items-center gap-1 border border-blue-200 rounded-lg px-2 py-1 bg-white focus-within:ring-2 focus-within:ring-blue-400">
                           <span className="text-xs text-slate-400 font-mono">{symbol}</span>
-                          <input 
-                            type="number"
-                            value={inputVal}
+                          <input
+                            type={isMasked ? 'text' : 'number'}
+                            value={isMasked ? '***' : inputVal}
+                            disabled={isMasked}
                             onChange={(e) => handlePriceChange(stock.id, e.target.value)}
-                            className="w-24 text-right font-mono text-xs focus:outline-none"
+                            aria-label={`${stock.name} 가상 주가 입력`}
+                            className="w-24 text-right tabular-nums text-xs focus:outline-none disabled:text-slate-400 disabled:bg-transparent"
                             placeholder="주가 입력"
                           />
                         </div>
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono bg-blue-50/40 text-blue-600 font-bold">
+                      <td className="px-4 py-3.5 text-right tabular-nums bg-blue-50/40 text-blue-700 font-bold">
                         {simYield !== '-' ? `${simYield}%` : '-'}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-slate-700">
-                        {stock.cumulative > 0 ? `${symbol}${stock.cumulative.toLocaleString()}` : '-'}
+                      <td className="px-4 py-3.5 text-right tabular-nums text-slate-700">
+                        {stock.cumulative > 0 ? formatMaskedMoney(stock.cumulative, symbol) : '-'}
                       </td>
                     </tr>
                   );
@@ -304,7 +329,7 @@ const DividendAnalysisPage = () => {
           </table>
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 };
 

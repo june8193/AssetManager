@@ -505,4 +505,24 @@ describe('AssetAllocationSimulationPage - Unit Test', () => {
       expect(screen.queryByText('새 전략 프리셋으로 저장')).toBeNull();
     });
   });
+
+  it('PageShell maxWidth=wide, 단일 h1 PageHeader 및 클린 라이트 토큰을 적용한다', async () => {
+    const { container } = render(
+      <MaskingProvider>
+        <AssetAllocationSimulationPage />
+      </MaskingProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1, name: '자산배분 시뮬레이션' })).toBeDefined();
+    });
+
+    expect(container.firstElementChild.className).toContain('max-w-[1600px]');
+    expect(container.firstElementChild.className).toContain('px-6');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(container.innerHTML).not.toContain('rounded-[2rem]');
+    expect(container.innerHTML).not.toContain('rounded-[2.5rem]');
+    expect(container.innerHTML).not.toContain('shadow-2xl');
+    expect(container.innerHTML).not.toContain('bg-gradient-to-tr');
+  });
 });
