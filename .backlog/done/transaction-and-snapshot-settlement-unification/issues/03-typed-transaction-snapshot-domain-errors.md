@@ -6,7 +6,7 @@
 
 **Blocked by:** `02-be-snapshot-unified-settlement-pipeline`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 잘못된 입력(400), 대상 미존재(404), 도메인 규칙 위반(422) 등이 타입화된 도메인 예외로 구분되어 발생하며, 스냅샷·거래 라우터에 한국어 오류 메시지 부분 문자열 매칭이 남아 있지 않다.
 - [ ] 오류 문구 변경과 무관하게 예외 타입별 HTTP 상태 코드 계약이 일관되게 매핑됨을 검증하는 테스트가 통과한다.

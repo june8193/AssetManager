@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 은행 계좌 계산·저장 경로에도 증권 경로와 동일한 거래 검증, 원장 리플레이 및 기간 필터(`start_date`, `end_date`)가 적용된다.
 - [ ] 통합·증권·은행 3개 저장 진입점이 단일 원자적 저장 파이프라인(현금 자산 조회 → 거래 반영 → 중간 스냅샷 → 프리뷰 → 영속화 → 커밋/롤백)을 공유한다.
