@@ -12,8 +12,9 @@ const MENU_ITEMS = [
   { path: '/', label: '대시보드', icon: LayoutDashboard },
   { path: '/expenses', label: '지출 관리', icon: Receipt },
   { path: '/ratios/check', label: '비중 점검', icon: PieChart },
-  { 
-    label: '시장분석', 
+  {
+    id: 'market',
+    label: '시장분석',
     icon: TrendingUp,
     subItems: [
       { path: '/market/analysis', label: '지수분석' },
@@ -25,16 +26,18 @@ const MENU_ITEMS = [
   },
   { path: '/performance', label: '리스크 관리', icon: ShieldCheck },
   { path: '/dividend', label: '배당 분석', icon: DollarSign },
-  { 
-    label: '시뮬레이션', 
+  {
+    id: 'simulation',
+    label: '시뮬레이션',
     icon: Calculator,
     subItems: [
       { path: '/simulation/asset-allocation', label: '자산배분 시뮬레이션' },
       { path: '/simulation/compound-interest', label: '복리 계산기' }
     ]
   },
-  { 
-    label: 'DB 관리', 
+  {
+    id: 'db',
+    label: 'DB 관리',
     icon: Database,
     adminOnly: true,
     subItems: [
@@ -43,8 +46,9 @@ const MENU_ITEMS = [
       { path: '/db/watchlist-sector', label: '관심종목/섹터 관리' }
     ]
   },
-  { 
-    label: '서버 점검', 
+  {
+    id: 'system',
+    label: '서버 점검',
     icon: Server,
     adminOnly: true,
     subItems: [
@@ -103,7 +107,10 @@ const Sidebar = () => {
   };
 
   return (
-    <div className={`flex flex-col bg-white border-r border-slate-200 transition-all duration-300 ${isOpen ? 'w-64' : 'w-20'} relative z-50`}>
+    <aside
+      aria-label="사이드바"
+      className={`flex flex-col bg-white border-r border-slate-200 transition-all duration-300 ${isOpen ? 'w-64' : 'w-20'} relative z-50`}
+    >
       {/* 토글 버튼 */}
       <button 
         onClick={toggleSidebar}
@@ -137,12 +144,17 @@ const Sidebar = () => {
           const hasSubItems = item.subItems && item.subItems.length > 0;
           const active = isParentActive(item);
           const isExpanded = openMenus[item.label];
+          const isSubmenuVisible = Boolean(isOpen && isExpanded);
+          const submenuId = hasSubItems ? `sidebar-submenu-${item.id}` : undefined;
           
           return (
             <React.Fragment key={item.label}>
               {hasSubItems ? (
                 <button
+                  type="button"
                   onClick={() => toggleMenu(item.label)}
+                  aria-expanded={isSubmenuVisible}
+                  aria-controls={isSubmenuVisible ? submenuId : undefined}
                   className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all w-full text-left ${
                     active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'
                   } ${!isOpen && 'justify-center'}`}
@@ -159,6 +171,7 @@ const Sidebar = () => {
               ) : (
                 <Link
                   to={item.path}
+                  aria-current={active ? 'page' : undefined}
                   className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
                     active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'
                   } ${!isOpen && 'justify-center'}`}
@@ -170,12 +183,13 @@ const Sidebar = () => {
               )}
 
               {/* 하위 메뉴 */}
-              {isOpen && hasSubItems && isExpanded && (
-                <div className="flex flex-col gap-1 ml-4 border-l border-slate-100 pl-2">
+              {hasSubItems && isSubmenuVisible && (
+                <div id={submenuId} className="flex flex-col gap-1 ml-4 border-l border-slate-100 pl-2">
                   {item.subItems.map((subItem) => (
                     <Link
                       key={subItem.path}
                       to={subItem.path}
+                      aria-current={isActive(subItem.path) ? 'page' : undefined}
                       className={`flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
                         isActive(subItem.path) ? 'text-blue-700 bg-blue-50/50' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'
                       }`}
@@ -194,14 +208,17 @@ const Sidebar = () => {
       <div className="p-4 border-t border-slate-200 flex flex-col gap-2">
         {/* 모자이크 모드 토글 */}
         <button
+          type="button"
           onClick={toggleMasking}
+          aria-pressed={isMasked}
+          aria-label="모자이크 모드"
           className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
             isMasked ? 'bg-amber-50 text-amber-700' : 'text-slate-600 hover:bg-slate-50'
           } ${!isOpen && 'justify-center'}`}
-          title={!isOpen ? (isMasked ? "모자이크 해제" : "모자이크 설정") : ""}
+          title={!isOpen ? '모자이크 모드' : ''}
         >
           {isMasked ? <EyeOff size={20} className="flex-shrink-0" /> : <Eye size={20} className="flex-shrink-0" />}
-          {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">{isMasked ? "모자이크 해제" : "모자이크 설정"}</span>}
+          {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">모자이크 모드</span>}
         </button>
 
         {user?.email && isOpen && (
@@ -259,7 +276,7 @@ const Sidebar = () => {
         )}
 
       </div>
-    </div>
+    </aside>
   );
 };
 

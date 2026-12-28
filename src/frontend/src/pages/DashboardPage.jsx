@@ -142,7 +142,7 @@ const DashboardPage = () => {
     : null;
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-8">
+    <div className="max-w-6xl mx-auto px-4 py-8">
       <TaskAlertBanner />
       {/* Top Controls & Alerts */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -552,7 +552,7 @@ const DashboardPage = () => {
           className="mt-6"
         />
       )}
-    </main>
+    </div>
   );
 };
 

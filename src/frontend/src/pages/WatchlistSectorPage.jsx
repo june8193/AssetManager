@@ -221,7 +221,7 @@ const WatchlistSectorPage = () => {
   };
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-8 space-y-8">
+    <div className="max-w-6xl mx-auto px-4 py-8 space-y-8">
       {/* 알림 메시지 배너 */}
       <AnimatePresence>
         {alertMsg.text && (
@@ -603,7 +603,7 @@ const WatchlistSectorPage = () => {
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 };
 

@@ -34,6 +34,13 @@ function parseHtmlTags(htmlText, tagName) {
 }
 
 describe('index.html 폰트 및 외부 리소스 보안 설정', () => {
+  it('HTML 문서 루트 언어가 한국어(lang="ko")로 선언되어 있어야 한다', () => {
+    const htmlTags = parseHtmlTags(readIndexHtml(), 'html');
+
+    expect(htmlTags).toHaveLength(1);
+    expect(htmlTags[0].get('lang')).toBe('ko');
+  });
+
   it('미사용 Material Symbols Outlined 스타일시트가 제거되어 있어야 한다', () => {
     const links = parseHtmlTags(readIndexHtml(), 'link');
 

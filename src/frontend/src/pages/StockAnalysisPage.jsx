@@ -287,7 +287,7 @@ export default function StockAnalysisPage() {
   const currencySymbol = selectedCountry === 'KR' ? '원' : '$';
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-8">
+    <div className="max-w-6xl mx-auto px-4 py-8">
       {/* 1. 상단 타이틀 및 국가 필터 */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
@@ -734,6 +734,6 @@ export default function StockAnalysisPage() {
         </div>
 
       </div>
-    </main>
+    </div>
   );
 }

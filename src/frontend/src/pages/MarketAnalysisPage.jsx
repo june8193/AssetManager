@@ -221,7 +221,7 @@ export default function MarketAnalysisPage() {
   };
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-8">
+    <div className="max-w-6xl mx-auto px-4 py-8">
       {/* 1. 상단 타이틀 */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
@@ -890,6 +890,6 @@ export default function MarketAnalysisPage() {
           )}
         </AnimatePresence>
       )}
-    </main>
+    </div>
   );
 }

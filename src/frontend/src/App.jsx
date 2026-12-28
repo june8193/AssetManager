@@ -92,8 +92,18 @@ function DesktopAppRoutes() {
 
   return (
     <div className="flex h-screen bg-slate-50 text-slate-900 font-sans overflow-hidden">
+      <a
+        href="#main-content"
+        className="visually-hidden fixed left-4 top-4 z-[100] rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+      >
+        본문 바로가기
+      </a>
       <Sidebar />
-      <div className="flex-1 min-w-0 overflow-y-auto">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 min-w-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
+      >
         <Suspense fallback={<RouteLoadingFallback />}>
           <Routes>
             <Route path="/" element={<DashboardPage />} />
@@ -120,7 +130,7 @@ function DesktopAppRoutes() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
-      </div>
+      </main>
     </div>
   );
 }

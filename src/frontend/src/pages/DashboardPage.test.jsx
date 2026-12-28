@@ -78,6 +78,7 @@ describe('DashboardPage', () => {
 
     const refreshButton = await screen.findByRole('button', { name: /새로고침/i });
     expect(refreshButton.textContent).toContain('새로고침');
+    expect(screen.queryByRole('main')).not.toBeInTheDocument();
 
     fireEvent.click(refreshButton);
     await waitFor(() => {

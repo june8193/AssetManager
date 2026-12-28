@@ -115,7 +115,7 @@ const BenchmarkPage = () => {
   }
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-8">
+    <div className="max-w-6xl mx-auto px-4 py-8">
       {/* 상단 타이틀 & 필터 선택 */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
         <div>
@@ -448,7 +448,7 @@ const BenchmarkPage = () => {
         data={data?.[`${selectedPeriod}_comparison`]} 
         className="mt-6"
       />
-    </main>
+    </div>
   );
 };
 

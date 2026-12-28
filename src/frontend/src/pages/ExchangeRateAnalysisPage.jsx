@@ -209,7 +209,7 @@ export default function ExchangeRateAnalysisPage() {
   const summary = analysisData?.summary;
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-8 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
       {/* 1. 상단 타이틀 & 데이터 출처 배지 */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -609,6 +609,6 @@ export default function ExchangeRateAnalysisPage() {
           조회된 환율 데이터가 없습니다.
         </div>
       )}
-    </main>
+    </div>
   );
 }

@@ -21,6 +21,19 @@
   .animate-highlight {
     animation: highlight 1s ease-out;
   }
+
+  /* 스킵 링크 등 포커스(:focus-within)/활성(:active) 시 자동 노출되는 접근성 전용 유틸리티 (sr-only는 :active 해제 미지원) */
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
 }
 
 @keyframes highlight {

@@ -202,5 +202,22 @@ describe('App 적응형 레이아웃 분기', () => {
     expect(await screen.findByRole('navigation', { name: /메인 메뉴/i })).toBeInTheDocument();
     expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
   });
+
+  it('데스크톱 레이아웃에 단일 main 랜드마크와 본문 바로가기 스킵 링크가 존재한다', async () => {
+    window.innerWidth = 1024;
+    window.history.pushState({}, '', '/');
+    render(<App />);
+
+    await screen.findByText('자산 데이터를 분석 중입니다...');
+
+    const mains = screen.getAllByRole('main');
+    expect(mains).toHaveLength(1);
+    expect(mains[0]).toHaveAttribute('id', 'main-content');
+    expect(mains[0]).toHaveAttribute('tabindex', '-1');
+
+    const skipLink = screen.getByRole('link', { name: '본문 바로가기' });
+    expect(skipLink).toHaveAttribute('href', '#main-content');
+    expect(skipLink).toHaveClass('visually-hidden');
+  });
 });
 
