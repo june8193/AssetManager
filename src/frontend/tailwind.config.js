@@ -1,3 +1,13 @@
+const SANS_FONT_STACK = [
+  "Pretendard Variable",
+  "Pretendard",
+  "Inter",
+  "-apple-system",
+  "BlinkMacSystemFont",
+  "system-ui",
+  "sans-serif",
+];
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -57,9 +67,9 @@ export default {
         "on-secondary-fixed": "#0d1c2e"
       },
       fontFamily: {
-        "headline": ["Manrope", "Pretendard Variable", "Pretendard", "Inter", "-apple-system", "BlinkMacSystemFont", "system-ui", "sans-serif"],
-        "body": ["Pretendard Variable", "Pretendard", "Inter", "-apple-system", "BlinkMacSystemFont", "system-ui", "sans-serif"],
-        "label": ["Pretendard Variable", "Pretendard", "Inter", "-apple-system", "BlinkMacSystemFont", "system-ui", "sans-serif"]
+        "headline": ["Manrope", ...SANS_FONT_STACK],
+        "body": SANS_FONT_STACK,
+        "label": SANS_FONT_STACK
       }
     },
   },

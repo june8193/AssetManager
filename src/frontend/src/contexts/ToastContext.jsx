@@ -16,7 +16,7 @@ const TOAST_VARIANTS = {
   success: {
     icon: CheckCircle2,
     iconClass: 'text-emerald-600',
-    containerClass: 'border-emerald-200/80 bg-white text-slate-900',
+    borderClass: 'border-emerald-200/80',
     role: 'status',
     ariaLive: 'polite',
     defaultDuration: 4000,
@@ -24,7 +24,7 @@ const TOAST_VARIANTS = {
   info: {
     icon: Info,
     iconClass: 'text-blue-600',
-    containerClass: 'border-slate-200/80 bg-white text-slate-900',
+    borderClass: 'border-slate-200/80',
     role: 'status',
     ariaLive: 'polite',
     defaultDuration: 4000,
@@ -32,7 +32,7 @@ const TOAST_VARIANTS = {
   warning: {
     icon: AlertTriangle,
     iconClass: 'text-amber-600',
-    containerClass: 'border-amber-200/80 bg-white text-slate-900',
+    borderClass: 'border-amber-200/80',
     role: 'alert',
     ariaLive: 'assertive',
     defaultDuration: 5000,
@@ -40,7 +40,7 @@ const TOAST_VARIANTS = {
   error: {
     icon: AlertCircle,
     iconClass: 'text-rose-600',
-    containerClass: 'border-rose-200/80 bg-white text-slate-900',
+    borderClass: 'border-rose-200/80',
     role: 'alert',
     ariaLive: 'assertive',
     defaultDuration: 6000,
@@ -81,7 +81,7 @@ function ToastItem({ item, onDismiss }) {
           setIsPaused(false);
         }
       }}
-      className={`toast-item pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 shadow-md ${variant.containerClass}`}
+      className={`toast-item pointer-events-auto flex items-start gap-3 rounded-xl border bg-white px-4 py-3 text-slate-900 shadow-md ${variant.borderClass}`}
     >
       <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${variant.iconClass}`} aria-hidden="true" />
       <p className="min-w-0 flex-1 whitespace-pre-line break-words text-sm leading-5 text-slate-800">
@@ -107,36 +107,41 @@ function ToastItem({ item, onDismiss }) {
  */
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
+  const toastsRef = useRef(toasts);
   const viewportRef = useRef(null);
   const previousFocusRef = useRef(null);
 
+  useEffect(() => {
+    toastsRef.current = toasts;
+  }, [toasts]);
+
   const dismissToast = useCallback((id, manual = false) => {
-    setToasts((prev) => {
-      const idx = prev.findIndex((item) => item.id === id);
-      if (idx === -1) return prev;
-      const next = prev.filter((item) => item.id !== id);
+    const current = toastsRef.current;
+    const idx = current.findIndex((item) => item.id === id);
+    if (idx === -1) return;
 
-      if (manual && viewportRef.current) {
-        const active = document.activeElement;
-        const closingEl = viewportRef.current.querySelector(`[data-toast-id="${id}"]`);
-        if (closingEl && active && closingEl.contains(active)) {
-          const fallbackTarget = next[idx] || next[idx - 1];
-          window.queueMicrotask(() => {
-            if (fallbackTarget) {
-              const nextBtn = viewportRef.current?.querySelector(
-                `[data-toast-id="${fallbackTarget.id}"] button[aria-label="알림 닫기"]`
-              );
-              nextBtn?.focus();
-            } else if (previousFocusRef.current?.isConnected) {
-              previousFocusRef.current.focus();
-              previousFocusRef.current = null;
-            }
-          });
-        }
+    const next = current.filter((item) => item.id !== id);
+
+    if (manual && viewportRef.current) {
+      const active = document.activeElement;
+      const closingEl = viewportRef.current.querySelector(`[data-toast-id="${id}"]`);
+      if (closingEl && active && closingEl.contains(active)) {
+        const fallbackTarget = next[idx] || next[idx - 1];
+        window.queueMicrotask(() => {
+          if (fallbackTarget) {
+            const nextBtn = viewportRef.current?.querySelector(
+              `[data-toast-id="${fallbackTarget.id}"] button[aria-label="알림 닫기"]`
+            );
+            nextBtn?.focus();
+          } else if (previousFocusRef.current?.isConnected) {
+            previousFocusRef.current.focus();
+            previousFocusRef.current = null;
+          }
+        });
       }
+    }
 
-      return next;
-    });
+    setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const clearToasts = useCallback(() => {

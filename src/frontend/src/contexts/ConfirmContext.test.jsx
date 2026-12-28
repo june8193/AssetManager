@@ -51,6 +51,8 @@ describe('ConfirmContext', () => {
     expect(dialog.tagName).toBe('DIALOG');
     expect(dialog).toHaveAttribute('open');
     expect(dialog).toHaveAttribute('closedby', 'any');
+    expect(screen.getByRole('heading', { level: 2, name: '변경 저장' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     expect(screen.getByText('계속 진행할까요?')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '진행' }));

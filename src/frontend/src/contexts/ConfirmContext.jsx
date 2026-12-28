@@ -40,42 +40,43 @@ export function ConfirmProvider({ children }) {
   const titleId = useId();
   const messageId = useId();
 
-  const settle = useCallback((result) => {
+  const resolvePending = useCallback((result) => {
     const resolve = resolverRef.current;
+    if (!resolve) return;
     resolverRef.current = null;
-    setRequest(null);
-    if (resolve) {
-      resolve(result);
-    }
+    resolve(result);
   }, []);
+
+  const settle = useCallback(
+    (result) => {
+      setRequest(null);
+      resolvePending(result);
+    },
+    [resolvePending]
+  );
 
   useEffect(() => {
     return () => {
-      if (resolverRef.current) {
-        const resolve = resolverRef.current;
-        resolverRef.current = null;
-        resolve(false);
-      }
+      resolvePending(false);
     };
-  }, []);
+  }, [resolvePending]);
 
-  const confirm = useCallback((options) => {
-    if (resolverRef.current) {
-      const prevResolve = resolverRef.current;
-      resolverRef.current = null;
-      prevResolve(false);
-    }
+  const confirm = useCallback(
+    (options) => {
+      resolvePending(false);
 
-    const normalized =
-      typeof options === 'string'
-        ? { ...DEFAULT_OPTIONS, message: options }
-        : { ...DEFAULT_OPTIONS, ...options };
+      const normalized =
+        typeof options === 'string'
+          ? { ...DEFAULT_OPTIONS, message: options }
+          : { ...DEFAULT_OPTIONS, ...options };
 
-    return new Promise((resolve) => {
-      resolverRef.current = resolve;
-      setRequest(normalized);
-    });
-  }, []);
+      return new Promise((resolve) => {
+        resolverRef.current = resolve;
+        setRequest(normalized);
+      });
+    },
+    [resolvePending]
+  );
 
   const contextValue = useMemo(() => ({ confirm }), [confirm]);
 
@@ -108,12 +109,12 @@ export function ConfirmProvider({ children }) {
                 <Icon className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="min-w-0 flex-1 pt-0.5">
-                <h1
+                <h2
                   id={titleId}
                   className="text-base font-bold tracking-tight text-slate-900"
                 >
                   {request.title}
-                </h1>
+                </h2>
                 {request.message && (
                   <p
                     id={messageId}
