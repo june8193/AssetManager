@@ -328,3 +328,101 @@ def test_legacy_performance_routes_removed(client):
     ]:
         resp = client.request(method, path)
         assert resp.status_code == 404, f"{method} {path} returned {resp.status_code}"
+
+
+@pytest.mark.asyncio
+async def test_risk_service_uses_bulk_valuation_with_fx_priority_and_close_fallback(db_session):
+    """RiskService가 개별 get_current_price 루프 없이 일괄 평가로 환율 우선순위·종가 폴백·시계열 선행 순서를 지킨다."""
+    from src.backend.services.risk_service import RiskService
+
+    today = datetime.date.today()
+    user = User(name="리스크일괄테스터")
+    db_session.add(user)
+    db_session.flush()
+    acc = Account(user_id=user.id, name="통합계좌", provider="키움증권", is_active=True)
+    krw = Asset(ticker="KRW", name="원화예수금", major_category="현금", sub_category="원화예수금", country="KR")
+    usd = Asset(ticker="USD", name="달러예수금", major_category="현금", sub_category="달러예수금", country="US")
+    aapl = Asset(ticker="AAPL", name="Apple Inc.", major_category="주식", sub_category="알파(성장)", country="US")
+    samsung = Asset(ticker="005930", name="삼성전자", major_category="주식", sub_category="코어(지수)", country="KR")
+    db_session.add_all([acc, krw, usd, aapl, samsung])
+    db_session.flush()
+
+    db_session.add_all([
+        Transaction(
+            account_id=acc.id, asset_id=krw.id,
+            transaction_date=today - datetime.timedelta(days=10),
+            type="DEPOSIT", quantity=700_000.0, price=1.0, total_amount=700_000.0, currency="KRW",
+        ),
+        Transaction(
+            account_id=acc.id, asset_id=usd.id,
+            transaction_date=today - datetime.timedelta(days=10),
+            type="DEPOSIT", quantity=2000.0, price=1.0, total_amount=2000.0, currency="USD",
+        ),
+        Transaction(
+            account_id=acc.id, asset_id=aapl.id,
+            transaction_date=today - datetime.timedelta(days=5),
+            type="BUY", quantity=5.0, price=200.0, total_amount=1000.0, currency="USD",
+        ),
+        Transaction(
+            account_id=acc.id, asset_id=samsung.id,
+            transaction_date=today - datetime.timedelta(days=5),
+            type="BUY", quantity=10.0, price=70_000.0, total_amount=700_000.0, currency="KRW",
+        ),
+        ExchangeRate(date=today - datetime.timedelta(days=1), currency="USD", rate=1380.0),
+        HistoricalPrice(ticker="AAPL", price_date=today - datetime.timedelta(days=2), close_price=210.0),
+        HistoricalPrice(ticker="005930", price_date=today - datetime.timedelta(days=2), close_price=72_000.0),
+    ])
+    db_session.commit()
+
+    call_log: list[str] = []
+
+    class _OrderSpyAdapter(FakeMarketAdapter):
+        async def get_historical_prices(self, ticker: str, start_date, end_date):
+            if ticker in ("AAPL", "005930"):
+                call_log.append(f"hist:{ticker}")
+            return await super().get_historical_prices(ticker, start_date, end_date)
+
+        async def get_current_prices(self, tickers: list[str]):
+            call_log.append(f"bulk:{','.join(sorted(tickers))}")
+            # AAPL 0.0 부분 실패, 005930 정상 응답
+            results = []
+            for t in tickers:
+                if t == "AAPL":
+                    results.append({"stock_code": t, "current_price": 0.0, "change_rate": 0.0})
+                else:
+                    results.append({"stock_code": t, "current_price": 75_000.0, "change_rate": 0.0})
+            return results
+
+    adapter = _OrderSpyAdapter()
+    adapter.set_exchange_rate(1500.0, "USD", "KRW")
+    adapter.set_historical_prices("^GSPC", _build_trading_series(5000.0, [0.01, -0.01, 0.005], today))
+    adapter.set_historical_prices("^IXIC", _build_trading_series(16000.0, [0.01, -0.01, 0.005], today))
+    adapter.set_historical_prices("^KS11", _build_trading_series(2600.0, [0.01, -0.01, 0.005], today))
+
+    provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
+    # 개별 get_current_price가 호출되면 즉시 실패시켜 일괄 조회만 허용
+    async def _forbid_single(*args, **kwargs):
+        raise AssertionError("RiskService는 개별 get_current_price를 호출하면 안 됩니다")
+
+    provider.get_current_price = _forbid_single
+    # 장중 상태로 만들어 현재가 어댑터 호출과 부분 실패(0.0) → 종가 폴백 경로를 모두 검증
+    from unittest.mock import patch
+
+    service = RiskService(db=db_session, provider=provider)
+    with patch.object(provider.calendar, "is_kr_market_open", return_value=True), \
+         patch.object(provider.calendar, "is_us_market_open", return_value=True):
+        diag = await service.get_volatility_diagnosis(period="1M")
+
+    # 시계열 동기화(hist:*)가 현재가 조회(bulk:*)보다 먼저 실행되어야 함
+    first_bulk_idx = next(idx for idx, item in enumerate(call_log) if item.startswith("bulk:"))
+    assert all(not item.startswith("hist:") for item in call_log[first_bulk_idx:])
+
+    # USD 현금 1,000 * 1380 = 1,380,000
+    # AAPL 5 * 210(직전 종가 폴백) * 1380 = 1,449,000
+    # 005930 10 * 75,000 = 750,000
+    # 합계: 3,579,000
+    assert diag["total_valuation_krw"] == pytest.approx(3_579_000.0)
+    aapl_entry = next(a for a in diag["assets"] if a["ticker"] == "AAPL")
+    assert aapl_entry["valuation_krw"] == pytest.approx(5.0 * 210.0 * 1380.0)
+    sam_entry = next(a for a in diag["assets"] if a["ticker"] == "005930")
+    assert sam_entry["valuation_krw"] == pytest.approx(750_000.0)

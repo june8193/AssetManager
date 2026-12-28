@@ -4,7 +4,7 @@ from typing import List, Optional, Dict, Any
 from datetime import date, timedelta
 from sqlalchemy.orm import Session, joinedload
 
-from ..models import Account, Asset, Transaction, AccountSnapshot, ExchangeRate, HistoricalPrice
+from ..models import Account, Asset, Transaction, AccountSnapshot, ExchangeRate
 from ..schemas import (
     TransactionSchema,
     SnapshotPreviewSchema,
@@ -21,11 +21,9 @@ from ..schemas import (
     SnapshotRecalculateResponse,
     SnapshotRecalculateItemDiff,
 )
-from ..market import MarketDataProvider
-from ..market.cache import HistoricalPriceCache
-from .dashboard_service import DashboardService
+from ..market import MarketDataProvider, create_default_market_provider
 from .ledger_engine import LedgerEngine, LedgerState
-from .portfolio_valuation import PortfolioValuation, QTY_EPSILON
+from .portfolio_valuation import DEFAULT_USD_KRW_RATE, PortfolioValuation
 from .transaction_service import TransactionService
 
 
@@ -41,9 +39,9 @@ class SnapshotEngine:
             provider (Optional[MarketDataProvider]): 마켓 데이터 프로바이더 (생략 시 기본 생성).
         """
         self.db = db
-        self.dashboard_service = DashboardService(db, provider=provider)
+        self.provider = provider or create_default_market_provider(db)
         self.transaction_service = TransactionService(db)
-        self.valuation = PortfolioValuation(db, provider=self.dashboard_service.provider)
+        self.valuation = PortfolioValuation(db, provider=self.provider)
 
     async def _calculate_non_cash_valuation(
         self,
@@ -64,7 +62,6 @@ class SnapshotEngine:
             exchange_rate=exchange_rate,
             include_cash=False,
             is_current=True,
-            price_fetcher=self.dashboard_service.get_current_prices,
         )
         return val_result.total_valuation_krw
 
@@ -80,36 +77,16 @@ class SnapshotEngine:
         account = self.db.query(Account).filter(Account.id == account_id).first()
         if not account:
             return 0.0
-        holding_tickers = sorted({
-            ticker
-            for ticker, qty in projected_state.holdings.items()
-            if qty > QTY_EPSILON and ticker in asset_by_ticker
-        })
-        price_map = (
-            await self.dashboard_service.get_current_prices(holding_tickers)
-            if holding_tickers
-            else {}
-        )
-        val_result = PortfolioValuation.build_result_from_states(
+        val_result = await self.valuation.evaluate_states(
             accounts=[account],
             states_by_account={account.id: projected_state},
             asset_by_ticker=asset_by_ticker,
             as_of=as_of,
             exchange_rate=float(exchange_rate),
-            price_map=price_map,
             include_cash=False,
+            is_current=True,
         )
         return val_result.total_valuation_krw
-
-    def _get_usd_rate_as_of(self, target_date: date, default_rate: Optional[float] = None) -> float:
-        """특정 일자 이하의 가장 최근 USD/KRW 환율을 조회합니다 (Forward-fill)."""
-        usd_rate_row = (
-            self.db.query(ExchangeRate)
-            .filter(ExchangeRate.date <= target_date, ExchangeRate.currency == "USD")
-            .order_by(ExchangeRate.date.desc())
-            .first()
-        )
-        return usd_rate_row.rate if usd_rate_row else (default_rate or 1350.0)
 
     def _create_transaction_from_schema(
         self,
@@ -206,7 +183,6 @@ class SnapshotEngine:
         val_result = await self.valuation.evaluate(
             exchange_rate=exchange_rate,
             is_current=True,
-            price_fetcher=self.dashboard_service.get_current_prices,
         )
 
         previews = []
@@ -607,10 +583,8 @@ class SnapshotEngine:
         if not active_accounts:
             return []
 
-        all_assets = self.db.query(Asset).all()
-        non_cash_tickers = [a.ticker for a in all_assets if a.major_category != "현금" and a.ticker not in ("KRW", "USD")]
-        price_cache = HistoricalPriceCache(self.db)
         intermediate_snapshots: List[AccountSnapshot] = []
+        default_fx = exchange_rate if exchange_rate is not None else DEFAULT_USD_KRW_RATE
 
         for target_date in target_dates:
             # 멱등성을 위해 target_date의 기존 스냅샷 정리
@@ -618,17 +592,11 @@ class SnapshotEngine:
                 AccountSnapshot.snapshot_date == target_date
             ).delete(synchronize_session=False)
 
-            # target_date 기준 USD 환율 조회 (Forward-fill)
-            current_usd_rate = self._get_usd_rate_as_of(target_date, exchange_rate)
-            price_map = {
-                ticker: (price_cache.get_last_known_price(ticker, before_date=target_date) or 0.0)
-                for ticker in non_cash_tickers
-            }
             val_result = self.valuation.evaluate_sync(
                 as_of=target_date,
-                exchange_rate=current_usd_rate,
-                price_map=price_map,
+                default_exchange_rate=default_fx,
             )
+            current_usd_rate = val_result.exchange_rate
 
             for acc in active_accounts:
                 acc_val = val_result.by_account.get(acc.id)
@@ -831,8 +799,7 @@ class SnapshotEngine:
             raise ValueError("데이터베이스에서 KRW 자산을 찾을 수 없습니다.")
 
         try:
-            latest_rate_obj = self.db.query(ExchangeRate).order_by(ExchangeRate.date.desc()).first()
-            latest_rate = latest_rate_obj.rate if latest_rate_obj else 1350.0
+            latest_rate = self.valuation.resolve_exchange_rate_sync(req.snapshot_date)
 
             self._process_bank_accounts(req.accounts, krw_asset.id)
             self.db.flush()
@@ -979,7 +946,7 @@ class SnapshotEngine:
                     new_period_deposit = snap.period_deposit or 0.0
                     new_period_profit = snap.total_profit or 0.0
                 else:
-                    current_usd_rate = self._get_usd_rate_as_of(end_date)
+                    current_usd_rate = self.valuation.resolve_exchange_rate_sync(end_date)
                     if acc.account_type == "BANK":
                         new_period_deposit, new_period_profit = self._calculate_bank_period_metrics(
                             period_txs, usd_rate=current_usd_rate

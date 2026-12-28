@@ -267,7 +267,7 @@ def test_get_daily_stats(db_session):
     assert s01["roi"] == 0.0
 
 
-def test_get_dashboard_summary_cumulative_stats(db_session, monkeypatch):
+def test_get_dashboard_summary_cumulative_stats(db_session):
     """대시보드 요약 정보 조회 시 실시간 누적 성과 통계가 올바르게 계산되는지 검증합니다."""
     # 1. 기본 데이터 설정
     user = User(name="Test User")
@@ -339,16 +339,10 @@ def test_get_dashboard_summary_cumulative_stats(db_session, monkeypatch):
     ))
     db_session.commit()
 
-    service = DashboardService(db_session)
-
-    # get_current_prices 모킹하여 TEST 주식 단가를 200.0으로 설정 -> 평가액 2000.0
-    async def mock_get_current_prices(self, tickers, *args, **kwargs):
-        return {"TEST": 200.0, "KRW": 1.0}
-    
-    monkeypatch.setattr(DashboardService, "get_current_prices", mock_get_current_prices)
+    service = _make_dashboard_service(db_session, prices={"TEST": 200.0})
 
     # 4. 검증
-    summary = asyncio.run(service.get_dashboard_summary())
+    summary = asyncio.run(service.get_dashboard_summary(force_update=True))
 
     # 실시간 총 자산 (주식 10 * 200 = 2000원, 현금 2000 - BUY(2000) = 0원 => 총 2000원)
     assert summary["total_valuation_krw"] == 2000.0
@@ -372,7 +366,18 @@ def test_get_dashboard_summary_cumulative_stats(db_session, monkeypatch):
     assert summary["profit_ratio"] == 20.0
 
 
-def test_get_dashboard_summary_latest_price_date(db_session, monkeypatch):
+def _make_dashboard_service(db_session, prices: dict[str, float] | None = None) -> DashboardService:
+    """FakeMarketAdapter 기반의 격리된 DashboardService 인스턴스를 생성합니다."""
+    from src.backend.market import FakeMarketAdapter, MarketDataProvider
+
+    adapter = FakeMarketAdapter()
+    if prices:
+        adapter.set_current_prices(prices)
+    provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
+    return DashboardService(db_session, provider=provider)
+
+
+def test_get_dashboard_summary_latest_price_date(db_session):
     """대시보드 요약 정보 조회 시 가장 최신의 주가 기준일이 포함되는지 테스트합니다."""
     from src.backend.models import HistoricalPrice
 
@@ -389,12 +394,7 @@ def test_get_dashboard_summary_latest_price_date(db_session, monkeypatch):
     db_session.add(acc)
     db_session.commit()
 
-    service = DashboardService(db_session)
-
-    # get_current_prices 및 get_holdings 등을 적절히 빈값으로 모킹
-    async def mock_get_current_prices(self, tickers, *args, **kwargs):
-        return {}
-    monkeypatch.setattr(DashboardService, "get_current_prices", mock_get_current_prices)
+    service = _make_dashboard_service(db_session)
 
     # 3. 검증: get_dashboard_summary()의 결과에 latest_price_date가 있어야 함
     summary = asyncio.run(service.get_dashboard_summary())
@@ -402,7 +402,7 @@ def test_get_dashboard_summary_latest_price_date(db_session, monkeypatch):
     assert summary["latest_price_date"].startswith("2026-06-06")
 
 
-def test_get_dashboard_summary_with_pending_deposit_and_withdraw(db_session, monkeypatch):
+def test_get_dashboard_summary_with_pending_deposit_and_withdraw(db_session):
     """마지막 스냅샷 이후 발생한 입금(DEPOSIT) 및 출금(WITHDRAW)이 누적원금에 반영되어 누적수익이 왜곡되지 않는지 검증합니다."""
     # 1. 사용자 및 계좌 설정
     user = User(name="Test User")
@@ -441,17 +441,12 @@ def test_get_dashboard_summary_with_pending_deposit_and_withdraw(db_session, mon
     ))
     db_session.commit()
 
-    # 모킹: 현재가
-    async def mock_get_current_prices(self, tickers, *args, **kwargs):
-        return {"KRW": 1.0}
-    monkeypatch.setattr(DashboardService, "get_current_prices", mock_get_current_prices)
-
     # 4. 검증: 입금 500,000원 발생 시
     # 실시간 자산: 500,000원 (LedgerEngine 기준 cash_krw = 500,000)
     # 스냅샷 원금: 1,000,000 + 미반영 입금 500,000 = 총 누적원금 1,500,000
     # 기초자산: 0 (1,200,000 - 1,000,000 - 200,000 = 0)
     # 만약 원금에 미반영 입금 500,000이 합산되지 않으면 total_profit이 왜곡됨.
-    service = DashboardService(db_session)
+    service = _make_dashboard_service(db_session)
     summary = asyncio.run(service.get_dashboard_summary())
 
     assert summary["total_contribution"] == 1500000.0
@@ -463,7 +458,7 @@ def test_get_dashboard_summary_with_pending_deposit_and_withdraw(db_session, mon
     assert summary["total_contribution"] == 1500000.0
 
 
-def test_get_dashboard_summary_with_foreign_pending_deposit(db_session, monkeypatch):
+def test_get_dashboard_summary_with_foreign_pending_deposit(db_session):
     """외화(USD) 입금이 발생했을 때 실시간 환율을 적용하여 누적원금에 가산되는지 검증합니다."""
     user = User(name="Test User")
     db_session.add(user)
@@ -501,12 +496,12 @@ def test_get_dashboard_summary_with_foreign_pending_deposit(db_session, monkeypa
     ))
     db_session.commit()
 
-    async def mock_get_current_prices(self, tickers, *args, **kwargs):
-        return {"USD": 1.0}
-    monkeypatch.setattr(DashboardService, "get_current_prices", mock_get_current_prices)
-    monkeypatch.setattr(DashboardService, "get_latest_exchange_rate", lambda self: {"rate": 1300.0, "date": datetime.date(2024, 1, 5)})
+    from src.backend.models import ExchangeRate
 
-    service = DashboardService(db_session)
+    db_session.add(ExchangeRate(date=datetime.date(2024, 1, 5), currency="USD", rate=1300.0))
+    db_session.commit()
+
+    service = _make_dashboard_service(db_session)
     summary = asyncio.run(service.get_dashboard_summary())
 
     # 스냅샷 원금 1,000,000 + USD 100 * 1300 (130,000) = 1,130,000원

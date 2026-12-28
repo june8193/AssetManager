@@ -262,3 +262,115 @@ async def test_snapshot_engine_integrity_warnings(db_session, seed_snapshot_data
     assert len(res_bank.integrity_warnings) >= 1
     assert any("기간 수익" in w for w in res_bank.integrity_warnings)
 
+
+@pytest.mark.asyncio
+async def test_snapshot_engine_decoupled_from_dashboard_and_uses_injected_provider(
+    db_session, seed_snapshot_data, spy_market_adapter
+):
+    """SnapshotEngine이 DashboardService를 인스턴스화하지 않고 주입된 provider와 PortfolioValuation을 사용한다."""
+    from datetime import timedelta
+    from unittest.mock import patch
+    from src.backend.market import MarketDataProvider
+    from src.backend.models import HistoricalPrice
+    from src.backend.services.dashboard_service import DashboardService
+
+    snap_date = date(2026, 8, 1)
+    # 삼성전자 10주 @ 70,000 매수 (현금 300,000 남음)
+    db_session.add_all([
+        Transaction(
+            account_id=201,
+            asset_id=303,
+            transaction_date=date(2026, 7, 10),
+            type="BUY",
+            quantity=10.0,
+            price=70_000.0,
+            total_amount=700_000.0,
+            currency="KRW",
+        ),
+        HistoricalPrice(ticker="005930", price_date=snap_date - timedelta(days=1), close_price=75_000.0),
+    ])
+    db_session.commit()
+
+    adapter = spy_market_adapter()
+    # 현재가 실패(0.0) 시 직전 유효 종가(75,000)로 폴백되어야 함
+    adapter.set_current_price("005930", 0.0)
+    provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
+
+    with patch.object(DashboardService, "__init__", side_effect=AssertionError("DashboardService는 인스턴스화되면 안 됩니다")):
+        engine = SnapshotEngine(db_session, provider=provider)
+        assert not hasattr(engine, "dashboard_service")
+
+        with patch.object(provider.calendar, "is_kr_market_open", return_value=True):
+            previews = await engine.preview(snapshot_date=snap_date, exchange_rate=1350.0)
+            calc_res = await engine.calculate_brokerage(
+                BrokerageCalculateRequest(
+                    account_id=201,
+                    snapshot_date=snap_date,
+                    new_transactions=[],
+                    current_krw=300_000.0,
+                    current_usd=0.0,
+                    exchange_rate=1350.0,
+                )
+            )
+
+    brokerage_preview = next(p for p in previews if p.account_id == 201)
+    # 현금 300,000 + 삼성전자 10 * 75,000(종가 폴백) = 1,050,000
+    assert brokerage_preview.total_valuation == pytest.approx(1_050_000.0)
+    assert calc_res.total_valuation == pytest.approx(1_050_000.0)
+    assert adapter.current_price_calls == [["005930"], ["005930"]]
+
+
+@pytest.mark.asyncio
+async def test_snapshot_engine_save_unified_intermediate_uses_valuation_sync_fallback(
+    db_session, seed_snapshot_data, spy_market_adapter
+):
+    """중간 날짜 연속 스냅샷이 PortfolioValuation.evaluate_sync로 기준일 환율 및 직전 유효 종가를 해석한다."""
+    from src.backend.market import MarketDataProvider
+    from src.backend.models import HistoricalPrice
+
+    t_last = date(2026, 7, 10)
+    t_mid = date(2026, 7, 11)
+    t_today = date(2026, 7, 12)
+
+    db_session.add_all([
+        AccountSnapshot(
+            account_id=201, snapshot_date=t_last, period_deposit=0.0, total_valuation=1_000_000.0, total_profit=0.0,
+        ),
+        AccountSnapshot(
+            account_id=202, snapshot_date=t_last, period_deposit=0.0, total_valuation=500_000.0, total_profit=0.0,
+        ),
+        Transaction(
+            account_id=201, asset_id=303, transaction_date=t_last,
+            type="BUY", quantity=10.0, price=70_000.0, total_amount=700_000.0, currency="KRW",
+        ),
+        Transaction(
+            account_id=201, asset_id=302, transaction_date=t_last,
+            type="DEPOSIT", quantity=100.0, price=1.0, total_amount=100.0, currency="USD",
+        ),
+        ExchangeRate(date=t_last, currency="USD", rate=1400.0),
+        ExchangeRate(date=t_mid, currency="USD", rate=0.0),  # 비유효 환율 무시
+        HistoricalPrice(ticker="005930", price_date=t_last, close_price=72_000.0),
+        HistoricalPrice(ticker="005930", price_date=t_mid, close_price=-1.0),  # 센티널 무시
+    ])
+    db_session.commit()
+
+    adapter = spy_market_adapter()
+    adapter.set_current_price("005930", 73_000.0)
+    provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
+    engine = SnapshotEngine(db_session, provider=provider)
+
+    req = UnifiedSaveRequest(
+        snapshot_date=t_today,
+        exchange_rate=1450.0,
+        brokerage_accounts=[
+            BrokerageSaveAccountRequest(account_id=201, new_transactions=[], diff_krw=0.0, diff_usd=0.0)
+        ],
+        bank_accounts=[
+            BankSaveAccountRequest(account_id=202, new_transactions=[], total_valuation=500_000.0)
+        ],
+    )
+    saved = await engine.save_unified(req)
+    mid_brok = next(s for s in saved if s.account_id == 201 and s.snapshot_date == t_mid)
+    # 현금 KRW 300,000 + USD 100 * 1400 (140,000) + 삼성 10 * 72,000 (720,000) = 1,160,000
+    assert mid_brok.total_valuation == pytest.approx(1_160_000.0)
+

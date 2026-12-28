@@ -89,6 +89,16 @@ class CategoryValuation:
 
 
 @dataclass
+class ExchangeRateInfo:
+    """해석된 USD/KRW 환율과 출처 메타데이터."""
+
+    rate: float
+    date: datetime.date
+    created_at: datetime.datetime
+    currency: str = DEFAULT_FX_CURRENCY
+
+
+@dataclass
 class PortfolioValuationResult:
     """일괄 포트폴리오 평가 결과."""
 
@@ -100,6 +110,7 @@ class PortfolioValuationResult:
     by_account: Dict[int, AccountValuation]
     by_ticker: Dict[str, TickerValuation]
     by_category: Dict[str, CategoryValuation]
+    exchange_rate_info: Optional[ExchangeRateInfo] = None
 
 
 class PortfolioValuation:
@@ -275,16 +286,16 @@ class PortfolioValuation:
 
         return resolved
 
-    def _query_db_exchange_rate(self, target_date: datetime.date) -> Optional[float]:
-        """기준일 이하(date <= target_date)의 가장 최근 유효 USD/KRW 환율을 DB에서 조회합니다.
+    def _query_db_exchange_rate_row(self, target_date: datetime.date) -> Optional[ExchangeRate]:
+        """기준일 이하(date <= target_date)의 가장 최근 유효 USD/KRW 환율 레코드를 DB에서 조회합니다.
 
         Args:
             target_date (datetime.date): 조회 기준일
 
         Returns:
-            Optional[float]: 유효 환율 또는 미존재 시 None
+            Optional[ExchangeRate]: 유효 환율 레코드 또는 미존재 시 None
         """
-        row = (
+        return (
             self.db.query(ExchangeRate)
             .filter(
                 ExchangeRate.currency == DEFAULT_FX_CURRENCY,
@@ -294,17 +305,38 @@ class PortfolioValuation:
             .order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc())
             .first()
         )
+
+    def _query_db_exchange_rate(self, target_date: datetime.date) -> Optional[float]:
+        """기준일 이하(date <= target_date)의 가장 최근 유효 USD/KRW 환율을 DB에서 조회합니다.
+
+        Args:
+            target_date (datetime.date): 조회 기준일
+
+        Returns:
+            Optional[float]: 유효 환율 또는 미존재 시 None
+        """
+        row = self._query_db_exchange_rate_row(target_date)
         return float(row.rate) if row else None
 
-    async def _resolve_exchange_rate(
+    @staticmethod
+    def _exchange_rate_info_from_row(row: ExchangeRate) -> ExchangeRateInfo:
+        """DB ExchangeRate 레코드를 ExchangeRateInfo 메타데이터로 변환합니다."""
+        return ExchangeRateInfo(
+            rate=float(row.rate),
+            date=row.date,
+            created_at=row.created_at or datetime.datetime.now(),
+            currency=row.currency,
+        )
+
+    async def _resolve_exchange_rate_info(
         self,
         target_date: datetime.date,
         use_current_price: bool,
         allow_fx_fallback: bool,
         default_exchange_rate: float,
         force_update: bool,
-    ) -> float:
-        """기준일 USD/KRW 환율을 DB 우선 → 선택적 프로바이더 폴백 → 기본값 순서로 해석합니다.
+    ) -> ExchangeRateInfo:
+        """기준일 USD/KRW 환율과 출처 메타데이터를 DB 우선 → 프로바이더 → 기본값 순으로 해석합니다.
 
         Args:
             target_date (datetime.date): 평가 기준일
@@ -314,12 +346,12 @@ class PortfolioValuation:
             force_update (bool): 캐시 무시 및 프로바이더 우선 조회 여부
 
         Returns:
-            float: 해석된 USD/KRW 환율
+            ExchangeRateInfo: 해석된 환율과 출처 메타데이터
         """
         if not force_update:
-            db_rate = self._query_db_exchange_rate(target_date)
-            if db_rate is not None:
-                return db_rate
+            db_row = self._query_db_exchange_rate_row(target_date)
+            if db_row is not None:
+                return self._exchange_rate_info_from_row(db_row)
 
         if allow_fx_fallback:
             provider_target_date = None if use_current_price else target_date
@@ -331,7 +363,12 @@ class PortfolioValuation:
                     force_update=force_update,
                 )
                 if fetched is not None and fetched > 0.0:
-                    return float(fetched)
+                    return ExchangeRateInfo(
+                        rate=float(fetched),
+                        date=target_date,
+                        created_at=datetime.datetime.now(),
+                        currency=DEFAULT_FX_CURRENCY,
+                    )
             except Exception as exc:
                 logger.warning(
                     "기준일(%s) USD/KRW 환율 조회 실패, DB/기본값(%s)으로 폴백합니다: %s",
@@ -341,11 +378,16 @@ class PortfolioValuation:
                 )
 
         if force_update:
-            db_rate = self._query_db_exchange_rate(target_date)
-            if db_rate is not None:
-                return db_rate
+            db_row = self._query_db_exchange_rate_row(target_date)
+            if db_row is not None:
+                return self._exchange_rate_info_from_row(db_row)
 
-        return float(default_exchange_rate)
+        return ExchangeRateInfo(
+            rate=float(default_exchange_rate),
+            date=target_date,
+            created_at=datetime.datetime.now(),
+            currency=DEFAULT_FX_CURRENCY,
+        )
 
     def _load_accounts_states_and_assets(
         self,
@@ -379,6 +421,7 @@ class PortfolioValuation:
         price_map: Dict[str, float],
         include_cash: bool = True,
         require_cash_asset: bool = False,
+        exchange_rate_info: Optional[ExchangeRateInfo] = None,
     ) -> PortfolioValuationResult:
         """조회된 원장 상태와 시세·환율 맵으로부터 계좌별·티커별·카테고리별 평가 결과를 조립합니다."""
         krw_asset = asset_by_ticker.get("KRW")
@@ -515,7 +558,25 @@ class PortfolioValuation:
             by_account=by_account,
             by_ticker=by_ticker,
             by_category=by_category,
+            exchange_rate_info=exchange_rate_info,
         )
+
+    def resolve_exchange_rate_sync(
+        self,
+        target_date: datetime.date,
+        default_exchange_rate: float = DEFAULT_USD_KRW_RATE,
+    ) -> float:
+        """기준일 이하 DB 유효 USD/KRW 환율을 동기 조회하고 없으면 기본 환율을 반환합니다.
+
+        Args:
+            target_date (datetime.date): 조회 기준일
+            default_exchange_rate (float): 유효 DB 환율 부재 시 반환할 기본 환율
+
+        Returns:
+            float: 해석된 USD/KRW 환율
+        """
+        db_rate = self._query_db_exchange_rate(target_date)
+        return db_rate if db_rate is not None else float(default_exchange_rate)
 
     def evaluate_sync(
         self,
@@ -533,11 +594,11 @@ class PortfolioValuation:
             as_of=as_of,
             account_id=account_id,
         )
-        if exchange_rate is not None:
-            resolved_rate = float(exchange_rate)
-        else:
-            db_rate = self._query_db_exchange_rate(effective_date)
-            resolved_rate = db_rate if db_rate is not None else float(default_exchange_rate)
+        resolved_rate = (
+            float(exchange_rate)
+            if exchange_rate is not None
+            else self.resolve_exchange_rate_sync(effective_date, default_exchange_rate)
+        )
 
         if price_map is None:
             holding_tickers = self._collect_non_cash_holding_tickers(
@@ -557,6 +618,90 @@ class PortfolioValuation:
             price_map=resolved_prices,
             include_cash=include_cash,
             require_cash_asset=require_cash_asset,
+        )
+
+    async def evaluate_states(
+        self,
+        accounts: List[Account],
+        states_by_account: Dict[int, LedgerState],
+        asset_by_ticker: Dict[str, Asset],
+        as_of: Optional[datetime.date] = None,
+        exchange_rate: Optional[float] = None,
+        price_map: Optional[Dict[str, float]] = None,
+        force_update: bool = False,
+        include_cash: bool = True,
+        is_current: Optional[bool] = None,
+        require_cash_asset: bool = False,
+        price_fetcher: Optional[Callable[[List[str]], Awaitable[Dict[str, float]]]] = None,
+        allow_fx_fallback: bool = True,
+        default_exchange_rate: float = DEFAULT_USD_KRW_RATE,
+    ) -> PortfolioValuationResult:
+        """이미 산출된 원장 상태에 대해 환율·시세 해석(종가 폴백 포함)과 평가를 수행합니다.
+
+        Args:
+            accounts (List[Account]): 평가 대상 계좌 목록
+            states_by_account (Dict[int, LedgerState]): 계좌별 원장 상태(또는 시뮬레이션 상태)
+            asset_by_ticker (Dict[str, Asset]): 티커별 자산 마스터 맵
+            as_of (Optional[datetime.date]): 평가 기준일 (None이면 현재 시점)
+            exchange_rate (Optional[float]): 명시적 USD/KRW 환율 (생략 시 기준일 DB 우선→선택적 프로바이더→기본값)
+            price_map (Optional[Dict[str, float]]): 명시적 티커->가격 맵 (생략 시 일괄 조회 및 종가 폴백)
+            force_update (bool): 시세·환율 강제 갱신 여부
+            include_cash (bool): 현금 자산 포함 여부
+            is_current (Optional[bool]): 현재가 조회 모드 강제 여부 (기본값: as_of is None)
+            require_cash_asset (bool): Asset 마스터에 현금(KRW/USD)이 등록된 경우에만 현금을 평가에 포함할지 여부
+            price_fetcher (Optional[Callable[[List[str]], Awaitable[Dict[str, float]]]]): 사용자 정의 비동기 시세 조회기
+            allow_fx_fallback (bool): DB 환율 부재 시 실시간 프로바이더 폴백 허용 여부 (기본값: True)
+            default_exchange_rate (float): DB 및 프로바이더 환율 조회 실패 시 사용할 기본 USD/KRW 환율
+
+        Returns:
+            PortfolioValuationResult: 통합 포트폴리오 평가 결과
+        """
+        effective_date = as_of or datetime.date.today()
+        use_current_price = (as_of is None) if is_current is None else is_current
+
+        if exchange_rate is None:
+            resolved_rate_info = await self._resolve_exchange_rate_info(
+                target_date=effective_date,
+                use_current_price=use_current_price,
+                allow_fx_fallback=allow_fx_fallback,
+                default_exchange_rate=default_exchange_rate,
+                force_update=force_update,
+            )
+            resolved_rate = resolved_rate_info.rate
+        else:
+            resolved_rate = float(exchange_rate)
+            resolved_rate_info = ExchangeRateInfo(
+                rate=resolved_rate,
+                date=effective_date,
+                created_at=datetime.datetime.now(),
+                currency=DEFAULT_FX_CURRENCY,
+            )
+
+        resolved_prices = price_map
+        if resolved_prices is None:
+            holding_tickers = self._collect_non_cash_holding_tickers(
+                states_by_account,
+                asset_by_ticker,
+            )
+            resolved_prices = await self._resolve_holding_prices(
+                holding_tickers=holding_tickers,
+                asset_by_ticker=asset_by_ticker,
+                effective_date=effective_date,
+                use_current_price=use_current_price,
+                force_update=force_update,
+                price_fetcher=price_fetcher,
+            )
+
+        return self.build_result_from_states(
+            accounts=accounts,
+            states_by_account=states_by_account,
+            asset_by_ticker=asset_by_ticker,
+            as_of=effective_date,
+            exchange_rate=resolved_rate,
+            price_map=resolved_prices,
+            include_cash=include_cash,
+            require_cash_asset=require_cash_asset,
+            exchange_rate_info=resolved_rate_info,
         )
 
     async def evaluate(
@@ -591,46 +736,22 @@ class PortfolioValuation:
         Returns:
             PortfolioValuationResult: 통합 포트폴리오 평가 결과
         """
-        effective_date = as_of or datetime.date.today()
-        use_current_price = (as_of is None) if is_current is None else is_current
-
         accounts, states_by_account, asset_by_ticker = self._load_accounts_states_and_assets(
             as_of=as_of,
             account_id=account_id,
         )
-
-        resolved_rate = exchange_rate
-        if resolved_rate is None:
-            resolved_rate = await self._resolve_exchange_rate(
-                target_date=effective_date,
-                use_current_price=use_current_price,
-                allow_fx_fallback=allow_fx_fallback,
-                default_exchange_rate=default_exchange_rate,
-                force_update=force_update,
-            )
-
-        resolved_prices = price_map
-        if resolved_prices is None:
-            holding_tickers = self._collect_non_cash_holding_tickers(
-                states_by_account,
-                asset_by_ticker,
-            )
-            resolved_prices = await self._resolve_holding_prices(
-                holding_tickers=holding_tickers,
-                asset_by_ticker=asset_by_ticker,
-                effective_date=effective_date,
-                use_current_price=use_current_price,
-                force_update=force_update,
-                price_fetcher=price_fetcher,
-            )
-
-        return self.build_result_from_states(
+        return await self.evaluate_states(
             accounts=accounts,
             states_by_account=states_by_account,
             asset_by_ticker=asset_by_ticker,
-            as_of=effective_date,
-            exchange_rate=float(resolved_rate),
-            price_map=resolved_prices,
+            as_of=as_of,
+            exchange_rate=exchange_rate,
+            price_map=price_map,
+            force_update=force_update,
             include_cash=include_cash,
+            is_current=is_current,
             require_cash_asset=require_cash_asset,
+            price_fetcher=price_fetcher,
+            allow_fx_fallback=allow_fx_fallback,
+            default_exchange_rate=default_exchange_rate,
         )

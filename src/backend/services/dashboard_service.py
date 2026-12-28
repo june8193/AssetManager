@@ -217,27 +217,20 @@ class DashboardService:
                 - total_valuation_krw (float): 총 평가액
                 - exchange_rate (Dict): 적용 환율 정보
         """
-        holdings = self.get_holdings()
-        exchange_info = self.get_latest_exchange_rate()
-        if exchange_info.pop("_is_fallback", False):
-            usd_rate = await self.provider.get_effective_exchange_rate(
-                sell_currency="USD",
-                buy_currency="KRW",
-                default_rate=1350.0,
-            )
-            exchange_info["rate"] = usd_rate
-        else:
-            usd_rate = exchange_info['rate']
-        
-        # 보유 자산들의 유니크 티커 목록
-        tickers = list({h['asset'].ticker for h in holdings})
-        prices = await self.get_current_prices(tickers, force_update=force_update)
-
-        valuation_result = PortfolioValuation(self.db, provider=self.provider).evaluate_sync(
-            exchange_rate=usd_rate,
-            price_map=prices,
+        valuation_result = await PortfolioValuation(self.db, provider=self.provider).evaluate(
+            is_current=True,
+            force_update=force_update,
             require_cash_asset=True,
+            allow_fx_fallback=True,
         )
+        usd_rate = valuation_result.exchange_rate
+        fx_info = valuation_result.exchange_rate_info
+        exchange_info = {
+            "rate": usd_rate,
+            "date": fx_info.date if fx_info else valuation_result.as_of,
+            "created_at": fx_info.created_at if fx_info else datetime.datetime.now(),
+            "currency": fx_info.currency if fx_info else "USD",
+        }
 
         account_summaries = []
         for acc_val in valuation_result.by_account.values():

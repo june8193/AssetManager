@@ -10,8 +10,8 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from src.backend.market import MarketDataProvider
-from src.backend.models import Asset, ExchangeRate, HistoricalPrice, Stock, Watchlist
-from src.backend.services.portfolio_valuation import PortfolioValuation
+from src.backend.models import Asset, Stock, Watchlist
+from src.backend.services.portfolio_valuation import PortfolioValuation, PortfolioValuationResult
 from src.backend.services.timeseries_metrics import compute_drawdown_series_from_returns
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,6 @@ BENCHMARK_DEFINITIONS: Dict[str, Dict[str, str]] = {
 }
 
 TRADING_DAYS_PER_YEAR: float = 252.0
-DEFAULT_USD_KRW_RATE: float = 1350.0
 
 
 def _compute_daily_returns(prices: List[Dict[str, Any]]) -> Dict[datetime.date, float]:
@@ -98,58 +97,6 @@ class RiskService:
         self.db = db
         self.provider = provider
         self.valuation = PortfolioValuation(db, provider=provider)
-
-    async def _resolve_exchange_rate(self, target_date: datetime.date) -> float:
-        """USD/KRW 기준 환율을 조회합니다.
-
-        Args:
-            target_date: 환율 조회 기준일.
-
-        Returns:
-            원화 대비 달러 환율 (조회 실패 시 기본값 반환).
-        """
-        db_rate = (
-            self.db.query(ExchangeRate)
-            .filter(ExchangeRate.currency == "USD", ExchangeRate.date <= target_date)
-            .order_by(ExchangeRate.date.desc(), ExchangeRate.id.desc())
-            .first()
-        )
-        if db_rate and db_rate.rate > 0:
-            return float(db_rate.rate)
-
-        try:
-            fetched = await self.provider.get_exchange_rate("USD", "KRW", target_date=target_date)
-            if fetched and fetched > 0:
-                return float(fetched)
-        except Exception as exc:
-            logger.warning("기준 환율 조회 실패로 기본값(%s) 사용: %s", DEFAULT_USD_KRW_RATE, exc)
-        return DEFAULT_USD_KRW_RATE
-
-    async def _resolve_current_price(self, ticker: str, country: str) -> float:
-        """현재가 또는 최근 유효 종가(close_price > 0)를 조회합니다.
-
-        Args:
-            ticker: 종목 코드 또는 티커.
-            country: 국가 코드 (``KR`` 또는 ``US``).
-
-        Returns:
-            유효 현재가 또는 최근 종가 (미존재 시 0.0).
-        """
-        try:
-            price_info = await self.provider.get_current_price(ticker, country=country)
-            current = float(price_info.get("current_price") or 0.0)
-            if current > 0.0:
-                return current
-        except Exception as exc:
-            logger.warning("현재가 조회 실패(%s), DB 종가로 폴백합니다: %s", ticker, exc)
-
-        fallback = (
-            self.db.query(HistoricalPrice)
-            .filter(HistoricalPrice.ticker == ticker, HistoricalPrice.close_price > 0.0)
-            .order_by(HistoricalPrice.price_date.desc())
-            .first()
-        )
-        return float(fallback.close_price) if fallback else 0.0
 
     async def _resolve_extra_asset_meta(
         self,
@@ -225,27 +172,26 @@ class RiskService:
 
     async def _build_asset_entries(
         self,
-        today: datetime.date,
-        usd_krw_rate: float,
+        val_result: PortfolioValuationResult,
+        asset_map: Dict[str, Asset],
         extra_tickers: Optional[List[str]],
     ) -> List[Dict[str, Any]]:
-        """원장 보유 종목, 현금 버킷, 추가 편입 종목의 기본 메타데이터 목록을 구성합니다.
+        """일괄 평가 결과와 추가 편입 종목의 메타데이터·원화 평가액 목록을 구성합니다.
 
         Args:
-            today: 기준 일자.
-            usd_krw_rate: USD/KRW 환율.
+            val_result: ``PortfolioValuation.evaluate`` 일괄 평가 결과.
+            asset_map: 티커별 자산 마스터 맵.
             extra_tickers: 시뮬레이션 편입 테스트 티커 목록.
 
         Returns:
             현금(인덱스 0) + 보유 종목 + 추가 편입 종목 딕셔너리 리스트.
         """
-        val_result = self.valuation.evaluate_sync(as_of=today, exchange_rate=usd_krw_rate, price_map={})
+        usd_krw_rate = float(val_result.exchange_rate)
         cash_total_krw = max(
             0.0,
             float(val_result.cash_balances["KRW"]) + float(val_result.cash_balances["USD"]) * usd_krw_rate,
         )
 
-        asset_map: Dict[str, Asset] = {a.ticker: a for a in self.db.query(Asset).all()}
         entries: List[Dict[str, Any]] = [
             {
                 "ticker": "CASH",
@@ -273,7 +219,7 @@ class RiskService:
                     "is_cash": False,
                     "is_added": False,
                     "qty": float(tv.quantity),
-                    "valuation_krw": 0.0,
+                    "valuation_krw": float(tv.valuation_krw),
                 }
             )
 
@@ -428,32 +374,38 @@ class RiskService:
         """
         today = datetime.date.today()
         start_date = today - datetime.timedelta(days=PERIOD_DAYS_MAP.get(period, 365))
-        usd_krw_rate = await self._resolve_exchange_rate(today)
-        asset_entries = await self._build_asset_entries(today, usd_krw_rate, extra_tickers)
-
-        # 현재가 조회가 휴일 날짜로 HistoricalPrice를 덮어쓰는 부작용을 막기 위해 시계열을 먼저 동기화
+        asset_map: Dict[str, Asset] = {a.ticker: a for a in self.db.query(Asset).all()}
         asset_returns_by_ticker: Dict[str, Dict[datetime.date, float]] = {"CASH": {}}
-        held_price_map: Dict[str, float] = {}
-        for entry in asset_entries:
-            if entry["is_cash"]:
-                continue
-            ticker = entry["ticker"]
-            asset_returns_by_ticker[ticker] = await self._fetch_returns_map(
-                ticker=ticker, start_date=start_date, end_date=today, country=entry["country"]
-            )
-            if not entry["is_added"] and entry["qty"] > 0:
-                held_price_map[ticker] = await self._resolve_current_price(ticker, country=entry["country"])
 
-        if held_price_map:
-            held_val = self.valuation.evaluate_sync(
-                as_of=today,
-                exchange_rate=usd_krw_rate,
-                price_map=held_price_map,
-                include_cash=False,
+        async def _sync_returns_and_fetch_prices(tickers: List[str]) -> Dict[str, float]:
+            # 현재가 조회가 휴일 날짜로 HistoricalPrice를 덮어쓰는 부작용을 막기 위해 시계열을 먼저 동기화
+            country_map: Dict[str, str] = {}
+            for ticker in tickers:
+                asset = asset_map.get(ticker)
+                country = asset.country if asset and asset.country else self.provider.resolve_country(ticker)
+                country_map[ticker] = country
+                asset_returns_by_ticker[ticker] = await self._fetch_returns_map(
+                    ticker=ticker, start_date=start_date, end_date=today, country=country
+                )
+            return await self.provider.get_prices_on_date_bulk(
+                tickers=tickers,
+                target_date=None,
+                country_map=country_map,
             )
-            for entry in asset_entries:
-                if not entry["is_cash"] and not entry["is_added"] and entry["ticker"] in held_val.by_ticker:
-                    entry["valuation_krw"] = float(held_val.by_ticker[entry["ticker"]].valuation_krw)
+
+        val_result = await self.valuation.evaluate(
+            as_of=today,
+            is_current=True,
+            allow_fx_fallback=True,
+            price_fetcher=_sync_returns_and_fetch_prices,
+        )
+        asset_entries = await self._build_asset_entries(val_result, asset_map, extra_tickers)
+
+        for entry in asset_entries:
+            if not entry["is_cash"] and entry["ticker"] not in asset_returns_by_ticker:
+                asset_returns_by_ticker[entry["ticker"]] = await self._fetch_returns_map(
+                    ticker=entry["ticker"], start_date=start_date, end_date=today, country=entry["country"]
+                )
 
         benchmark_returns_by_key: Dict[str, Dict[datetime.date, float]] = {
             key: await self._fetch_returns_map(

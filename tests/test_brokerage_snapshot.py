@@ -1,6 +1,7 @@
 import pytest
 import datetime
-from unittest.mock import patch, AsyncMock
+from contextlib import contextmanager
+from unittest.mock import patch
 from src.backend.models import Account, Asset, Transaction, AccountSnapshot, ExchangeRate
 from src.backend.services.dashboard_service import DashboardService
 from src.backend.schemas import BrokerageCalculateRequest, TransactionSchema, BrokerageSaveRequest, BrokerageSaveAccountRequest
@@ -391,6 +392,20 @@ def test_get_account_cash_balance_api_not_found(client):
     assert response.status_code == 404
 
 
+@contextmanager
+def _patch_snapshot_prices(db_session, prices: dict[str, float]):
+    """SnapshotEngine이 사용하는 기본 MarketDataProvider를 FakeMarketAdapter 기반으로 패치합니다."""
+    from src.backend.market import FakeMarketAdapter, MarketDataProvider
+
+    adapter = FakeMarketAdapter()
+    adapter.set_current_prices(prices)
+    provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
+    with patch("src.backend.services.snapshot_engine.create_default_market_provider", return_value=provider), \
+         patch.object(provider.calendar, "is_kr_market_open", return_value=True), \
+         patch.object(provider.calendar, "is_us_market_open", return_value=True):
+        yield provider
+
+
 @pytest.mark.asyncio
 async def test_calculate_brokerage_snapshot_total_valuation(db_session, setup_assets):
     """증권 스냅샷 계산 시 비현금 자산 평가액과 원화/달러 예수금이 합산된 total_valuation이 반환되는지 검증합니다."""
@@ -421,9 +436,7 @@ async def test_calculate_brokerage_snapshot_total_valuation(db_session, setup_as
         exchange_rate=1300.0
     )
 
-    with patch.object(DashboardService, "get_current_prices", new_callable=AsyncMock) as mock_prices:
-        mock_prices.return_value = {"005930": 70000.0}
-
+    with _patch_snapshot_prices(db_session, {"005930": 70000.0}):
         res = await calculate_brokerage_snapshot(req, db_session)
 
         # 비현금 자산: 10주 * 70,000 = 700,000원
@@ -527,8 +540,7 @@ async def test_calculate_brokerage_snapshot_replays_full_transaction_types(db_se
         exchange_rate=1350.0,
     )
 
-    with patch.object(DashboardService, "get_current_prices", new_callable=AsyncMock) as mock_prices:
-        mock_prices.return_value = {"005930": 70000.0, "AAPL": 220.0}
+    with _patch_snapshot_prices(db_session, {"005930": 70000.0, "AAPL": 220.0}):
         res = await calculate_brokerage_snapshot(req, db_session)
 
     assert res.theoretical_krw == pytest.approx(640960.0)
@@ -609,8 +621,7 @@ async def test_calculate_brokerage_snapshot_projects_new_buy_and_sell_valuation(
         exchange_rate=1350.0,
     )
 
-    with patch.object(DashboardService, "get_current_prices", new_callable=AsyncMock) as mock_prices:
-        mock_prices.return_value = {"005930": 80000.0, "000660": 160000.0, "AAPL": 210.0}
+    with _patch_snapshot_prices(db_session, {"005930": 80000.0, "000660": 160000.0, "AAPL": 210.0}):
         res = await calculate_brokerage_snapshot(req, db_session)
 
     assert res.theoretical_krw == pytest.approx(1620000.0)
@@ -708,8 +719,7 @@ async def test_save_unified_preserves_full_brokerage_transactions_and_matches_ca
         exchange_rate=1350.0,
     )
 
-    with patch.object(DashboardService, "get_current_prices", new_callable=AsyncMock) as mock_prices:
-        mock_prices.return_value = {"005930": 72000.0, "AAPL": 210.0}
+    with _patch_snapshot_prices(db_session, {"005930": 72000.0, "AAPL": 210.0}):
         calc_res = await calculate_brokerage_snapshot(calc_req, db_session)
 
         save_req = UnifiedSaveRequest(
