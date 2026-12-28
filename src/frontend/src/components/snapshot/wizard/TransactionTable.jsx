@@ -104,7 +104,7 @@ export const TransactionTable = ({
             {/* 타 계좌발 연동 이체 입금 내역 (읽기 전용) */}
             {incomingTransfers.map((tx, idx) => (
               <tr key={`incoming-${idx}`} className="bg-purple-50/40 text-slate-700 hover:bg-purple-50/60 border-l-4 border-purple-400">
-                <td className="px-3 py-3 font-mono">{tx.date || tx.transaction_date || inputDate}</td>
+                <td className="px-3 py-3 font-mono">{tx.transaction_date || inputDate}</td>
                 <td className="px-3 py-3">
                   <div className="flex items-center gap-1">
                     <span className="font-semibold text-purple-900">{tx.source_account_name}</span>
@@ -119,7 +119,7 @@ export const TransactionTable = ({
                   </span>
                 </td>
                 <td className="px-3 py-3 text-right font-mono font-semibold text-purple-900">
-                  {formatWithCommas(tx.amount || tx.total_amount || 0)}원
+                  {formatWithCommas(tx.total_amount || 0)}원
                 </td>
                 <td className="px-3 py-3 text-purple-700 truncate max-w-[150px]" title={tx.memo}>
                   {tx.memo || '-'}
@@ -141,8 +141,8 @@ export const TransactionTable = ({
                   <td className="px-2 py-2">
                     <input
                       type="date"
-                      value={tx.date || inputDate}
-                      onChange={(e) => onUpdateTx?.(accId, idx, 'date', e.target.value)}
+                      value={tx.transaction_date || inputDate}
+                      onChange={(e) => onUpdateTx?.(accId, idx, 'transaction_date', e.target.value)}
                       className="w-full px-2 py-1 text-xs border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
                     />
                   </td>
@@ -179,13 +179,7 @@ export const TransactionTable = ({
                     <div className="flex gap-1">
                       <select
                         value={tx.type}
-                        onChange={(e) => {
-                          const newType = e.target.value;
-                          onUpdateTx?.(accId, idx, 'type', newType);
-                          if (newType === 'TRANSFER') {
-                            onUpdateTx?.(accId, idx, 'currency', 'KRW');
-                          }
-                        }}
+                        onChange={(e) => onUpdateTx?.(accId, idx, 'type', e.target.value)}
                         className="w-full px-2 py-1 text-xs border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 focus:border-blue-500 bg-white font-medium"
                       >
                         <option value="DEPOSIT">입금</option>
@@ -212,10 +206,10 @@ export const TransactionTable = ({
                       <input
                         type="text"
                         placeholder="금액"
-                        value={formatWithCommas(tx.amount)}
+                        value={formatWithCommas(tx.total_amount ?? '')}
                         onChange={(e) => {
                           const raw = e.target.value.replace(/[^0-9.]/g, '');
-                          onUpdateTx?.(accId, idx, 'amount', raw);
+                          onUpdateTx?.(accId, idx, 'total_amount', raw);
                         }}
                         className="w-full pl-2 pr-6 py-1 text-xs text-right border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 focus:border-blue-500 font-mono font-medium"
                       />

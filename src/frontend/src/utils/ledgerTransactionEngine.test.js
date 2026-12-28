@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
+  TRANSACTION_TYPES,
+  findAssetById,
+  getExchangeDisplayMeta,
+  isUsdToKrwExchangePair,
   createInitialDraftRow,
   createInlineEditRow,
   applyTransactionFieldChange,
@@ -290,7 +294,131 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (type/account/금액 �
     expect(afterInterestTotal.total_amount).toBe('12000');
   });
 
-  it('TRANSACTION_TYPE_OPTIONS에서 DIVIDEND를 제거하고 INTEREST는 배당/이자 공용 옵션으로 제공한다', () => {
+  it('USD→KRW 환전은 도착 수량(₩) ÷ 환율로 지불 총액($, 소수점 2자리 반올림)을 계산하고 target_asset_id 변경 시에도 재계산한다', () => {
+    const usdToKrwRow = {
+      account_id: 1,
+      asset_id: 30, // USD
+      target_asset_id: 20, // KRW
+      type: 'EXCHANGE',
+      quantity: '135,000',
+      price: '1,350',
+      total_amount: '0',
+      currency: 'USD',
+    };
+
+    expect(isUsdToKrwExchangePair(findAssetById(mockAssets, 30), findAssetById(mockAssets, 20))).toBe(true);
+    expect(isUsdToKrwExchangePair(findAssetById(mockAssets, 20), findAssetById(mockAssets, 30))).toBe(false);
+    expect(getExchangeDisplayMeta(usdToKrwRow, mockAssets)).toEqual({
+      srcAsset: findAssetById(mockAssets, 30),
+      targetAsset: findAssetById(mockAssets, 20),
+      srcCurrency: 'USD',
+      targetCurrency: 'KRW',
+      operator: '÷',
+      targetTicker: 'KRW',
+    });
+    expect(
+      getExchangeDisplayMeta({ ...usdToKrwRow, asset_id: 20, target_asset_id: 30, currency: 'KRW' }, mockAssets)
+    ).toEqual({
+      srcAsset: findAssetById(mockAssets, 20),
+      targetAsset: findAssetById(mockAssets, 30),
+      srcCurrency: 'KRW',
+      targetCurrency: 'USD',
+      operator: '×',
+      targetTicker: 'USD',
+    });
+
+    const afterQty = applyTransactionFieldChange(usdToKrwRow, 'quantity', '135000', context);
+    expect(afterQty.total_amount).toBe('100');
+
+    const afterOddQty = applyTransactionFieldChange(afterQty, 'quantity', '100000', context);
+    expect(afterOddQty.total_amount).toBe('74.07');
+
+    // 출발 통화를 KRW→USD로 전환하면 곱셈으로 즉시 재계산
+    const switchedToKrwSrc = applyTransactionFieldChange(afterQty, 'asset_id', '20', context);
+    expect(switchedToKrwSrc.asset_id).toBe('20');
+    expect(switchedToKrwSrc.target_asset_id).toBe(30);
+    expect(switchedToKrwSrc.currency).toBe('KRW');
+    expect(switchedToKrwSrc.total_amount).toBe('182250000');
+
+    // target_asset_id를 KRW로 변경해도 재계산
+    const krwToUsdRow = {
+      ...usdToKrwRow,
+      asset_id: 20,
+      target_asset_id: 30,
+      quantity: '100',
+      price: '1350',
+      currency: 'KRW',
+      total_amount: '135000',
+    };
+    const afterTargetChange = applyTransactionFieldChange(krwToUsdRow, 'target_asset_id', '30', context);
+    expect(afterTargetChange.total_amount).toBe('135000');
+    const afterSwitchToUsd = applyTransactionFieldChange(krwToUsdRow, 'asset_id', '30', context);
+    expect(afterSwitchToUsd.target_asset_id).toBe(20);
+    expect(afterSwitchToUsd.total_amount).toBe('0.07');
+  });
+
+  it('USD 현금 행에서 TRANSFER로 전환하거나 TRANSFER 상태에서 USD 자산을 선택하면 KRW 자산·통화로 강제 고정한다', () => {
+    const usdRow = {
+      account_id: 1,
+      target_account_id: null,
+      asset_id: 30, // USD
+      type: 'DEPOSIT',
+      quantity: '100',
+      price: '1',
+      total_amount: '100',
+      currency: 'USD',
+    };
+
+    const toTransfer = applyTransactionFieldChange(usdRow, 'type', 'TRANSFER', context);
+    expect(toTransfer.asset_id).toBe(20); // KRW
+    expect(toTransfer.currency).toBe('KRW');
+    expect(toTransfer.target_account_id).toBe(2);
+    expect(toTransfer.quantity).toBe('100');
+    expect(toTransfer.price).toBe('1');
+
+    // TRANSFER 상태에서 USD 자산 선택 또는 통화 직접 변경을 시도해도 KRW 고정 유지
+    const tryUsdOnTransfer = applyTransactionFieldChange(toTransfer, 'asset_id', '30', context);
+    expect(tryUsdOnTransfer.asset_id).toBe(20);
+    expect(tryUsdOnTransfer.currency).toBe('KRW');
+
+    const tryUsdCurrencyOnTransfer = applyTransactionFieldChange(toTransfer, 'currency', 'USD', context);
+    expect(tryUsdCurrencyOnTransfer.asset_id).toBe(20);
+    expect(tryUsdCurrencyOnTransfer.currency).toBe('KRW');
+
+    // 직접 직렬화 시에도 TRANSFER는 KRW 자산 ID 및 KRW 통화로 고정
+    const serialized = serializeTransactionPayload(
+      {
+        account_id: '1',
+        target_account_id: '2',
+        asset_id: '30', // 외화 USD를 직접 넘겨도 KRW로 보정
+        transaction_date: '2026-08-05',
+        type: 'TRANSFER',
+        total_amount: '50,000',
+        currency: 'USD',
+      },
+      mockAssets
+    );
+    expect(serialized.asset_id).toBe(20);
+    expect(serialized.currency).toBe('KRW');
+    expect(serialized.quantity).toBe(50000);
+    expect(serialized.price).toBe(1);
+
+    // 자산 미지정 은행 계좌 모드에서는 INTEREST/TAX 폼 상태도 현금(quantity=total, price=1)으로 일관 유지
+    const bankInterest = applyTransactionFieldChange(
+      { account_id: 1, asset_id: 0, type: 'DEPOSIT', total_amount: '5000', quantity: '5000', price: '1', currency: 'KRW' },
+      'type',
+      'INTEREST',
+      { accounts: mockAccounts, assets: [], treatMissingAssetAsCash: true }
+    );
+    expect(bankInterest.quantity).toBe('5000');
+    expect(bankInterest.price).toBe('1');
+  });
+
+  it('TRANSACTION_TYPES와 TRANSACTION_TYPE_OPTIONS에서 유령 유형(DIVIDEND, FEE)이 제거되어 있다', () => {
+    expect(Object.keys(TRANSACTION_TYPES)).not.toContain('DIVIDEND');
+    expect(Object.keys(TRANSACTION_TYPES)).not.toContain('FEE');
+    expect(Object.values(TRANSACTION_TYPES)).not.toContain('DIVIDEND');
+    expect(Object.values(TRANSACTION_TYPES)).not.toContain('FEE');
     const values = TRANSACTION_TYPE_OPTIONS.map((o) => o.value);
     expect(values).not.toContain('DIVIDEND');
     expect(values).not.toContain('FEE');
@@ -309,11 +437,12 @@ describe('ledgerTransactionEngine - 필드 연쇄 전이 (type/account/금액 �
     }
   });
 
-  it('getAllowedAssetsForType는 거래 유형에 따라 허용 자산(현금/비현금/전체)을 필터링한다', () => {
-    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'TRANSFER', 'EXCHANGE', 'CASH_ADJUSTMENT']) {
+  it('getAllowedAssetsForType는 거래 유형에 따라 허용 자산(TRANSFER는 KRW 전용, 나머지 현금형은 현금, 투자형은 비현금, 공용형은 전체)을 필터링한다', () => {
+    for (const cashType of ['DEPOSIT', 'WITHDRAW', 'EXCHANGE', 'CASH_ADJUSTMENT']) {
       const allowed = getAllowedAssetsForType(cashType, mockAssets);
       expect(allowed.map((a) => a.id)).toEqual([20, 30]);
     }
+    expect(getAllowedAssetsForType('TRANSFER', mockAssets).map((a) => a.id)).toEqual([20]);
     for (const investType of ['BUY', 'SELL']) {
       const allowed = getAllowedAssetsForType(investType, mockAssets);
       expect(allowed.map((a) => a.id)).toEqual([10, 40]);

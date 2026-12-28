@@ -172,7 +172,7 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
     // 신규 거래 추가
     act(() => {
       result.current.addTx(2);
-      result.current.updateTx(2, 0, 'amount', '500,000');
+      result.current.updateTx(2, 0, 'total_amount', '500,000');
       result.current.updateTx(2, 0, 'type', 'DEPOSIT');
     });
 
@@ -427,7 +427,7 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
     });
     act(() => {
       result.current.updateTx(2, 0, 'type', 'TRANSFER');
-      result.current.updateTx(2, 0, 'amount', '500,000');
+      result.current.updateTx(2, 0, 'total_amount', '500,000');
       result.current.updateTx(2, 0, 'target_account_id', 1);
     });
 
@@ -488,7 +488,7 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
     act(() => {
       result.current.addTx(2);
       result.current.updateTx(2, 0, 'type', 'TRANSFER');
-      result.current.updateTx(2, 0, 'amount', '300,000');
+      result.current.updateTx(2, 0, 'total_amount', '300,000');
       result.current.updateTx(2, 0, 'target_account_id', null);
     });
 
@@ -499,7 +499,7 @@ describe('useSnapshotWizardEngine 훅 테스트 (은행 우선 순서)', () => {
 
     expect(calcRes).toEqual({
       ok: false,
-      message: expect.stringContaining('도착 계좌를 선택해주세요'),
+      message: expect.stringContaining('도착 계좌를 올바르게 선택해주세요'),
     });
     expect(snapshotService.calculateBank).not.toHaveBeenCalled();
   });
@@ -571,7 +571,7 @@ describe('useSnapshotWizardEngine - Fake 어댑터 기반 원자적 무효화 �
 
     act(() => {
       result.current.updateTx(2, 0, 'type', 'TRANSFER');
-      result.current.updateTx(2, 0, 'amount', '200,000');
+      result.current.updateTx(2, 0, 'total_amount', '200,000');
       result.current.updateTx(2, 0, 'target_account_id', 1);
     });
     expect(result.current.accountsFormData[1].isConfirmed).toBe(false);
@@ -757,7 +757,7 @@ describe('useSnapshotWizardEngine - Fake 어댑터 기반 원자적 무효화 �
     });
     expect(result.current.accountsFormData[1].newTransactions[0]).toMatchObject({
       currency: 'USD',
-      amount: '300.5',
+      total_amount: '300.5',
     });
 
     // 2번째 거래: EXCHANGE (KRW -> USD)

@@ -436,6 +436,7 @@ describe('TransactionsTab', () => {
     fireEvent.change(priceInput, { target: { value: '1,300' } });
 
     expect(totalInput.value).toBe('650,000');
+    expect(screen.getByTestId('draft-subrow-exchange-0').textContent).toContain('500 USD × @ 1,300 = 650,000 KRW');
   });
 
   it('거래 목록 테이블에서 환전(EXCHANGE) 거래 항목이 [출발자산 ➔ 도착자산] 형식과 환율로 표시되어야 한다', async () => {
@@ -2101,6 +2102,89 @@ describe('TransactionsTab', () => {
       expect(
         screen.getByTestId('transactions-list-table').querySelectorAll('colgroup col')[1].style.width
       ).toBe('240px');
+    });
+  });
+
+  describe('단일 거래 도메인 규칙 회귀 (USD→KRW 환전 나눗셈 및 TRANSFER KRW 고정)', () => {
+    const domainAssets = [
+      { id: 1, ticker: 'KRW', name: '원화예수금', category: 'CASH', country: 'KR' },
+      { id: 2, ticker: 'USD', name: '달러예수금', category: 'CASH', country: 'US' },
+    ];
+
+    it('USD→KRW 환전 시 나눗셈 공식(÷)으로 지불 총액($)과 요약 문구를 계산하고 bulk payload로 전송한다', async () => {
+      let bulkRequestBody = null;
+      vi.stubGlobal('fetch', vi.fn((url, options) => {
+        if (url.endsWith('/transactions/bulk') && options?.method === 'POST') {
+          bulkRequestBody = JSON.parse(options.body);
+          return Promise.resolve({ ok: true, json: () => Promise.resolve([{ id: 101 }]) });
+        }
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(domainAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('draft-type-select-0')).toBeInTheDocument();
+      });
+
+      fireEvent.change(screen.getByTestId('draft-type-select-0'), { target: { value: 'EXCHANGE' } });
+      fireEvent.change(screen.getByTestId('draft-asset-select-0'), { target: { value: '2' } }); // USD -> KRW 자동 전환
+      fireEvent.change(screen.getByTestId('draft-quantity-input-0'), { target: { value: '100,000' } });
+      fireEvent.change(screen.getByTestId('draft-price-input-0'), { target: { value: '1,350' } });
+
+      expect(screen.getByTestId('draft-total-input-0').value).toBe('74.07');
+      expect(screen.getByTestId('draft-subrow-exchange-0').textContent).toContain('100,000 KRW ÷ @ 1,350 = 74.07 USD');
+
+      fireEvent.click(screen.getByRole('button', { name: /일괄 등록/i }));
+
+      await waitFor(() => {
+        expect(bulkRequestBody).not.toBeNull();
+        expect(bulkRequestBody.transactions[0]).toMatchObject({
+          type: 'EXCHANGE',
+          asset_id: 2,
+          target_asset_id: 1,
+          quantity: 100000,
+          price: 1350,
+          exchange_rate: 1350,
+          total_amount: 74.07,
+          currency: 'USD',
+        });
+      });
+    });
+
+    it('USD 현금에서 TRANSFER 선택 시 KRW 자산·통화로 고정되고 자산 드롭다운에 USD가 노출되지 않는다', async () => {
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(mockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(domainAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('draft-asset-select-0')).toBeInTheDocument();
+      });
+
+      fireEvent.change(screen.getByTestId('draft-asset-select-0'), { target: { value: '2' } }); // USD
+      fireEvent.change(screen.getByTestId('draft-type-select-0'), { target: { value: 'TRANSFER' } });
+
+      const assetSelect = screen.getByTestId('draft-asset-select-0');
+      expect(assetSelect.value).toBe('1'); // KRW로 고정
+      expect(screen.getByTestId('draft-currency-0').textContent).toBe('KRW');
+      const optionValues = Array.from(assetSelect.querySelectorAll('option')).map((opt) => opt.value);
+      expect(optionValues).toEqual(['1']);
     });
   });
 });

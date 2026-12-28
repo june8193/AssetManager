@@ -230,14 +230,6 @@ export const Step2BankDetail = ({
                             -{(calc.total_tax || 0).toLocaleString()}원
                           </span>
                         </div>
-                        {calc.total_fee > 0 && (
-                          <div className="bg-white/40 p-3 rounded-lg border border-amber-100 flex flex-col justify-between">
-                            <span className="text-[10px] font-bold text-amber-800">수수료 합계</span>
-                            <span className="text-sm font-mono font-bold text-rose-500 mt-1">
-                              -{(calc.total_fee || 0).toLocaleString()}원
-                            </span>
-                          </div>
-                        )}
                         {Math.abs(calc.total_adjustment || 0) > 0.01 && (
                           <div className="bg-white/40 p-3 rounded-lg border border-amber-100 flex flex-col justify-between">
                             <span className="text-[10px] font-bold text-amber-800">현금보정 합계</span>

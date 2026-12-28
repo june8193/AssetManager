@@ -166,8 +166,8 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
         accountsFormData={{
           1: {
             newTransactions: [
-              { type: 'DEPOSIT', amount: '200,000', currency: 'KRW' },
-              { type: 'DIVIDEND', amount: '50', currency: 'USD' },
+              { type: 'DEPOSIT', total_amount: '200,000', currency: 'KRW' },
+              { type: 'INTEREST', total_amount: '50', currency: 'USD' },
             ],
             baseCash: { cash_krw: 800000, cash_usd: 150 },
             currentKrw: '0',
@@ -429,7 +429,7 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
           accounts={allAccounts}
           existingTxs={[]}
           newTransactions={[
-            { type: 'TRANSFER', amount: '500,000', currency: 'KRW', target_account_id: '' },
+            { type: 'TRANSFER', total_amount: '500,000', currency: 'KRW', target_account_id: '' },
           ]}
           onUpdateTx={updateMock}
         />
@@ -453,7 +453,7 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
           source_account_id: 2,
           source_account_name: 'KB국민은행',
           type: 'DEPOSIT',
-          amount: '500,000',
+          total_amount: '500,000',
           currency: 'KRW',
           memo: '이체 연동: KB국민은행 (생활비)',
           is_incoming_transfer: true,
@@ -488,7 +488,7 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
           isBrokerage={false}
           accounts={allAccounts}
           existingTxs={[]}
-          newTransactions={[{ type: 'DEPOSIT', amount: '10000', currency: 'KRW' }]}
+          newTransactions={[{ type: 'DEPOSIT', total_amount: '10000', currency: 'KRW' }]}
         />
       );
       const typeSelect = screen.getByDisplayValue('입금');
@@ -518,7 +518,7 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
           accountsFormData={{
             1: {
               newTransactions: [
-                { type: 'DEPOSIT', asset_id: 10, currency: 'KRW', amount: '1000000', date: '2026-08-17', memo: '' },
+                { type: 'DEPOSIT', asset_id: 10, currency: 'KRW', total_amount: '1000000', transaction_date: '2026-08-17', memo: '' },
               ],
               baseCash: { cash_krw: 0, cash_usd: 0 },
               currentKrw: '0',
@@ -559,10 +559,10 @@ describe('위저드 스텝별 컴포넌트 렌더링 테스트', () => {
           accountsFormData={{
             1: {
               newTransactions: [
-                { type: 'BUY', asset_id: 20, currency: 'KRW', quantity: '2', price: '70000', amount: '140000', date: '2026-08-17', memo: '' },
-                { type: 'INTEREST', asset_id: 21, currency: 'USD', amount: '15.25', date: '2026-08-17', memo: '' },
-                { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, currency: 'KRW', quantity: '100', price: '1350', amount: '135000', date: '2026-08-17', memo: '' },
-                { type: 'TRANSFER', asset_id: 10, target_account_id: 2, currency: 'KRW', amount: '50000', date: '2026-08-17', memo: '' },
+                { type: 'BUY', asset_id: 20, currency: 'KRW', quantity: '2', price: '70000', total_amount: '140000', transaction_date: '2026-08-17', memo: '' },
+                { type: 'INTEREST', asset_id: 21, currency: 'USD', total_amount: '15.25', transaction_date: '2026-08-17', memo: '' },
+                { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, currency: 'KRW', quantity: '100', price: '1350', total_amount: '135000', transaction_date: '2026-08-17', memo: '' },
+                { type: 'TRANSFER', asset_id: 10, target_account_id: 2, currency: 'KRW', total_amount: '50000', transaction_date: '2026-08-17', memo: '' },
               ],
               baseCash: { cash_krw: 1000000, cash_usd: 50 },
               currentKrw: '0',

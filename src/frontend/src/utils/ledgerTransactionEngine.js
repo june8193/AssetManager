@@ -5,37 +5,57 @@
 import { parseCommas } from './formatters';
 
 /**
+ * 백엔드에서 지원하는 거래 유형 상수 객체 (SSOT).
+ * 유령 유형(DIVIDEND, FEE)은 포함하지 않습니다.
+ */
+export const TRANSACTION_TYPES = Object.freeze({
+  DEPOSIT: 'DEPOSIT',
+  WITHDRAW: 'WITHDRAW',
+  TRANSFER: 'TRANSFER',
+  INTEREST: 'INTEREST',
+  TAX: 'TAX',
+  CASH_ADJUSTMENT: 'CASH_ADJUSTMENT',
+  BUY: 'BUY',
+  SELL: 'SELL',
+  EXCHANGE: 'EXCHANGE',
+});
+
+/**
  * 현금 자산에만 허용되는 전용 거래 유형 목록(5종)입니다.
  */
 export const CASH_ONLY_TYPES = [
-  'DEPOSIT',
-  'WITHDRAW',
-  'TRANSFER',
-  'EXCHANGE',
-  'CASH_ADJUSTMENT',
+  TRANSACTION_TYPES.DEPOSIT,
+  TRANSACTION_TYPES.WITHDRAW,
+  TRANSACTION_TYPES.TRANSFER,
+  TRANSACTION_TYPES.EXCHANGE,
+  TRANSACTION_TYPES.CASH_ADJUSTMENT,
 ];
 
 /**
  * 수량·단가 없이 총액(금액) 1칸만 입력받는 거래 유형 목록(6종)입니다.
  */
 export const AMOUNT_ONLY_TYPES = [
-  'INTEREST',
-  'TAX',
-  'DEPOSIT',
-  'WITHDRAW',
-  'TRANSFER',
-  'CASH_ADJUSTMENT',
+  TRANSACTION_TYPES.INTEREST,
+  TRANSACTION_TYPES.TAX,
+  TRANSACTION_TYPES.DEPOSIT,
+  TRANSACTION_TYPES.WITHDRAW,
+  TRANSACTION_TYPES.TRANSFER,
+  TRANSACTION_TYPES.CASH_ADJUSTMENT,
 ];
 
 /**
  * 현금 자산에서 선택 가능한 거래 유형 목록(현금 전용 5종 + 공용 2종)입니다.
  */
-export const CASH_TRANSACTION_TYPES = [...CASH_ONLY_TYPES, 'INTEREST', 'TAX'];
+export const CASH_TRANSACTION_TYPES = [
+  ...CASH_ONLY_TYPES,
+  TRANSACTION_TYPES.INTEREST,
+  TRANSACTION_TYPES.TAX,
+];
 
 /**
  * 비현금(투자) 자산에만 허용되는 전용 거래 유형 목록(2종)입니다.
  */
-export const INVESTMENT_ONLY_TYPES = ['BUY', 'SELL'];
+export const INVESTMENT_ONLY_TYPES = [TRANSACTION_TYPES.BUY, TRANSACTION_TYPES.SELL];
 
 /**
  * 거래 유형이 금액 전용(수량·단가 비활성화, 총액 단독 입력) 유형인지 판별합니다.
@@ -99,8 +119,25 @@ export const isCashAsset = (asset) => {
 };
 
 /**
+ * 자산 목록에서 ID가 일치하는 자산을 조회합니다.
+ *
+ * @param {Array} assets - 자산 마스터 목록
+ * @param {string|number|null|undefined} assetId - 찾을 자산 ID
+ * @returns {Object|null} 일치하는 자산 객체 또는 null
+ */
+export const findAssetById = (assets, assetId) => {
+  if (!Array.isArray(assets) || assetId === undefined || assetId === null || assetId === '') {
+    return null;
+  }
+  return assets.find((a) => isSameId(a.id, assetId)) || null;
+};
+
+/**
  * 거래 유형에 따라 선택 가능한 자산 목록을 필터링합니다.
- * 현금 전용 유형은 현금 자산만, 투자 전용 유형은 비현금 자산만, 공통 유형(INTEREST, TAX 등)은 전체 자산을 반환합니다.
+ * - 이체(TRANSFER): 외화 직접 이체 불가 불변식에 따라 원화(KRW) 현금 자산만 반환(없으면 전체 현금 자산 폴백)
+ * - 기타 현금 전용 유형: 현금 자산만 반환
+ * - 투자 전용 유형: 비현금 자산만 반환
+ * - 공통 유형(INTEREST, TAX 등): 전체 자산을 반환
  *
  * @param {string} type - 거래 유형
  * @param {Array} [assets=[]] - 전체 자산 목록
@@ -108,6 +145,10 @@ export const isCashAsset = (asset) => {
  */
 export const getAllowedAssetsForType = (type, assets = []) => {
   if (!Array.isArray(assets)) return [];
+  if (type === TRANSACTION_TYPES.TRANSFER) {
+    const krwCashAssets = assets.filter((asset) => isCashAsset(asset) && asset.ticker === 'KRW');
+    return krwCashAssets.length > 0 ? krwCashAssets : assets.filter(isCashAsset);
+  }
   if (CASH_ONLY_TYPES.includes(type)) {
     return assets.filter(isCashAsset);
   }
@@ -117,10 +158,23 @@ export const getAllowedAssetsForType = (type, assets = []) => {
   return assets;
 };
 
-const findPreferredCashAsset = (assets = []) =>
-  assets.find((a) => isCashAsset(a) && a.ticker === 'KRW') ||
-  assets.find(isCashAsset) ||
-  null;
+/**
+ * 자산 목록에서 원화(KRW) 현금 자산을 조회합니다.
+ *
+ * @param {Array} [assets=[]] - 자산 마스터 목록
+ * @returns {Object|null} KRW 현금 자산 또는 null
+ */
+export const findKrwCashAsset = (assets = []) =>
+  Array.isArray(assets) ? assets.find((a) => isCashAsset(a) && a.ticker === 'KRW') || null : null;
+
+/**
+ * 자산 목록에서 기본 현금 자산(KRW 우선)을 조회합니다.
+ *
+ * @param {Array} [assets=[]] - 자산 마스터 목록
+ * @returns {Object|null} 기본 현금 자산 또는 null
+ */
+export const findPreferredCashAsset = (assets = []) =>
+  findKrwCashAsset(assets) || (Array.isArray(assets) ? assets.find(isCashAsset) || null : null);
 
 const findFirstNonCashAsset = (assets = []) =>
   assets.find((a) => !isCashAsset(a)) || null;
@@ -137,6 +191,21 @@ export const getAssetCurrency = (asset) => {
     return 'USD';
   }
   return 'KRW';
+};
+
+/**
+ * 환전(EXCHANGE) 출발/도착 자산 쌍이 USD → KRW 방향인지 판별합니다.
+ * 한국 고시환율 관행상 USD → KRW는 `도착 수량(₩) ÷ 환율`로 지불 총액($)을 산출합니다.
+ *
+ * @param {Object|null} srcAsset - 출발 자산
+ * @param {Object|null} targetAsset - 도착 자산
+ * @param {string} [srcCurrencyFallback=''] - 출발 자산 미존재 시 통화 폴백
+ * @returns {boolean} USD → KRW 환전 여부
+ */
+export const isUsdToKrwExchangePair = (srcAsset, targetAsset, srcCurrencyFallback = '') => {
+  const srcCurrency = srcAsset ? getAssetCurrency(srcAsset) : srcCurrencyFallback;
+  const targetCurrency = targetAsset ? getAssetCurrency(targetAsset) : '';
+  return srcCurrency === 'USD' && targetCurrency === 'KRW';
 };
 
 /**
@@ -313,12 +382,60 @@ const roundByCurrency = (amount, currency) => {
 const resolveAmountOnlyQuantityPrice = (isCash, total) =>
   isCash ? { quantity: total, price: 1 } : { quantity: 0, price: 0 };
 
-const applyAmountOnlyRule = (row, asset, { normalizeTotal = true } = {}) => {
+/**
+ * 환전(EXCHANGE) 행의 화면 표시 메타데이터(자산·통화·연산자·도착 티커)를 계산합니다.
+ * `quantity`는 항상 도착 통화 수량, `total_amount`는 항상 출발 통화 지불 총액 기준입니다.
+ *
+ * @param {Object} row - 환전 거래 행
+ * @param {Array} [assets=[]] - 자산 마스터 목록
+ * @returns {{ srcAsset: Object|null, targetAsset: Object|null, srcCurrency: string, targetCurrency: string, operator: '÷'|'×', targetTicker: string }}
+ */
+export const getExchangeDisplayMeta = (row, assets = []) => {
+  const srcAsset = findAssetById(assets, row?.asset_id);
+  const targetAsset = findAssetById(assets, row?.target_asset_id);
+  const srcCurrency = srcAsset ? getAssetCurrency(srcAsset) : (row?.currency || 'KRW');
+  const targetCurrency = targetAsset ? getAssetCurrency(targetAsset) : (srcCurrency === 'KRW' ? 'USD' : 'KRW');
+  const isUsdToKrw = isUsdToKrwExchangePair(srcAsset, targetAsset, srcCurrency);
+  return {
+    srcAsset,
+    targetAsset,
+    srcCurrency,
+    targetCurrency,
+    operator: isUsdToKrw ? '÷' : '×',
+    targetTicker: targetAsset?.ticker || targetCurrency,
+  };
+};
+
+const isCashAmountOnlyRow = (type, asset, treatMissingAssetAsCash = false) =>
+  CASH_ONLY_TYPES.includes(type) ||
+  isCashAsset(asset) ||
+  (treatMissingAssetAsCash && !asset);
+
+const applyAmountOnlyRule = (
+  row,
+  asset,
+  { normalizeTotal = true, treatMissingAssetAsCash = false } = {}
+) => {
   const total = normalizeTotal ? parseCommas(row.total_amount).toString() : row.total_amount;
-  const { quantity, price } = resolveAmountOnlyQuantityPrice(isCashAsset(asset), total);
+  const isCash = isCashAmountOnlyRow(row.type, asset, treatMissingAssetAsCash);
+  const { quantity, price } = resolveAmountOnlyQuantityPrice(isCash, total);
   row.total_amount = total;
   row.quantity = String(quantity);
   row.price = String(price);
+};
+
+const applyExchangeAmountRule = (row, assets = []) => {
+  const qty = parseCommas(row.quantity);
+  const rate = parseCommas(row.price);
+  const srcAsset = findAssetById(assets, row.asset_id);
+  const targetAsset = findAssetById(assets, row.target_asset_id);
+  if (isUsdToKrwExchangePair(srcAsset, targetAsset, row.currency)) {
+    const paidUsd = rate > 0 ? roundByCurrency(qty / rate, 'USD') : 0;
+    row.total_amount = paidUsd.toString();
+    return;
+  }
+  const currency = row.currency || getAssetCurrency(srcAsset);
+  row.total_amount = roundByCurrency(qty * rate, currency).toString();
 };
 
 const applyQuantityTimesPriceRule = (row, asset) => {
@@ -328,9 +445,18 @@ const applyQuantityTimesPriceRule = (row, asset) => {
   row.total_amount = roundByCurrency(q * p, currency).toString();
 };
 
+const enforceTransferKrwRule = (row, assets = []) => {
+  const krwCash = findKrwCashAsset(assets);
+  if (krwCash) {
+    row.asset_id = krwCash.id;
+  }
+  row.currency = 'KRW';
+  return krwCash;
+};
+
 /**
  * 거래 행의 단일 필드 변경에 따른 연쇄 상태 전이를 순수 함수로 계산합니다.
- * 다중 입력 시트와 인라인 행 편집이 동일한 규칙을 사용합니다.
+ * 다중 입력 시트, 인라인 행 편집, 스냅샷 위저드가 동일한 규칙을 공유합니다.
  *
  * @param {Object} row - 현재 거래 행 상태
  * @param {string} name - 변경된 필드 이름
@@ -338,42 +464,51 @@ const applyQuantityTimesPriceRule = (row, asset) => {
  * @param {Object} [context={}] - 컨텍스트 목록
  * @param {Array} [context.accounts=[]] - 전체 계좌 목록
  * @param {Array} [context.assets=[]] - 전체 자산 목록
+ * @param {boolean} [context.treatMissingAssetAsCash=false] - 은행 계좌 등 자산 미지정 시 현금으로 간주할지 여부
  * @returns {Object} 연쇄 규칙이 반영된 다음 거래 행 상태
  */
 export const applyTransactionFieldChange = (
   row,
   name,
   value,
-  { accounts = [], assets = [] } = {}
+  { accounts = [], assets = [], treatMissingAssetAsCash = false } = {}
 ) => {
   const next = { ...row, [name]: value };
 
   if (name === 'asset_id') {
-    const selected = assets.find((a) => isSameId(a.id, value));
+    let selected = findAssetById(assets, value);
     if (selected) {
       next.currency = getAssetCurrency(selected);
       if (isCashAsset(selected)) {
         if (!CASH_TRANSACTION_TYPES.includes(next.type)) {
-          next.type = 'DEPOSIT';
+          next.type = TRANSACTION_TYPES.DEPOSIT;
         }
       } else if (CASH_ONLY_TYPES.includes(next.type)) {
-        next.type = 'BUY';
+        next.type = TRANSACTION_TYPES.BUY;
+      }
+      if (next.type === TRANSACTION_TYPES.TRANSFER) {
+        selected = enforceTransferKrwRule(next, assets) || selected;
       }
       if (isAmountOnlyType(next.type)) {
-        applyAmountOnlyRule(next, selected);
+        applyAmountOnlyRule(next, selected, { treatMissingAssetAsCash });
       }
     }
 
-    if (next.type === 'EXCHANGE') {
+    if (next.type === TRANSACTION_TYPES.EXCHANGE) {
       const cashAssets = assets.filter(isCashAsset);
       if (next.target_asset_id && isSameId(next.target_asset_id, value)) {
         next.target_asset_id = findAlternative(cashAssets, value)?.id || '';
       }
+      applyExchangeAmountRule(next, assets);
     }
   }
 
+  if (name === 'target_asset_id' && next.type === TRANSACTION_TYPES.EXCHANGE) {
+    applyExchangeAmountRule(next, assets);
+  }
+
   if (name === 'type') {
-    let selected = assets.find((a) => isSameId(a.id, next.asset_id)) || null;
+    let selected = findAssetById(assets, next.asset_id);
 
     if (CASH_ONLY_TYPES.includes(value)) {
       if (!selected || !isCashAsset(selected)) {
@@ -385,11 +520,12 @@ export const applyTransactionFieldChange = (
         }
       }
 
-      if (value === 'TRANSFER') {
+      if (value === TRANSACTION_TYPES.TRANSFER) {
+        selected = enforceTransferKrwRule(next, assets) || selected;
         if (!next.target_account_id || isSameId(next.target_account_id, next.account_id)) {
           next.target_account_id = findAlternative(accounts, next.account_id)?.id || '';
         }
-      } else if (value === 'EXCHANGE') {
+      } else if (value === TRANSACTION_TYPES.EXCHANGE) {
         const cashAssets = assets.filter(isCashAsset);
         if (!next.target_asset_id || isSameId(next.target_asset_id, next.asset_id)) {
           next.target_asset_id = findAlternative(cashAssets, next.asset_id)?.id || '';
@@ -407,26 +543,36 @@ export const applyTransactionFieldChange = (
     }
 
     if (isAmountOnlyType(value)) {
-      applyAmountOnlyRule(next, selected);
+      applyAmountOnlyRule(next, selected, { treatMissingAssetAsCash });
+    } else if (value === TRANSACTION_TYPES.EXCHANGE) {
+      applyExchangeAmountRule(next, assets);
     } else {
       applyQuantityTimesPriceRule(next, selected);
     }
   }
 
-  if (name === 'account_id' && next.type === 'TRANSFER') {
+  if (name === 'currency' && next.type === TRANSACTION_TYPES.TRANSFER) {
+    enforceTransferKrwRule(next, assets);
+  }
+
+  if (name === 'account_id' && next.type === TRANSACTION_TYPES.TRANSFER) {
     if (isSameId(value, next.target_account_id)) {
       next.target_account_id = findAlternative(accounts, value)?.id || '';
     }
   }
 
   if ((name === 'quantity' || name === 'price') && !isAmountOnlyType(next.type)) {
-    const selected = assets.find((a) => isSameId(a.id, next.asset_id)) || null;
-    applyQuantityTimesPriceRule(next, selected);
+    if (next.type === TRANSACTION_TYPES.EXCHANGE) {
+      applyExchangeAmountRule(next, assets);
+    } else {
+      const selected = findAssetById(assets, next.asset_id);
+      applyQuantityTimesPriceRule(next, selected);
+    }
   }
 
   if (name === 'total_amount' && isAmountOnlyType(next.type)) {
-    const selected = assets.find((a) => isSameId(a.id, next.asset_id)) || null;
-    applyAmountOnlyRule(next, selected, { normalizeTotal: false });
+    const selected = findAssetById(assets, next.asset_id);
+    applyAmountOnlyRule(next, selected, { normalizeTotal: false, treatMissingAssetAsCash });
   }
 
   return next;
@@ -449,24 +595,31 @@ export const isPastTransactionDate = (targetDate, snapshotDate) => {
  *
  * @param {Object} row - 검증할 거래 행 객체
  * @param {number|null} [rowIndex=null] - 다중 시트 행 인덱스 (지정 시 행 번호 접두어 포함)
+ * @param {Object} [options={}] - 검증 옵션
+ * @param {boolean} [options.requireAccount=true] - 출발 계좌 필수 여부
+ * @param {boolean} [options.requireAsset=true] - 자산 ID 필수 여부
  * @returns {{ isValid: boolean, errorMessage: string|null }} 검증 결과
  */
-export const validateTransactionRow = (row, rowIndex = null) => {
+export const validateTransactionRow = (
+  row,
+  rowIndex = null,
+  { requireAccount = true, requireAsset = true } = {}
+) => {
   const prefix = typeof rowIndex === 'number' ? `${rowIndex + 1}번째 행의 ` : '';
 
-  if (!row.account_id) {
+  if (requireAccount && !row.account_id) {
     return { isValid: false, errorMessage: `${prefix}계좌를 선택해주세요.` };
   }
-  if (!row.asset_id) {
+  if (requireAsset && !row.asset_id) {
     return { isValid: false, errorMessage: `${prefix}자산을 선택해주세요.` };
   }
-  if (row.type === 'TRANSFER') {
-    if (!row.target_account_id || isSameId(row.account_id, row.target_account_id)) {
+  if (row.type === TRANSACTION_TYPES.TRANSFER) {
+    if (!row.target_account_id || (row.account_id && isSameId(row.account_id, row.target_account_id))) {
       return { isValid: false, errorMessage: `${prefix}도착 계좌를 올바르게 선택해주세요.` };
     }
   }
-  if (row.type === 'EXCHANGE') {
-    if (!row.target_asset_id || isSameId(row.asset_id, row.target_asset_id)) {
+  if (row.type === TRANSACTION_TYPES.EXCHANGE) {
+    if (!row.target_asset_id || (row.asset_id && isSameId(row.asset_id, row.target_asset_id))) {
       return { isValid: false, errorMessage: `${prefix}도착 통화를 올바르게 선택해주세요.` };
     }
   }
@@ -479,32 +632,40 @@ export const validateTransactionRow = (row, rowIndex = null) => {
  * - 비현금 자산의 INTEREST/TAX: quantity=0, price=0, total_amount=입력 금액
  * - 현금 자산의 금액 전용 거래(6종): quantity=total_amount, price=1
  * - BUY/SELL/EXCHANGE: 입력된 quantity, price 유지
+ * - TRANSFER: currency를 KRW로 고정
  *
  * @param {Object} row - 직렬화할 거래 행 상태
  * @param {Array} [assets=[]] - 현금/비현금 판별을 위한 자산 마스터 목록
+ * @param {Object} [options={}] - 직렬화 옵션
+ * @param {boolean} [options.treatMissingAssetAsCash=false] - 은행 계좌 등 자산 미지정 시 현금으로 간주할지 여부
  * @returns {Object} API 전송용 거래 DTO 객체
  */
-export const serializeTransactionPayload = (row, assets = []) => {
-  const isTransfer = row.type === 'TRANSFER';
-  const isExchange = row.type === 'EXCHANGE';
+export const serializeTransactionPayload = (
+  row,
+  assets = [],
+  { treatMissingAssetAsCash = false } = {}
+) => {
+  const isTransfer = row.type === TRANSACTION_TYPES.TRANSFER;
+  const isExchange = row.type === TRANSACTION_TYPES.EXCHANGE;
   const totalAmount = parseCommas(row.total_amount);
 
   let quantity = parseCommas(row.quantity);
   let price = parseCommas(row.price);
 
   if (isAmountOnlyType(row.type)) {
-    const selectedAsset = Array.isArray(assets)
-      ? assets.find((a) => isSameId(a.id, row.asset_id))
-      : null;
-    const isCash = CASH_ONLY_TYPES.includes(row.type) || isCashAsset(selectedAsset);
+    const selectedAsset = findAssetById(assets, row.asset_id);
+    const isCash = isCashAmountOnlyRow(row.type, selectedAsset, treatMissingAssetAsCash);
     ({ quantity, price } = resolveAmountOnlyQuantityPrice(isCash, totalAmount));
   }
+
+  const krwCash = isTransfer ? findKrwCashAsset(assets) : null;
+  const parsedAssetId = krwCash ? parseInt(krwCash.id, 10) : parseInt(row.asset_id, 10);
 
   return {
     account_id: parseInt(row.account_id, 10),
     target_account_id:
       isTransfer && row.target_account_id ? parseInt(row.target_account_id, 10) : null,
-    asset_id: parseInt(row.asset_id, 10),
+    asset_id: Number.isFinite(parsedAssetId) ? parsedAssetId : 0,
     target_asset_id:
       isExchange && row.target_asset_id ? parseInt(row.target_asset_id, 10) : null,
     transaction_date: row.transaction_date,
@@ -512,7 +673,7 @@ export const serializeTransactionPayload = (row, assets = []) => {
     quantity,
     price,
     total_amount: totalAmount,
-    currency: row.currency,
+    currency: isTransfer ? 'KRW' : (row.currency || 'KRW'),
     exchange_rate: isExchange ? parseCommas(row.price) || null : null,
     memo: row.memo?.trim() || null,
   };

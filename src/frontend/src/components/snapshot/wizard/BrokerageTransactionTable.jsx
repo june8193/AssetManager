@@ -3,12 +3,11 @@ import { ListChecks, Plus, Trash2, ArrowRight } from 'lucide-react';
 import { formatWithCommas, formatKoreanAmount } from '../../../utils/formatters';
 import {
   BROKERAGE_TX_TYPE_OPTIONS,
-  findAssetById,
   getAccountDisplayName,
 } from '../../../utils/snapshotCalculator';
 import {
   getAllowedAssetsForType,
-  getAssetCurrency,
+  getExchangeDisplayMeta,
   isCashAsset,
   isSameId,
 } from '../../../utils/ledgerTransactionEngine';
@@ -165,7 +164,7 @@ export const BrokerageTransactionTable = ({
             {/* 타 계좌발 연동 이체 입금 내역 (읽기 전용) */}
             {incomingTransfers.map((tx, idx) => (
               <tr key={`incoming-${idx}`} className="bg-purple-50/40 text-slate-700 hover:bg-purple-50/60 border-l-4 border-purple-400">
-                <td className="px-3 py-3 font-mono whitespace-nowrap">{tx.date || tx.transaction_date || inputDate}</td>
+                <td className="px-3 py-3 font-mono whitespace-nowrap">{tx.transaction_date || inputDate}</td>
                 <td className="px-3 py-3 whitespace-nowrap">
                   <span className="px-1.5 py-0.5 rounded-full font-bold text-[9px] bg-purple-100 text-purple-700 border border-purple-200">
                     DEPOSIT (이체 연동: {tx.source_account_name})
@@ -180,7 +179,7 @@ export const BrokerageTransactionTable = ({
                   </div>
                 </td>
                 <td className="px-3 py-3 text-right font-mono font-semibold text-purple-900 whitespace-nowrap">
-                  {formatWithCommas(tx.amount || tx.total_amount || 0)}원
+                  {formatWithCommas(tx.total_amount || 0)}원
                 </td>
                 <td className="px-3 py-3 text-purple-700 truncate max-w-[160px]" title={tx.memo}>
                   {tx.memo || '-'}
@@ -197,13 +196,15 @@ export const BrokerageTransactionTable = ({
               const isExchange = tx.type === 'EXCHANGE';
               const isTrade = tx.type === 'BUY' || tx.type === 'SELL';
               const allowedAssets = getAllowedAssetsForType(tx.type, assets);
-              const srcAsset = findAssetById(assets, tx.asset_id);
-              const targetAsset = findAssetById(assets, tx.target_asset_id);
-              const srcCurrency = srcAsset ? getAssetCurrency(srcAsset) : (tx.currency || 'KRW');
-              const targetCurrency = targetAsset ? getAssetCurrency(targetAsset) : (srcCurrency === 'KRW' ? 'USD' : 'KRW');
+              const {
+                targetAsset,
+                srcCurrency,
+                targetCurrency,
+                operator: exchangeOperator,
+                targetTicker,
+              } = getExchangeDisplayMeta(tx, assets);
               const srcSymbol = getCurrencySymbol(srcCurrency);
               const targetSymbol = getCurrencySymbol(targetCurrency);
-              const exchangeOperator = srcCurrency === 'USD' && targetCurrency === 'KRW' ? '÷' : '×';
               const eligibleExchangeTargets = cashAssets.filter((a) => !isSameId(a.id, tx.asset_id));
 
               return (
@@ -214,8 +215,8 @@ export const BrokerageTransactionTable = ({
                       <input
                         type="date"
                         aria-label="거래 날짜"
-                        value={tx.date || inputDate}
-                        onChange={(e) => onUpdateTx?.(accId, idx, 'date', e.target.value)}
+                        value={tx.transaction_date || inputDate}
+                        onChange={(e) => onUpdateTx?.(accId, idx, 'transaction_date', e.target.value)}
                         className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 focus:border-blue-500 bg-white"
                       />
                     </td>
@@ -306,13 +307,13 @@ export const BrokerageTransactionTable = ({
                             <UnitInput
                               ariaLabel="총액"
                               placeholder="총액"
-                              value={formatWithCommas(tx.amount ?? '')}
-                              onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
+                              value={formatWithCommas(tx.total_amount ?? '')}
+                              onChange={(e) => onUpdateTx?.(accId, idx, 'total_amount', sanitizeNumericInput(e.target.value))}
                               symbol={srcSymbol}
                               className="w-28 border-blue-200 focus:ring-1 focus:ring-blue-500 font-semibold"
                             />
                           </div>
-                          <KoreanAmountHint amount={tx.amount} currency={srcCurrency} />
+                          <KoreanAmountHint amount={tx.total_amount} currency={srcCurrency} />
                         </div>
                       ) : isExchange ? (
                         <div>
@@ -339,25 +340,25 @@ export const BrokerageTransactionTable = ({
                             <UnitInput
                               ariaLabel="지불 총액"
                               placeholder="지불 총액"
-                              value={formatWithCommas(tx.amount ?? '')}
-                              onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
+                              value={formatWithCommas(tx.total_amount ?? '')}
+                              onChange={(e) => onUpdateTx?.(accId, idx, 'total_amount', sanitizeNumericInput(e.target.value))}
                               symbol={srcSymbol}
                               className="w-28 border-teal-300 focus:ring-1 focus:ring-teal-500 font-semibold"
                             />
                           </div>
-                          <KoreanAmountHint amount={tx.amount} currency={srcCurrency} />
+                          <KoreanAmountHint amount={tx.total_amount} currency={srcCurrency} />
                         </div>
                       ) : (
                         <div>
                           <UnitInput
                             ariaLabel="금액"
                             placeholder="금액"
-                            value={formatWithCommas(tx.amount ?? '')}
-                            onChange={(e) => onUpdateTx?.(accId, idx, 'amount', sanitizeNumericInput(e.target.value))}
+                            value={formatWithCommas(tx.total_amount ?? '')}
+                            onChange={(e) => onUpdateTx?.(accId, idx, 'total_amount', sanitizeNumericInput(e.target.value))}
                             symbol={isTransfer ? '₩' : srcSymbol}
                             className="w-full pr-6 border-slate-200 focus:ring-1 focus:ring-blue-500 font-medium"
                           />
-                          <KoreanAmountHint amount={tx.amount} currency={isTransfer ? 'KRW' : srcCurrency} />
+                          <KoreanAmountHint amount={tx.total_amount} currency={isTransfer ? 'KRW' : srcCurrency} />
                         </div>
                       )}
                     </td>
@@ -414,7 +415,7 @@ export const BrokerageTransactionTable = ({
                           <span className="text-[11px] text-teal-700 flex items-center gap-1">
                             <span>{srcCurrency}</span>
                             <ArrowRight size={12} />
-                            <span className="font-semibold">{targetAsset ? targetCurrency : '?'}</span>
+                            <span className="font-semibold">{targetAsset ? targetTicker : '?'}</span>
                             <span className="text-teal-600/80 ml-1">
                               (출발 통화에서 지불 총액을 차감하고, 도착 통화에 도착 수량을 가산합니다)
                             </span>

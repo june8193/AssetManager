@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
+import * as snapshotCalculator from './snapshotCalculator';
 import {
   formatWithCommas,
   parseCommas,
@@ -7,9 +8,7 @@ import {
   getIncomingTransferDeposits,
   validateAccountTransferTargets,
   validateBrokerageTransactions,
-  applyBrokerageTxFieldChange,
   BROKERAGE_TX_TYPE_OPTIONS,
-  TRANSACTION_TYPES,
   buildBrokerageCalculatePayload,
   buildBankCalculatePayload,
   buildSnapshotPayload,
@@ -21,6 +20,7 @@ import {
   validateStep4,
   validateStep5,
 } from './snapshotCalculator';
+import { TRANSACTION_TYPES, applyTransactionFieldChange } from './ledgerTransactionEngine';
 
 describe('snapshotCalculator - 포맷팅 및 파싱 유틸리티', () => {
   it('천단위 쉼표 포맷팅이 올바르게 동작해야 한다', () => {
@@ -44,17 +44,25 @@ describe('snapshotCalculator - 포맷팅 및 파싱 유틸리티', () => {
 });
 
 describe('snapshotCalculator - 순수 금융 연산', () => {
+  it('유령 유형(DIVIDEND, FEE), applyBrokerageTxFieldChange 중복 래퍼 및 중계 재-export가 제거되어 있다', () => {
+    expect(Object.keys(TRANSACTION_TYPES)).not.toContain('DIVIDEND');
+    expect(Object.keys(TRANSACTION_TYPES)).not.toContain('FEE');
+    expect(snapshotCalculator.applyBrokerageTxFieldChange).toBeUndefined();
+    expect(snapshotCalculator.TRANSACTION_TYPES).toBeUndefined();
+    expect(snapshotCalculator.findAssetById).toBeUndefined();
+  });
+
   it('validateAccountTransferTargets: TRANSFER 거래의 도착 계좌 미선택 여부를 올바르게 검증한다', () => {
     expect(validateAccountTransferTargets([
-      { type: 'TRANSFER', amount: '100,000', target_account_id: null }
+      { type: 'TRANSFER', total_amount: '100,000', target_account_id: null }
     ]).isValid).toBe(false);
 
     expect(validateAccountTransferTargets([
-      { type: 'TRANSFER', amount: '100,000', target_account_id: 2 }
+      { type: 'TRANSFER', total_amount: '100,000', target_account_id: 2 }
     ]).isValid).toBe(true);
 
     expect(validateAccountTransferTargets([
-      { type: 'DEPOSIT', amount: '100,000' }
+      { type: 'DEPOSIT', total_amount: '100,000' }
     ]).isValid).toBe(true);
   });
 });
@@ -70,25 +78,25 @@ describe('snapshotCalculator - calculateExpectedBrokerageCash 증권 예상 예�
     expect(res).toEqual({ expectedKrw: 0, expectedUsd: 0 });
   });
 
-  it('원화 거래 가산(DEPOSIT, INTEREST, DIVIDEND, CASH_ADJUSTMENT, SELL) 및 차감(WITHDRAW, TRANSFER, TAX, FEE, BUY)을 정확히 계산해야 한다', () => {
+  it('원화 거래 가산(DEPOSIT, INTEREST, CASH_ADJUSTMENT, SELL) 및 차감(WITHDRAW, TRANSFER, TAX, BUY)을 정확히 계산하고 미지원 유령 유형(DIVIDEND, FEE)은 무시한다', () => {
     const res = calculateExpectedBrokerageCash({
       baseKrw: 1000000,
       baseUsd: 0,
       newTransactions: [
-        { type: 'DEPOSIT', amount: '200,000', currency: 'KRW' },
-        { type: 'INTEREST', amount: '10,000', currency: 'KRW' },
-        { type: 'DIVIDEND', amount: '30,000', currency: 'KRW' },
-        { type: 'CASH_ADJUSTMENT', amount: '5,000', currency: 'KRW' },
-        { type: 'SELL', amount: '500,000', currency: 'KRW' },
-        { type: 'WITHDRAW', amount: '50,000', currency: 'KRW' },
-        { type: 'TRANSFER', amount: '100,000', currency: 'KRW' },
-        { type: 'TAX', amount: '1,500', currency: 'KRW' },
-        { type: 'FEE', amount: '500', currency: 'KRW' },
-        { type: 'BUY', amount: '300,000', currency: 'KRW' },
+        { type: 'DEPOSIT', total_amount: '200,000', currency: 'KRW' },
+        { type: 'INTEREST', total_amount: '10,000', currency: 'KRW' },
+        { type: 'DIVIDEND', total_amount: '30,000', currency: 'KRW' }, // 유령 유형: 무시
+        { type: 'CASH_ADJUSTMENT', total_amount: '5,000', currency: 'KRW' },
+        { type: 'SELL', total_amount: '500,000', currency: 'KRW' },
+        { type: 'WITHDRAW', total_amount: '50,000', currency: 'KRW' },
+        { type: 'TRANSFER', total_amount: '100,000', currency: 'KRW' },
+        { type: 'TAX', total_amount: '1,500', currency: 'KRW' },
+        { type: 'FEE', total_amount: '500', currency: 'KRW' }, // 유령 유형: 무시
+        { type: 'BUY', total_amount: '300,000', currency: 'KRW' },
       ],
     });
-    // 1,000,000 + 200,000 + 10,000 + 30,000 + 5,000 + 500,000 - 50,000 - 100,000 - 1,500 - 500 - 300,000 = 1,293,000
-    expect(res.expectedKrw).toBe(1293000);
+    // 1,000,000 + 200,000 + 10,000 + 5,000 + 500,000 - 50,000 - 100,000 - 1,500 - 300,000 = 1,263,500
+    expect(res.expectedKrw).toBe(1263500);
     expect(res.expectedUsd).toBe(0);
   });
 
@@ -97,9 +105,9 @@ describe('snapshotCalculator - calculateExpectedBrokerageCash 증권 예상 예�
       baseKrw: 500000,
       baseUsd: 1000,
       newTransactions: [
-        { type: 'DIVIDEND', amount: '50.25', currency: 'USD' },
+        { type: 'INTEREST', total_amount: '50.25', currency: 'USD' },
         { type: 'BUY', total_amount: 200.5, currency: 'USD' },
-        { type: 'DEPOSIT', amount: '100,000', currency: 'KRW' },
+        { type: 'DEPOSIT', total_amount: '100,000', currency: 'KRW' },
       ],
     });
     // USD: 1000 + 50.25 - 200.50 = 849.75
@@ -113,11 +121,11 @@ describe('snapshotCalculator - calculateExpectedBrokerageCash 증권 예상 예�
       baseKrw: 100000,
       baseUsd: 50,
       newTransactions: [
-        { type: 'WITHDRAW', amount: '20,000', currency: 'KRW' },
+        { type: 'WITHDRAW', total_amount: '20,000', currency: 'KRW' },
       ],
       incomingTransfers: [
-        { type: 'DEPOSIT', amount: '300,000', currency: 'KRW' },
-        { type: 'DEPOSIT', amount: '100', currency: 'USD' },
+        { type: 'DEPOSIT', total_amount: '300,000', currency: 'KRW' },
+        { type: 'DEPOSIT', total_amount: '100', currency: 'USD' },
       ],
     });
     // KRW: 100000 - 20000 + 300000 = 380000
@@ -141,7 +149,7 @@ describe('snapshotCalculator - calculateExpectedBrokerageCash 증권 예상 예�
         {
           type: TRANSACTION_TYPES.EXCHANGE,
           asset_ticker: 'USD',
-          amount: '100',
+          total_amount: '100',
           target_asset: { ticker: 'KRW' },
           quantity: '135,000',
         },
@@ -165,20 +173,20 @@ describe('snapshotCalculator - getIncomingTransferDeposits 이체 입금 추출'
     const accountsFormData = {
       2: {
         newTransactions: [
-          { type: 'TRANSFER', amount: '500,000', target_account_id: 1, date: '2026-08-17', memo: '예수금 충전' },
-          { type: 'WITHDRAW', amount: '100,000', date: '2026-08-17' },
+          { type: 'TRANSFER', total_amount: '500,000', target_account_id: 1, transaction_date: '2026-08-17', memo: '예수금 충전' },
+          { type: 'WITHDRAW', total_amount: '100,000', transaction_date: '2026-08-17' },
         ],
       },
       3: {
         newTransactions: [
-          { type: 'TRANSFER', amount: '300,000', target_account_id: 1, date: '2026-08-17', memo: '' },
-          { type: 'TRANSFER', amount: '200,000', target_account_id: 2, date: '2026-08-17' },
+          { type: 'TRANSFER', total_amount: '300,000', target_account_id: 1, transaction_date: '2026-08-17', memo: '' },
+          { type: 'TRANSFER', total_amount: '200,000', target_account_id: 2, transaction_date: '2026-08-17' },
         ],
       },
       1: {
         newTransactions: [
           // 자기 자신 계좌의 거래
-          { type: 'TRANSFER', amount: '50,000', target_account_id: 2, date: '2026-08-17' },
+          { type: 'TRANSFER', total_amount: '50,000', target_account_id: 2, transaction_date: '2026-08-17' },
         ],
       },
     };
@@ -188,19 +196,23 @@ describe('snapshotCalculator - getIncomingTransferDeposits 이체 입금 추출'
     expect(incomingFor1[0]).toMatchObject({
       source_account_id: 2,
       source_account_name: 'KB국민은행 (급여통장)',
+      transaction_date: '2026-08-17',
       type: 'DEPOSIT',
-      amount: '500,000',
+      total_amount: 500000,
       currency: 'KRW',
       is_incoming_transfer: true,
     });
+    expect(incomingFor1[0].date).toBeUndefined();
+    expect(incomingFor1[0].amount).toBeUndefined();
     expect(incomingFor1[0].memo).toContain('이체 연동: KB국민은행 (급여통장)');
     expect(incomingFor1[0].memo).toContain('예수금 충전');
 
     expect(incomingFor1[1]).toMatchObject({
       source_account_id: 3,
       source_account_name: '신한은행 (적금통장)',
+      transaction_date: '2026-08-17',
       type: 'DEPOSIT',
-      amount: '300,000',
+      total_amount: 300000,
       currency: 'KRW',
       is_incoming_transfer: true,
     });
@@ -210,7 +222,7 @@ describe('snapshotCalculator - getIncomingTransferDeposits 이체 입금 추출'
     const accountsFormData = {
       2: {
         newTransactions: [
-          { type: 'TRANSFER', amount: '500,000', target_account_id: 3, date: '2026-08-17' },
+          { type: 'TRANSFER', total_amount: '500,000', target_account_id: 3, transaction_date: '2026-08-17' },
         ],
       },
     };
@@ -219,13 +231,13 @@ describe('snapshotCalculator - getIncomingTransferDeposits 이체 입금 추출'
 });
 
 describe('snapshotCalculator - API DTO 페이로드 생성', () => {
-  it('증권 정산 요청 페이로드를 올바르게 조립해야 한다', () => {
+  it('증권 정산 요청 페이로드를 표준 원장 DTO 스키마로 조립해야 한다', () => {
     const payload = buildBrokerageCalculatePayload({
       accountId: 1,
       snapshotDate: '2026-08-17',
       newTransactions: [
-        { type: 'DEPOSIT', amount: '1,000,000', currency: 'KRW', date: '2026-08-17', memo: '월급 입금' },
-        { type: 'WITHDRAW', amount: '100', currency: 'USD', date: '2026-08-17', memo: '해외 출금' },
+        { type: 'DEPOSIT', total_amount: '1,000,000', currency: 'KRW', transaction_date: '2026-08-17', memo: '월급 입금' },
+        { type: 'WITHDRAW', total_amount: '100', currency: 'USD', transaction_date: '2026-08-17', memo: '해외 출금' },
       ],
       currentKrw: '2,500,000',
       currentUsd: '500',
@@ -238,24 +250,30 @@ describe('snapshotCalculator - API DTO 페이로드 생성', () => {
       new_transactions: [
         {
           account_id: 1,
+          target_account_id: null,
           asset_id: 0,
+          target_asset_id: null,
           transaction_date: '2026-08-17',
           type: 'DEPOSIT',
           total_amount: 1000000,
           currency: 'KRW',
           quantity: 1000000,
-          price: 1.0,
+          price: 1,
+          exchange_rate: null,
           memo: '월급 입금',
         },
         {
           account_id: 1,
+          target_account_id: null,
           asset_id: 0,
+          target_asset_id: null,
           transaction_date: '2026-08-17',
           type: 'WITHDRAW',
           total_amount: 100,
           currency: 'USD',
           quantity: 100,
-          price: 1.0,
+          price: 1,
+          exchange_rate: null,
           memo: '해외 출금',
         },
       ],
@@ -265,12 +283,12 @@ describe('snapshotCalculator - API DTO 페이로드 생성', () => {
     });
   });
 
-  it('은행 정산 요청 페이로드를 올바르게 조립해야 한다', () => {
+  it('은행 정산 요청 페이로드를 표준 원장 DTO 스키마로 조립해야 한다', () => {
     const payload = buildBankCalculatePayload({
       accountId: 2,
       snapshotDate: '2026-08-17',
       newTransactions: [
-        { type: 'INTEREST', amount: '5,000', date: '2026-08-17', memo: '예금 이자' },
+        { type: 'INTEREST', total_amount: '5,000', transaction_date: '2026-08-17', memo: '예금 이자' },
       ],
     });
 
@@ -280,13 +298,16 @@ describe('snapshotCalculator - API DTO 페이로드 생성', () => {
       new_transactions: [
         {
           account_id: 2,
+          target_account_id: null,
           asset_id: 0,
+          target_asset_id: null,
           transaction_date: '2026-08-17',
           type: 'INTEREST',
           total_amount: 5000,
           currency: 'KRW',
           quantity: 5000,
-          price: 1.0,
+          price: 1,
+          exchange_rate: null,
           memo: '예금 이자',
         },
       ],
@@ -298,16 +319,16 @@ describe('snapshotCalculator - API DTO 페이로드 생성', () => {
       accountId: 1,
       snapshotDate: '2026-08-17',
       newTransactions: [
-        { type: 'WITHDRAW', amount: '100,000', currency: 'KRW', date: '2026-08-17', memo: '출금' },
+        { type: 'WITHDRAW', total_amount: '100,000', currency: 'KRW', transaction_date: '2026-08-17', memo: '출금' },
       ],
       incomingTransfers: [
         {
           source_account_id: 2,
           source_account_name: 'KB국민은행',
           type: 'DEPOSIT',
-          amount: '500,000',
+          total_amount: '500,000',
           currency: 'KRW',
-          date: '2026-08-17',
+          transaction_date: '2026-08-17',
           memo: '이체 연동: KB국민은행',
         },
       ],
@@ -334,16 +355,16 @@ describe('snapshotCalculator - API DTO 페이로드 생성', () => {
       accountId: 2,
       snapshotDate: '2026-08-17',
       newTransactions: [
-        { type: 'INTEREST', amount: '5,000', date: '2026-08-17', memo: '예금 이자' },
+        { type: 'INTEREST', total_amount: '5,000', transaction_date: '2026-08-17', memo: '예금 이자' },
       ],
       incomingTransfers: [
         {
           source_account_id: 1,
           source_account_name: '미래에셋증권',
           type: 'DEPOSIT',
-          amount: '200,000',
+          total_amount: '200,000',
           currency: 'KRW',
-          date: '2026-08-17',
+          transaction_date: '2026-08-17',
           memo: '이체 연동: 미래에셋증권',
         },
       ],
@@ -372,10 +393,10 @@ describe('snapshotCalculator - API DTO 페이로드 생성', () => {
           newTransactions: [
             {
               type: 'TRANSFER',
-              amount: '500,000',
+              total_amount: '500,000',
               currency: 'KRW',
               target_account_id: 1,
-              date: '2026-08-17',
+              transaction_date: '2026-08-17',
               memo: '증권계좌로 이체',
             },
           ],
@@ -388,6 +409,7 @@ describe('snapshotCalculator - API DTO 페이로드 생성', () => {
     expect(payload.bank_accounts[0].new_transactions[0]).toMatchObject({
       type: 'TRANSFER',
       total_amount: 500000,
+      currency: 'KRW',
       target_account_id: 1,
       memo: '증권계좌로 이체',
     });
@@ -422,7 +444,7 @@ describe('snapshotCalculator - 스텝 유효성 검사', () => {
       1: {
         isConfirmed: true,
         newTransactions: [
-          { type: 'TRANSFER', amount: '100,000', target_account_id: null },
+          { type: 'TRANSFER', total_amount: '100,000', target_account_id: null },
         ],
       },
     };
@@ -430,7 +452,7 @@ describe('snapshotCalculator - 스텝 유효성 검사', () => {
       1: {
         isConfirmed: true,
         newTransactions: [
-          { type: 'TRANSFER', amount: '100,000', target_account_id: 2 },
+          { type: 'TRANSFER', total_amount: '100,000', target_account_id: 2 },
         ],
       },
     };
@@ -441,6 +463,19 @@ describe('snapshotCalculator - 스텝 유효성 검사', () => {
 
     const resValidStep2 = validateStep2({ currentAccIdx: 0, selectedBankIds: [1], accountsFormData: validFormData });
     expect(resValidStep2.isValid).toBe(true);
+
+    // 은행 Step 2 자기 이체(account_id === target_account_id) 차단 검증
+    const selfTransferFormData = {
+      1: {
+        isConfirmed: true,
+        newTransactions: [
+          { type: 'TRANSFER', total_amount: '100,000', target_account_id: 1 },
+        ],
+      },
+    };
+    const resSelfStep2 = validateStep2({ currentAccIdx: 0, selectedBankIds: [1], accountsFormData: selfTransferFormData });
+    expect(resSelfStep2.isValid).toBe(false);
+    expect(resSelfStep2.message).toContain('도착 계좌');
 
     const resInvalidStep4 = validateStep4({ currentAccIdx: 0, selectedBrokerageIds: [1], accountsFormData: invalidFormData });
     expect(resInvalidStep4.isValid).toBe(false);
@@ -547,9 +582,11 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
     expect(BROKERAGE_TX_TYPE_OPTIONS.map((o) => o.value)).not.toContain('CASH_ADJUSTMENT');
   });
 
-  it('applyBrokerageTxFieldChange: 유형 전환 시 허용 자산 자동 매핑 및 통화/수량·단가 연동 규칙을 원장 엔진과 공유한다', () => {
+  it('applyTransactionFieldChange: 위저드도 래퍼 없이 원장 엔진을 직접 사용해 허용 자산 자동 매핑 및 통화/수량·단가/환전/이체 규칙을 공유한다', () => {
+    const context = { accounts: mockAccounts, assets: mockAssets };
     const base = {
-      date: '2026-08-17',
+      account_id: 1,
+      transaction_date: '2026-08-17',
       type: 'DEPOSIT',
       asset_id: 10,
       target_asset_id: '',
@@ -557,80 +594,40 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
       currency: 'KRW',
       quantity: '',
       price: '',
-      amount: '100000',
+      total_amount: '100000',
       memo: '',
     };
 
     // BUY 전환 시 비현금 종목으로 자동 변경
-    const buyRow = applyBrokerageTxFieldChange(base, 'type', 'BUY', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
+    const buyRow = applyTransactionFieldChange(base, 'type', 'BUY', context);
     expect(buyRow.asset_id).toBe(20);
     expect(buyRow.currency).toBe('KRW');
 
     // 해외 주식(AAPL)으로 변경 후 USD 소수점 2자리 반올림 계산
-    const usBuy = applyBrokerageTxFieldChange(buyRow, 'asset_id', '21', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
+    const usBuy = applyTransactionFieldChange(buyRow, 'asset_id', '21', context);
     expect(usBuy.currency).toBe('USD');
-    const withQty = applyBrokerageTxFieldChange(usBuy, 'quantity', '3', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
-    const withPrice = applyBrokerageTxFieldChange(withQty, 'price', '10.125', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
-    expect(withPrice.amount).toBe('30.38');
+    const withQty = applyTransactionFieldChange(usBuy, 'quantity', '3', context);
+    const withPrice = applyTransactionFieldChange(withQty, 'price', '10.125', context);
+    expect(withPrice.total_amount).toBe('30.38');
 
     // INTEREST 전환 시 비현금 자산 유지 및 금액 전용 규칙 적용
-    const divRow = applyBrokerageTxFieldChange(withPrice, 'type', 'INTEREST', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
+    const divRow = applyTransactionFieldChange(withPrice, 'type', 'INTEREST', context);
     expect(String(divRow.asset_id)).toBe('21');
-    const divWithAmt = applyBrokerageTxFieldChange(divRow, 'amount', '25.5', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
-    expect(divWithAmt.amount).toBe('25.5');
+    const divWithAmt = applyTransactionFieldChange(divRow, 'total_amount', '25.5', context);
+    expect(divWithAmt.total_amount).toBe('25.5');
     expect(divWithAmt.quantity).toBe('0');
     expect(divWithAmt.price).toBe('0');
 
     // EXCHANGE 전환 시 현금 출발/도착 통화 자동 매핑 및 도착수량×환율=지불총액
-    const exRow = applyBrokerageTxFieldChange(divWithAmt, 'type', 'EXCHANGE', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
+    const exRow = applyTransactionFieldChange(divWithAmt, 'type', 'EXCHANGE', context);
     expect(exRow.asset_id).toBe(10);
     expect(exRow.target_asset_id).toBe(11);
-    const exQty = applyBrokerageTxFieldChange(exRow, 'quantity', '100', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
-    const exRate = applyBrokerageTxFieldChange(exQty, 'price', '1350.4', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
-    expect(exRate.amount).toBe('135040');
+    const exQty = applyTransactionFieldChange(exRow, 'quantity', '100', context);
+    const exRate = applyTransactionFieldChange(exQty, 'price', '1350.4', context);
+    expect(exRate.total_amount).toBe('135040');
 
     // TRANSFER 전환 시 현금 자산 및 타 계좌 자동 선택
-    const tfRow = applyBrokerageTxFieldChange(divWithAmt, 'type', 'TRANSFER', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
+    const tfRow = applyTransactionFieldChange(divWithAmt, 'type', 'TRANSFER', context);
     expect(tfRow.asset_id).toBe(10);
     expect(tfRow.target_account_id).toBe(2);
 
@@ -640,19 +637,15 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
       type: 'DEPOSIT',
       asset_id: 11,
       currency: 'USD',
-      amount: '100',
+      total_amount: '100',
     };
-    const usdToTransfer = applyBrokerageTxFieldChange(usdDeposit, 'type', 'TRANSFER', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
+    const usdToTransfer = applyTransactionFieldChange(usdDeposit, 'type', 'TRANSFER', context);
     expect(usdToTransfer.asset_id).toBe(10);
     expect(usdToTransfer.currency).toBe('KRW');
     expect(usdToTransfer.target_account_id).toBe(2);
 
     // USD -> KRW 환전은 도착수량(₩) ÷ 환율 = 지불총액($, 소수점 2자리 반올림)으로 계산한다
-    const usdToKrw = applyBrokerageTxFieldChange(
+    const usdToKrw = applyTransactionFieldChange(
       {
         ...base,
         type: 'EXCHANGE',
@@ -661,20 +654,16 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
         currency: 'USD',
         quantity: '135000',
         price: '1350',
-        amount: '0',
+        total_amount: '0',
       },
       'quantity',
       '135000',
-      { accId: 1, accounts: mockAccounts, assets: mockAssets }
+      context
     );
-    expect(usdToKrw.amount).toBe('100');
+    expect(usdToKrw.total_amount).toBe('100');
 
-    const usdToKrwOdd = applyBrokerageTxFieldChange(usdToKrw, 'quantity', '100000', {
-      accId: 1,
-      accounts: mockAccounts,
-      assets: mockAssets,
-    });
-    expect(usdToKrwOdd.amount).toBe('74.07');
+    const usdToKrwOdd = applyTransactionFieldChange(usdToKrw, 'quantity', '100000', context);
+    expect(usdToKrwOdd.total_amount).toBe('74.07');
   });
 
   it('calculateExpectedBrokerageCash: assets 맵으로 asset_id/target_asset_id를 해석해 해외 종목 및 EXCHANGE를 정확히 반영한다', () => {
@@ -683,11 +672,11 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
       baseUsd: 500,
       assets: mockAssets,
       newTransactions: [
-        { type: 'BUY', asset_id: 20, amount: '700,000' }, // KRW -700,000
-        { type: 'SELL', asset_id: 21, amount: '200.5' }, // USD +200.5
-        { type: 'INTEREST', asset_id: 21, amount: '15.25' }, // USD +15.25
-        { type: 'TAX', asset_id: 21, amount: '2.25' }, // USD -2.25
-        { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, quantity: '100', amount: '135,000' }, // KRW -135,000, USD +100
+        { type: 'BUY', asset_id: 20, total_amount: '700,000' }, // KRW -700,000
+        { type: 'SELL', asset_id: 21, total_amount: '200.5' }, // USD +200.5
+        { type: 'INTEREST', asset_id: 21, total_amount: '15.25' }, // USD +15.25
+        { type: 'TAX', asset_id: 21, total_amount: '2.25' }, // USD -2.25
+        { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, quantity: '100', total_amount: '135,000' }, // KRW -135,000, USD +100
       ],
     });
     expect(res.expectedKrw).toBe(1165000);
@@ -696,47 +685,47 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
 
   it('validateBrokerageTransactions 및 validateStep4: 종목 미선택, BUY/SELL 수량·총액, EXCHANGE 도착 통화, TRANSFER 도착 계좌를 검증한다', () => {
     expect(
-      validateBrokerageTransactions([{ type: 'DEPOSIT', asset_id: '', amount: '1000' }], mockAssets).isValid
+      validateBrokerageTransactions([{ type: 'DEPOSIT', asset_id: '', total_amount: '1000' }], mockAssets).isValid
     ).toBe(false);
 
     expect(
       validateBrokerageTransactions(
-        [{ type: 'BUY', asset_id: 10, quantity: '1', amount: '1000' }],
+        [{ type: 'BUY', asset_id: 10, quantity: '1', total_amount: '1000' }],
         mockAssets
       ).isValid
     ).toBe(false);
 
     expect(
       validateBrokerageTransactions(
-        [{ type: 'BUY', asset_id: 20, quantity: '0', amount: '70000' }],
+        [{ type: 'BUY', asset_id: 20, quantity: '0', total_amount: '70000' }],
         mockAssets
       ).isValid
     ).toBe(false);
 
     expect(
       validateBrokerageTransactions(
-        [{ type: 'SELL', asset_id: 20, quantity: '2', amount: '0' }],
+        [{ type: 'SELL', asset_id: 20, quantity: '2', total_amount: '0' }],
         mockAssets
       ).isValid
     ).toBe(false);
 
     expect(
       validateBrokerageTransactions(
-        [{ type: 'EXCHANGE', asset_id: 10, target_asset_id: '', quantity: '10', amount: '13500' }],
+        [{ type: 'EXCHANGE', asset_id: 10, target_asset_id: '', quantity: '10', total_amount: '13500' }],
         mockAssets
       ).isValid
     ).toBe(false);
 
     expect(
       validateBrokerageTransactions(
-        [{ type: 'EXCHANGE', asset_id: 10, target_asset_id: 10, quantity: '10', amount: '13500' }],
+        [{ type: 'EXCHANGE', asset_id: 10, target_asset_id: 10, quantity: '10', total_amount: '13500' }],
         mockAssets
       ).isValid
     ).toBe(false);
 
     expect(
       validateBrokerageTransactions(
-        [{ type: 'TRANSFER', asset_id: 10, target_account_id: 1, amount: '50000' }],
+        [{ type: 'TRANSFER', asset_id: 10, target_account_id: 1, total_amount: '50000' }],
         mockAssets,
         1
       ).isValid
@@ -749,29 +738,29 @@ describe('snapshotCalculator - 증권 전 거래 유형 도메인 계약 (안 A)
       accountsFormData: {
         1: {
           isConfirmed: true,
-          newTransactions: [{ type: 'BUY', asset_id: 20, quantity: '', amount: '' }],
+          newTransactions: [{ type: 'BUY', asset_id: 20, quantity: '', total_amount: '' }],
         },
       },
     });
     expect(step4Invalid.isValid).toBe(false);
 
     const validTxs = [
-      { type: 'BUY', asset_id: 20, quantity: '2', price: '70000', amount: '140000' },
-      { type: 'INTEREST', asset_id: 21, amount: '15.5' },
-      { type: 'TAX', asset_id: 21, amount: '2.3' },
-      { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, quantity: '100', price: '1350', amount: '135000' },
-      { type: 'TRANSFER', asset_id: 10, target_account_id: 2, amount: '50000' },
+      { type: 'BUY', asset_id: 20, quantity: '2', price: '70000', total_amount: '140000' },
+      { type: 'INTEREST', asset_id: 21, total_amount: '15.5' },
+      { type: 'TAX', asset_id: 21, total_amount: '2.3' },
+      { type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, quantity: '100', price: '1350', total_amount: '135000' },
+      { type: 'TRANSFER', asset_id: 10, target_account_id: 2, total_amount: '50000' },
     ];
     expect(validateBrokerageTransactions(validTxs, mockAssets, 1).isValid).toBe(true);
   });
 
   it('buildBrokerageCalculatePayload / buildSnapshotPayload: 자산·수량·단가·환율·도착통화를 정확히 직렬화한다', () => {
     const newTxs = [
-      { date: '2026-08-17', type: 'BUY', asset_id: 20, currency: 'KRW', quantity: '2', price: '70,000', amount: '140,000', memo: '삼성매수' },
-      { date: '2026-08-17', type: 'INTEREST', asset_id: 21, currency: 'USD', quantity: '99', price: '99', amount: '15.5', memo: '애플배당' },
-      { date: '2026-08-17', type: 'TAX', asset_id: 10, currency: 'KRW', quantity: '0', price: '0', amount: '1,200', memo: '예수금세금' },
-      { date: '2026-08-17', type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, currency: 'KRW', quantity: '100', price: '1,350', amount: '135,000', memo: '달러환전' },
-      { date: '2026-08-17', type: 'TRANSFER', asset_id: 10, target_account_id: 2, currency: 'KRW', amount: '50,000', memo: '은행이체' },
+      { transaction_date: '2026-08-17', type: 'BUY', asset_id: 20, currency: 'KRW', quantity: '2', price: '70,000', total_amount: '140,000', memo: '삼성매수' },
+      { transaction_date: '2026-08-17', type: 'INTEREST', asset_id: 21, currency: 'USD', quantity: '99', price: '99', total_amount: '15.5', memo: '애플배당' },
+      { transaction_date: '2026-08-17', type: 'TAX', asset_id: 10, currency: 'KRW', quantity: '0', price: '0', total_amount: '1,200', memo: '예수금세금' },
+      { transaction_date: '2026-08-17', type: 'EXCHANGE', asset_id: 10, target_asset_id: 11, currency: 'KRW', quantity: '100', price: '1,350', total_amount: '135,000', memo: '달러환전' },
+      { transaction_date: '2026-08-17', type: 'TRANSFER', asset_id: 10, target_account_id: 2, currency: 'KRW', total_amount: '50,000', memo: '은행이체' },
     ];
 
     const calcPayload = buildBrokerageCalculatePayload({

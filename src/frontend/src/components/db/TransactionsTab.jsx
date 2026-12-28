@@ -28,6 +28,7 @@ const TRANSACTION_TABLE_COLUMNS = [
 import {
   isCashAsset,
   isSameId,
+  getExchangeDisplayMeta,
   formatAccountOptionText,
   isPastTransactionDate,
   createInitialDraftRow,
@@ -41,6 +42,18 @@ import {
   isAmountOnlyType,
   TRANSACTION_TYPE_OPTIONS,
 } from '../../utils/ledgerTransactionEngine';
+
+/**
+ * 환전(EXCHANGE) 보조 줄에 표시할 수식 요약 문자열을 생성합니다.
+ *
+ * @param {Object} row - 환전 거래 행
+ * @param {Array} assets - 자산 마스터 목록
+ * @returns {string} 포맷팅된 환전 수식 요약 문구
+ */
+const formatExchangeSummaryText = (row, assets) => {
+  const { operator, srcCurrency, targetTicker } = getExchangeDisplayMeta(row, assets);
+  return `요약: ${formatWithCommas(row.quantity) || '0'} ${targetTicker} ${operator} @ ${formatWithCommas(row.price) || '0'} = ${formatWithCommas(row.total_amount) || '0'} ${srcCurrency} (총 지불금액)`;
+};
 
 /**
  * 거래 유형에 따른 총액 입력 필드 스타일 클래스를 반환합니다.
@@ -570,8 +583,6 @@ const TransactionsTab = () => {
             />
             <tbody className="divide-y divide-slate-100">
               {draftRows.map((row, index) => {
-                const draftSelectedAsset = assets.find(a => isSameId(a.id, row.asset_id));
-                const draftSrcAsset = draftSelectedAsset;
                 const isDraftAmountOnly = isAmountOnlyType(row.type);
 
                 return (
@@ -760,7 +771,7 @@ const TransactionsTab = () => {
                                 ))}
                             </select>
                             <span className="text-xs text-emerald-700 font-mono">
-                              요약: {formatWithCommas(row.quantity) || '0'} {draftSrcAsset?.ticker || ''} × @ {formatWithCommas(row.price) || '0'} = {formatWithCommas(row.total_amount) || '0'} {row.currency} (총 지불금액)
+                              {formatExchangeSummaryText(row, assets)}
                             </span>
                           </div>
                         </td>
@@ -800,8 +811,6 @@ const TransactionsTab = () => {
               const isEditing = isSameId(editingId, tx.id);
 
               if (isEditing) {
-                const inlineSelectedAsset = assets.find(a => isSameId(a.id, editFormData.asset_id));
-                const inlineSrcAsset = inlineSelectedAsset;
                 const isInlineAmountOnly = isAmountOnlyType(editFormData.type);
 
                 return (
@@ -1007,7 +1016,7 @@ const TransactionsTab = () => {
                               ))}
                             </select>
                             <span className="text-xs text-emerald-700 font-mono">
-                              요약: {formatWithCommas(editFormData.quantity) || '0'} {inlineSrcAsset?.ticker || ''} × @ {formatWithCommas(editFormData.price) || '0'} = {formatWithCommas(editFormData.total_amount) || '0'} {editFormData.currency} (총 지불금액)
+                              {formatExchangeSummaryText(editFormData, assets)}
                             </span>
                           </div>
                         </td>

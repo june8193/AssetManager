@@ -6,7 +6,11 @@
 import { useReducer, useEffect, useCallback, useMemo } from 'react';
 import { snapshotService } from '../services/snapshotService';
 import {
-  applyBrokerageTxFieldChange,
+  TRANSACTION_TYPES,
+  applyTransactionFieldChange,
+  findKrwCashAsset,
+} from '../utils/ledgerTransactionEngine';
+import {
   buildBrokerageCalculatePayload,
   buildBankCalculatePayload,
   buildSnapshotPayload,
@@ -84,9 +88,21 @@ const invalidateAccountsForm = (accountsFormData, targetIds, { clearCalcResult =
 
 const createDefaultNewTx = (acc, assets, inputDate) => {
   if (acc?.account_type === 'BROKERAGE' && Array.isArray(assets) && assets.length > 0) {
-    return createDefaultBrokerageTx(assets, inputDate);
+    return createDefaultBrokerageTx(assets, inputDate, acc.id);
   }
-  return { type: 'DEPOSIT', amount: '', currency: 'KRW', date: inputDate, memo: '' };
+  const krwAsset = findKrwCashAsset(assets);
+  return {
+    account_id: acc?.id ?? null,
+    type: TRANSACTION_TYPES.DEPOSIT,
+    asset_id: krwAsset ? krwAsset.id : 0,
+    target_account_id: null,
+    quantity: '',
+    price: '1',
+    total_amount: '',
+    currency: 'KRW',
+    transaction_date: inputDate,
+    memo: '',
+  };
 };
 
 // --- 초기 상태 ---
@@ -257,13 +273,16 @@ export function wizardReducer(state, action) {
       const acc = state.accounts.find((a) => a.id === accId);
       const prevTx = (current.newTransactions || [])[idx];
       const nextTx = prevTx
-        ? (acc?.account_type === 'BROKERAGE' && state.assets.length > 0
-            ? applyBrokerageTxFieldChange(prevTx, field, value, {
-                accId,
-                accounts: state.accounts,
-                assets: state.assets,
-              })
-            : { ...prevTx, [field]: value })
+        ? applyTransactionFieldChange(
+            { ...prevTx, account_id: prevTx.account_id ?? accId },
+            field,
+            value,
+            {
+              accounts: state.accounts,
+              assets: state.assets,
+              treatMissingAssetAsCash: acc?.account_type === 'BANK',
+            }
+          )
         : null;
       const newTxs = (current.newTransactions || []).map((tx, i) =>
         i === idx ? nextTx : tx
@@ -531,7 +550,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
 
   const calculateBankDiff = useCallback(async (accId) => {
     const data = state.accountsFormData[accId] || {};
-    const validation = validateAccountTransferTargets(data.newTransactions);
+    const validation = validateAccountTransferTargets(data.newTransactions, accId);
     if (!validation.isValid) {
       return { ok: false, message: validation.message };
     }
@@ -544,6 +563,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
         snapshotDate: state.inputDate,
         newTransactions: data.newTransactions,
         incomingTransfers,
+        assets: state.assets,
       });
       const result = await service.calculateBank(payload);
       dispatch({
@@ -568,7 +588,7 @@ export function useSnapshotWizardEngine(service = snapshotService) {
     const data = state.accountsFormData[accId] || {};
     const isBank = state.step === 2;
     const validation = isBank
-      ? validateAccountTransferTargets(data.newTransactions)
+      ? validateAccountTransferTargets(data.newTransactions, accId)
       : validateBrokerageTransactions(data.newTransactions, state.assets, accId);
     if (!validation.isValid) {
       return { ok: false, message: validation.message };
