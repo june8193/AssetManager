@@ -29,7 +29,7 @@ describe('AccountsTab', () => {
   });
 
   it('계좌 목록이 렌더링되어야 한다', async () => {
-    renderWithProviders(<AccountsTab />);
+    const { container } = renderWithProviders(<AccountsTab />);
 
     await waitFor(() => {
       expect(screen.getByText('123-456')).toBeInTheDocument();
@@ -37,6 +37,10 @@ describe('AccountsTab', () => {
       expect(screen.getAllByText('BROKERAGE').length).toBeGreaterThan(0);
       expect(screen.getAllByText('Test User').length).toBeGreaterThan(0);
     });
+
+    expect(container.querySelector('thead')?.className).toContain('sticky');
+    expect(container.querySelector('thead')?.className).toContain('top-0');
+    expect(screen.getByText('1').className).toContain('tabular-nums');
   });
 
   it('새 계좌 추가 폼이 작동해야 한다', async () => {

@@ -30,15 +30,20 @@ describe('ChangelogPage', () => {
       },
     });
 
-    render(<ChangelogPage />);
+    const { container } = render(<ChangelogPage />);
 
-    expect(screen.getByRole('heading', { name: '업데이트 내역' })).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('업데이트 내역');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
 
     await waitFor(() => {
       expect(screen.getByText('업데이트 내역 페이지 추가')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('현재 버전 v2.16.0')).toBeInTheDocument();
+    const versionBadge = screen.getByText('현재 버전 v2.16.0');
+    expect(versionBadge).toBeInTheDocument();
+    expect(versionBadge.className).toContain('tabular-nums');
     expect(screen.getByText('최신')).toBeInTheDocument();
   });
 

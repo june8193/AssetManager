@@ -30,14 +30,18 @@ describe('SystemLogPage', () => {
   });
 
   it('로그 파일 목록 및 로그 라인을 정상적으로 렌더링한다', async () => {
-    render(<SystemLogPage />);
+    const { container } = render(<SystemLogPage />);
 
-    expect(screen.getByText('시스템 로그 보기')).toBeDefined();
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('시스템 로그');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
 
     await waitFor(() => {
       expect(screen.getByText(/Application started/i)).toBeDefined();
       expect(screen.getByText(/Failed connection/i)).toBeDefined();
     });
+    expect(screen.getByText(/조건 일치 라인:/i).className).toContain('tabular-nums');
   });
 
   it('로그 레벨 필터 및 키워드 검색 시 올바른 쿼리 파라미터로 조회한다', async () => {

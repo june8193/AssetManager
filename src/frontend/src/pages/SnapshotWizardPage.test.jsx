@@ -46,9 +46,12 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
   });
 
   it('초기 렌더링 시 1단계(기본 정보 및 은행 계좌 선택)가 표시된다', async () => {
-    renderWithRouter(<SnapshotWizardPage />);
+    const { container } = renderWithRouter(<SnapshotWizardPage />);
 
-    expect(screen.getByText('신규 스냅샷 생성')).toBeDefined();
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('스냅샷 생성');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
     expect(screen.getByText('기본 정보 및 은행 계좌 선택')).toBeDefined();
 
     // 계좌 로드 대기
@@ -435,7 +438,7 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     await waitFor(() => expect(screen.getByText('정산 결과 확정 완료')).toBeInTheDocument());
   });
 
-  it('4단계 증권 상세 진입 시 컨테이너 폭이 max-w-6xl로 확장되고 자산 마스터가 드롭다운에 전달된다', async () => {
+  it('4단계 증권 상세 진입 시 PageShell(max-w-7xl) 폭을 유지하고 자산 마스터가 드롭다운에 전달된다', async () => {
     const mockAssets = [
       { id: 10, ticker: 'KRW', name: '원화 예수금', category: 'CASH', country: 'KR' },
       { id: 11, ticker: 'USD', name: '달러 예수금', category: 'CASH', country: 'US' },
@@ -453,9 +456,9 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
 
     renderWithRouter(<SnapshotWizardPage />);
 
-    // 초기 1단계는 max-w-4xl
+    // 1단계와 4단계 모두 PageShell(max-w-7xl) 일관 폭을 유지한다
     const pageContainer = screen.getByTestId('snapshot-wizard-page');
-    expect(pageContainer.className).toContain('max-w-4xl');
+    expect(pageContainer.className).toContain('max-w-7xl');
 
     await waitFor(() => expect(screen.getByText('은행 계좌 1 (국민은행별칭)')).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: /다음/i })); // 1 -> 3
@@ -466,7 +469,7 @@ describe('SnapshotWizardPage (Unified 5-Step: Bank-First Order)', () => {
     fireEvent.click(screen.getByRole('button', { name: /다음/i })); // 3 -> 4
 
     await waitFor(() => expect(screen.getByText('증권사 상세 정보 입력')).toBeDefined());
-    expect(screen.getByTestId('snapshot-wizard-page').className).toContain('max-w-6xl');
+    expect(screen.getByTestId('snapshot-wizard-page').className).toContain('max-w-7xl');
 
     // 신규 거래 추가 후 BUY 선택 시 삼성전자 종목 표시 확인
     fireEvent.click(screen.getByRole('button', { name: /신규 거래 추가/i }));

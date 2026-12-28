@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useId } from 'react';
 import {
-  Settings,
   Save,
   RotateCcw,
   RefreshCw,
@@ -25,6 +24,8 @@ import { useConfirm } from '../contexts/ConfirmContext';
 import AuthSettingsSection from '../components/settings/AuthSettingsSection';
 import RebalancingAlertSettingsSection from '../components/settings/RebalancingAlertSettingsSection';
 import NativeDialog from '../components/NativeDialog';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 const toNumberOrNull = (raw) => {
   if (raw === null || raw === undefined || String(raw).trim() === '') {
@@ -64,7 +65,7 @@ const serializeRebalancingAlert = (alert) => ({
 });
 
 /**
- * 환경 설정 및 서버 관리 컴포넌트
+ * 환경 설정 페이지 컴포넌트
  * settings.toml 설정을 평문으로 확인/수정(Form/Raw TOML 모드)하고
  * 직전 설정 복원 및 서버 재시작(헬스체크 폴링)을 지원합니다.
  */
@@ -474,67 +475,59 @@ const SystemSettingsPage = () => {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* 헤더 영역 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <Settings className="w-7 h-7 text-indigo-600" />
-            <h1 className="text-2xl font-bold text-slate-800">환경 설정 및 서버 관리</h1>
-          </div>
-          <p className="text-sm text-slate-500 mt-1">
-            settings.toml 설정을 실시간으로 조회·수정하고 서버를 안전하게 재기동합니다. 모든 보안 키는 즉시 확인 가능하도록 평문으로 표시됩니다.
-          </p>
-        </div>
+    <PageShell>
+      <PageHeader
+        title="환경 설정"
+        description="settings.toml 설정을 실시간으로 조회·수정하고 서버를 안전하게 재기동합니다. 모든 보안 키는 즉시 확인 가능하도록 평문으로 표시됩니다."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleRestore}
+              disabled={!hasBackup || restoring || saving || isRestarting}
+              className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors ${
+                hasBackup && !restoring && !saving && !isRestarting
+                  ? 'bg-white border-slate-200/80 text-slate-700 hover:bg-slate-50 shadow-xs'
+                  : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+              }`}
+              title={backupModifiedAt ? `백업 시각: ${new Date(backupModifiedAt).toLocaleString()}` : '백업 파일 없음'}
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${restoring ? 'animate-spin' : ''}`} />
+              직전 설정 복원
+            </button>
 
-        {/* 상단 액션 버튼 바 */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRestore}
-            disabled={!hasBackup || restoring || saving || isRestarting}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border transition-colors ${
-              hasBackup && !restoring && !saving && !isRestarting
-                ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50 shadow-sm'
-                : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-            }`}
-            title={backupModifiedAt ? `백업 시각: ${new Date(backupModifiedAt).toLocaleString()}` : '백업 파일 없음'}
-          >
-            <RotateCcw className={`w-4 h-4 ${restoring ? 'animate-spin' : ''}`} />
-            직전 설정 복원
-          </button>
+            <button
+              type="button"
+              onClick={handleRestartClick}
+              disabled={saving || isRestarting}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200/80 bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-200 shadow-xs transition-colors"
+            >
+              <Power className="w-3.5 h-3.5 text-rose-500" />
+              서버 재시작
+            </button>
 
-          <button
-            type="button"
-            onClick={handleRestartClick}
-            disabled={saving || isRestarting}
-            className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 shadow-sm transition-colors"
-          >
-            <Power className="w-4 h-4 text-rose-500" />
-            서버 재시작
-          </button>
+            <button
+              type="button"
+              onClick={handleSaveAndRestartClick}
+              disabled={saving || isRestarting}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 shadow-xs transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${saving ? 'animate-spin' : ''}`} />
+              저장 후 서버 재시작
+            </button>
 
-          <button
-            type="button"
-            onClick={handleSaveAndRestartClick}
-            disabled={saving || isRestarting}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 shadow-sm transition-colors"
-          >
-            <RefreshCw className={`w-4 h-4 ${saving ? 'animate-spin' : ''}`} />
-            저장 후 서버 재시작
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSave(false)}
-            disabled={saving || isRestarting}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm transition-colors"
-          >
-            <Save className={`w-4 h-4 ${saving ? 'animate-spin' : ''}`} />
-            설정 저장
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => handleSave(false)}
+              disabled={saving || isRestarting}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 shadow-xs transition-colors"
+            >
+              <Save className={`w-3.5 h-3.5 ${saving ? 'animate-spin' : ''}`} />
+              설정 저장
+            </button>
+          </>
+        }
+      />
 
       {/* 안내 팁 박스 */}
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-start gap-3">
@@ -568,16 +561,16 @@ const SystemSettingsPage = () => {
       )}
 
       {/* 탭 네비게이션 */}
-      <div className="flex border-b border-slate-200">
+      <div className="flex border-b border-slate-200/80">
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'form'}
           onClick={() => setActiveTab('form')}
-          className={`flex items-center gap-2 py-3 px-5 text-sm font-medium border-b-2 transition-colors ${
+          className={`-mb-px flex items-center gap-2 py-2.5 px-4 text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'form'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
+              ? 'border-blue-600 text-blue-700'
+              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
           }`}
         >
           <Layout className="w-4 h-4" />
@@ -588,10 +581,10 @@ const SystemSettingsPage = () => {
           role="tab"
           aria-selected={activeTab === 'raw'}
           onClick={() => setActiveTab('raw')}
-          className={`flex items-center gap-2 py-3 px-5 text-sm font-medium border-b-2 transition-colors ${
+          className={`-mb-px flex items-center gap-2 py-2.5 px-4 text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'raw'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
+              ? 'border-blue-600 text-blue-700'
+              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
           }`}
         >
           <Code className="w-4 h-4" />
@@ -648,7 +641,7 @@ const SystemSettingsPage = () => {
               <div className="flex items-center gap-2">
                 <Key className="w-5 h-5 text-indigo-600" />
                 <h2 className="text-base font-semibold text-slate-800">증권사 계좌 목록 ([[accounts]])</h2>
-                <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium">
+                <span className="text-xs tabular-nums bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium">
                   {formData.accounts.length}개
                 </span>
               </div>
@@ -786,7 +779,7 @@ const SystemSettingsPage = () => {
                         backup: { ...formData.backup, interval_hours: e.target.value },
                       })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-sm tabular-nums border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -820,7 +813,7 @@ const SystemSettingsPage = () => {
                         backup: { ...formData.backup, max_files: e.target.value },
                       })
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    className="w-full px-3 py-2 text-sm tabular-nums border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1042,12 +1035,12 @@ const SystemSettingsPage = () => {
         isOpen={isRestarting}
         closedBy="none"
         ariaLabelledBy={restartModalTitleId}
-        className="m-auto p-0 bg-white rounded-2xl max-w-md w-[calc(100%-2rem)] shadow-2xl border border-slate-100 text-center backdrop:bg-slate-900/60 backdrop:backdrop-blur-xs animate-fade-in"
+        className="m-auto p-0 bg-white rounded-2xl max-w-md w-[calc(100%-2rem)] shadow-lg border border-slate-200/80 text-center backdrop:bg-slate-900/40"
       >
         <div className="p-7 space-y-4">
           <div className="relative flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full bg-indigo-50 flex items-center justify-center">
-              <RefreshCw className="w-8 h-8 text-indigo-600 animate-spin" />
+            <div className="w-16 h-16 rounded-full bg-blue-50 flex items-center justify-center">
+              <RefreshCw className="w-8 h-8 text-blue-600 animate-spin" />
             </div>
           </div>
 
@@ -1058,13 +1051,13 @@ const SystemSettingsPage = () => {
             </p>
           </div>
 
-          <div className="bg-slate-50 rounded-lg p-3 text-xs text-slate-600 space-y-1">
+          <div className="bg-slate-50 rounded-lg p-3 text-xs tabular-nums text-slate-600 space-y-1">
             <div>헬스체크 폴링 진행 중 (경과 시간: {restartTimeElapsed}초 / 최대 30초)</div>
             <div className="text-slate-400">서버가 다시 준비되면 화면이 자동으로 갱신됩니다.</div>
           </div>
         </div>
       </NativeDialog>
-    </div>
+    </PageShell>
   );
 };
 

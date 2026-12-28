@@ -21,9 +21,14 @@ const QueryResultTable = ({ columns = [], rows = [], sortColumn, sortDirection, 
   }
 
   return (
-    <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[450px]">
-      <table className="w-full text-xs text-left">
-        <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 text-slate-700 font-semibold select-none">
+    <div
+      tabIndex={0}
+      role="region"
+      aria-label="쿼리 결과 테이블"
+      className="overflow-auto border border-slate-200/80 rounded-lg max-h-[450px]"
+    >
+      <table className="w-full text-xs text-left border-separate border-spacing-0">
+        <thead className="bg-slate-50 sticky top-0 z-10 text-slate-700 font-semibold select-none">
           <tr>
             {columns.map((colName) => (
               <th
@@ -37,7 +42,14 @@ const QueryResultTable = ({ columns = [], rows = [], sortColumn, sortDirection, 
                 }}
                 tabIndex={onSort ? 0 : undefined}
                 role={onSort ? 'button' : undefined}
-                className={`px-3 py-2 font-mono whitespace-nowrap ${onSort ? 'cursor-pointer hover:bg-slate-100 transition-colors' : ''}`}
+                aria-sort={
+                  onSort && sortColumn === colName
+                    ? sortDirection === 'DESC'
+                      ? 'descending'
+                      : 'ascending'
+                    : undefined
+                }
+                className={`border-b border-slate-200 px-3 py-2 font-mono whitespace-nowrap ${onSort ? 'cursor-pointer hover:bg-slate-100 transition-colors' : ''}`}
                 aria-label={`${colName} 컬럼 정렬`}
               >
                 <div className="flex items-center gap-1">
@@ -53,7 +65,7 @@ const QueryResultTable = ({ columns = [], rows = [], sortColumn, sortDirection, 
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 font-mono">
+        <tbody className="font-mono tabular-nums">
           {rows.length === 0 ? (
             <tr>
               <td colSpan={columns.length} className="text-center py-8 text-slate-400">
@@ -64,7 +76,10 @@ const QueryResultTable = ({ columns = [], rows = [], sortColumn, sortDirection, 
             rows.map((rowItems, rowIdx) => (
               <tr key={rowIdx} className="hover:bg-slate-50/80">
                 {rowItems.map((cellValue, cellIdx) => (
-                  <td key={cellIdx} className="px-3 py-1.5 whitespace-nowrap text-slate-700">
+                  <td
+                    key={cellIdx}
+                    className="border-b border-slate-100 px-3 py-2 whitespace-nowrap text-slate-700"
+                  >
                     {cellValue === null ? <span className="text-slate-300 italic">null</span> : String(cellValue)}
                   </td>
                 ))}

@@ -149,35 +149,40 @@ export default function ExchangeRateForm() {
       </div>
 
       {/* 리스트 내역 */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-        <h3 className="text-lg font-semibold text-gray-800 mb-4">최근 입력 내역</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left">
-            <thead>
-              <tr className="border-b border-gray-100">
-                <th className="py-3 px-4 text-sm font-semibold text-gray-600">날짜</th>
-                <th className="py-3 px-4 text-sm font-semibold text-gray-600">통화</th>
-                <th className="py-3 px-4 text-sm font-semibold text-gray-600 text-right">환율</th>
-                <th className="py-3 px-4 text-sm font-semibold text-gray-600 text-right">입력일시</th>
+      <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200/80">
+        <h3 className="text-base font-semibold text-slate-800 mb-4">최근 입력 내역</h3>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="최근 환율 입력 내역"
+          className="max-h-[420px] overflow-auto rounded-lg border border-slate-200/80"
+        >
+          <table className="w-full text-left border-separate border-spacing-0">
+            <thead className="sticky top-0 z-10 bg-slate-50">
+              <tr>
+                <th className="border-b border-slate-200 py-2.5 px-3.5 text-xs font-semibold text-slate-600">날짜</th>
+                <th className="border-b border-slate-200 py-2.5 px-3.5 text-xs font-semibold text-slate-600">통화</th>
+                <th className="border-b border-slate-200 py-2.5 px-3.5 text-xs font-semibold text-slate-600 text-right">환율</th>
+                <th className="border-b border-slate-200 py-2.5 px-3.5 text-xs font-semibold text-slate-600 text-right">입력일시</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
+            <tbody>
               {rates.length > 0 ? (
                 rates.map((r, idx) => (
-                  <tr key={r.id || `${r.date}-${idx}`} className="hover:bg-gray-50 transition-colors">
-                    <td className="py-3 px-4 text-sm text-gray-700 font-medium">{r.date}</td>
-                    <td className="py-3 px-4 text-sm text-gray-500">{r.currency}</td>
-                    <td className="py-3 px-4 text-sm text-gray-900 text-right font-mono font-bold">
+                  <tr key={r.id || `${r.date}-${idx}`} className="hover:bg-slate-50 transition-colors">
+                    <td className="border-b border-slate-100 py-2.5 px-3.5 text-sm font-mono tabular-nums text-slate-700 font-medium">{r.date}</td>
+                    <td className="border-b border-slate-100 py-2.5 px-3.5 text-sm text-slate-500">{r.currency}</td>
+                    <td className="border-b border-slate-100 py-2.5 px-3.5 text-sm text-slate-900 text-right font-mono tabular-nums font-bold">
                       {r.rate.toLocaleString(undefined, { minimumFractionDigits: 1 })}
                     </td>
-                    <td className="py-3 px-4 text-xs text-gray-400 text-right">
+                    <td className="border-b border-slate-100 py-2.5 px-3.5 text-xs font-mono tabular-nums text-slate-400 text-right">
                       {r.created_at ? new Date(r.created_at.replace(' ', 'T')).toLocaleString() : '-'}
                     </td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan="4" className="py-8 text-center text-gray-400 text-sm italic">
+                  <td colSpan="4" className="py-8 text-center text-slate-400 text-sm italic">
                     등록된 환율 데이터가 없습니다.
                   </td>
                 </tr>

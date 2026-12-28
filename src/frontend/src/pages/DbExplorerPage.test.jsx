@@ -28,14 +28,22 @@ describe('DbExplorerPage', () => {
       },
     });
 
-    render(<DbExplorerPage />);
+    const { container } = render(<DbExplorerPage />);
 
-    expect(screen.getByText('DB 탐색기')).toBeDefined();
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('DB 탐색기');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
 
     await waitFor(() => {
       expect(screen.getByText('accounts')).toBeDefined();
       expect(screen.getByText('Main Account')).toBeDefined();
     });
+
+    expect(screen.getByText('1개').className).toContain('tabular-nums');
+    expect(screen.getByText('1 페이지').className).toContain('tabular-nums');
+    expect(container.querySelector('thead')?.className).toContain('sticky');
+    expect(container.querySelector('thead')?.className).toContain('top-0');
 
     fireEvent.click(screen.getByText('name'));
     await waitFor(() => {

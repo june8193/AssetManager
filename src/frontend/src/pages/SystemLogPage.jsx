@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FileText, RefreshCw, Search, Play, Pause, AlertCircle } from 'lucide-react';
+import { RefreshCw, Search, Play, Pause, AlertCircle } from 'lucide-react';
 import { systemService } from '../services';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 /**
- * 시스템 로그 보기 컴포넌트
+ * 시스템 로그 페이지 컴포넌트
  * 서버 PC의 백엔드/PM2 시스템 로그 파일 조회, 필터링(레벨/키워드), Tailing 라인 조절 및 실시간 Polling을 제공합니다.
  */
 const SystemLogPage = () => {
@@ -90,41 +92,38 @@ const SystemLogPage = () => {
   }, [autoRefreshStatus, selectedFileName, fetchLogContent]);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* 헤더 */}
-      <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-lg">
-            <FileText size={24} />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">시스템 로그 보기</h1>
-            <p className="text-xs text-slate-500">서버 PC 시스템/백엔드 로그 실시간 Tailing 및 필터링</p>
-          </div>
-        </div>
+    <PageShell>
+      <PageHeader
+        title="시스템 로그"
+        description="서버 PC 시스템 및 백엔드 로그를 실시간으로 조회·필터링합니다."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => setAutoRefreshStatus(!autoRefreshStatus)}
+              aria-label={autoRefreshStatus ? '자동 갱신 중지' : '자동 갱신 시작'}
+              className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                autoRefreshStatus
+                  ? 'border border-amber-300 bg-amber-100 text-amber-800'
+                  : 'border border-slate-200/80 bg-white text-slate-700 hover:bg-slate-50 shadow-xs'
+              }`}
+            >
+              {autoRefreshStatus ? <Pause size={14} /> : <Play size={14} />}
+              {autoRefreshStatus ? '자동 갱신 중 (3초)' : '자동 갱신 시작'}
+            </button>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setAutoRefreshStatus(!autoRefreshStatus)}
-            aria-label={autoRefreshStatus ? '자동 갱신 중지' : '자동 갱신 시작'}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              autoRefreshStatus ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            {autoRefreshStatus ? <Pause size={14} /> : <Play size={14} />}
-            {autoRefreshStatus ? '자동 갱신 중 (3초)' : '자동 갱신 시작'}
-          </button>
-
-          <button
-            onClick={fetchLogContent}
-            aria-label="로그 파일 새로고침"
-            className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg text-xs font-semibold transition-colors"
-          >
-            <RefreshCw size={14} className={pageLoadingStatus ? 'animate-spin' : ''} />
-            새로고침
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={fetchLogContent}
+              aria-label="로그 파일 새로고침"
+              className="flex items-center gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+            >
+              <RefreshCw size={14} className={pageLoadingStatus ? 'animate-spin' : ''} />
+              새로고침
+            </button>
+          </>
+        }
+      />
 
       {pageErrorMessage && (
         <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center gap-3 text-sm">
@@ -134,7 +133,7 @@ const SystemLogPage = () => {
       )}
 
       {/* 툴바 / 필터 조건 */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
+      <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
         {/* 파일 선택 */}
         <div className="flex flex-col gap-1">
           <label htmlFor="log-file-select" className="text-xs font-semibold text-slate-600">
@@ -220,7 +219,7 @@ const SystemLogPage = () => {
       <div className="bg-slate-950 rounded-xl border border-slate-800 p-4 shadow-inner space-y-2">
         <div className="flex justify-between items-center text-xs text-slate-400 font-mono border-b border-slate-800 pb-2">
           <span>파일명: {selectedFileName || '-'}</span>
-          <span>조건 일치 라인: {totalMatchingLines}줄</span>
+          <span className="tabular-nums">조건 일치 라인: {totalMatchingLines}줄</span>
         </div>
 
         <div className="max-h-[500px] overflow-y-auto font-mono text-xs text-slate-200 leading-relaxed space-y-1 p-2">
@@ -248,7 +247,7 @@ const SystemLogPage = () => {
           )}
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 };
 

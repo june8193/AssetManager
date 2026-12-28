@@ -34,9 +34,12 @@ describe('SystemSettingsPage Component', () => {
 
   it('초기 진입 시 설정을 로드하고 폼 필드들을 평문으로 렌더링한다', async () => {
     installSettingsRoutes();
-    renderWithProviders(<SystemSettingsPage />);
+    const { container } = renderWithProviders(<SystemSettingsPage />);
 
-    expect(screen.getByText('환경 설정 및 서버 관리')).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0].textContent).toBe('환경 설정');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
 
     await waitFor(() => {
       expect(fakeHttp.requests.some((r) => r.pathname === '/api/v1/system/settings')).toBe(true);

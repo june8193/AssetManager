@@ -124,6 +124,7 @@ const ResizableTableColumns = ({
   columnWidths,
   resizingColumnKey,
   onStartResize,
+  headerClassName = '',
   headerRowClassName,
   headerCellClassName,
 }) => (
@@ -133,7 +134,7 @@ const ResizableTableColumns = ({
         <col key={col.key} style={{ width: `${columnWidths[col.key]}px` }} />
       ))}
     </colgroup>
-    <thead>
+    <thead className={headerClassName}>
       <tr className={headerRowClassName}>
         {TRANSACTION_TABLE_COLUMNS.map((col) => (
           <th
@@ -816,10 +817,15 @@ const TransactionsTab = () => {
           onClick={resetListColumnWidths}
         />
       </div>
-      <div className="overflow-x-auto">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="거래 내역 목록 테이블"
+        className="max-h-[560px] overflow-auto rounded-lg border border-slate-200/80"
+      >
         <table
           data-testid="transactions-list-table"
-          className="w-full table-fixed text-left border-collapse"
+          className="w-full table-fixed text-left border-separate border-spacing-0"
           style={{ minWidth: `${listTotalWidth}px` }}
         >
           <ResizableTableColumns
@@ -827,8 +833,9 @@ const TransactionsTab = () => {
             columnWidths={listColumnWidths}
             resizingColumnKey={listResizingKey}
             onStartResize={startListResize}
-            headerRowClassName="bg-slate-50 border-b border-slate-200"
-            headerCellClassName="px-3 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider"
+            headerClassName="sticky top-0 z-10 bg-slate-50"
+            headerRowClassName="bg-slate-50"
+            headerCellClassName="border-b border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider"
           />
           <tbody className="divide-y divide-slate-100">
             {filteredTransactions.map((tx) => {
@@ -1085,12 +1092,12 @@ const TransactionsTab = () => {
                   onDoubleClick={() => handleStartInlineEdit(tx)}
                   className="hover:bg-slate-50 transition-colors cursor-pointer"
                 >
-                  <td className="px-3 py-3 text-sm text-slate-500 whitespace-nowrap">{tx.transaction_date}</td>
-                  <td className="px-3 py-3 text-sm text-slate-700">
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm font-mono tabular-nums text-slate-500 whitespace-nowrap">{tx.transaction_date}</td>
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm text-slate-700">
                     {currentAccountName}
                     {counterpartElement}
                   </td>
-                  <td className="px-3 py-3 text-sm">
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm">
                     <div className="flex items-center gap-1.5">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeProps.style}`}>
                         {badgeProps.label}
@@ -1109,17 +1116,17 @@ const TransactionsTab = () => {
                       </span>
                     </div>
                   </td>
-                  <td className="px-3 py-3 text-sm">
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm">
                     <div className="font-bold text-slate-900">{tickerDisplay}</div>
                     <div className="text-xs text-slate-500">{nameDisplay}</div>
                   </td>
-                  <td className="px-3 py-3 text-sm text-right font-mono">{maskValue(safeQuantity.toLocaleString())}</td>
-                  <td className="px-3 py-3 text-sm text-right font-mono text-slate-500">
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm text-right font-mono tabular-nums">{maskValue(safeQuantity.toLocaleString())}</td>
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm text-right font-mono tabular-nums text-slate-500">
                     {isExchangeTx 
                       ? `@ ${maskValue(((tx.exchange_rate !== undefined && tx.exchange_rate !== null) ? tx.exchange_rate : safePrice).toLocaleString())}`
                       : `${maskValue(safePrice.toLocaleString())} ${tx.currency}`}
                   </td>
-                  <td className="px-3 py-3 text-sm text-right font-bold font-mono">
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm text-right font-bold font-mono tabular-nums">
                     <div>{maskValue(safeTotal.toLocaleString())} {tx.currency}</div>
                     <KoreanAmountSubtitle
                       amount={safeTotal}
@@ -1128,10 +1135,10 @@ const TransactionsTab = () => {
                       testId={`tx-total-korean-${tx.id}`}
                     />
                   </td>
-                  <td className="px-3 py-3 text-sm text-slate-600 truncate" title={tx.memo || ''}>
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-sm text-slate-600 truncate" title={tx.memo || ''}>
                     {tx.memo || '-'}
                   </td>
-                  <td className="px-3 py-3 text-right">
+                  <td className="border-b border-slate-100 px-3 py-2.5 text-right">
                     <div className="flex justify-end gap-2">
                       <button
                         onClick={() => handleStartInlineEdit(tx)}

@@ -206,23 +206,23 @@ const SnapshotsTab = () => {
 
       {/* 최신 스냅샷 요약 정보 */}
       {latestInfo && latestInfo.latest_date && (
-        <div className="mb-8 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
-            <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 border border-blue-100">
-              <Calendar size={24} />
+        <div className="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex items-center gap-4 shadow-sm">
+            <div className="w-11 h-11 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 border border-blue-100">
+              <Calendar size={22} />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">마지막 스냅샷 기준일</p>
-              <p className="text-xl font-bold text-slate-800 font-mono">{latestInfo.latest_date}</p>
+              <p className="text-[11px] font-semibold text-slate-500 mb-0.5">마지막 스냅샷 기준일</p>
+              <p className="text-xl font-bold text-slate-800 font-mono tabular-nums">{latestInfo.latest_date}</p>
             </div>
           </div>
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100">
-              <Clock size={24} />
+          <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex items-center gap-4 shadow-sm">
+            <div className="w-11 h-11 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600 border border-emerald-100">
+              <Clock size={22} />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">경과 일수</p>
-              <p className="text-xl font-bold text-slate-800 font-mono">
+              <p className="text-[11px] font-semibold text-slate-500 mb-0.5">경과 일수</p>
+              <p className="text-xl font-bold text-slate-800 font-mono tabular-nums">
                 {(() => {
                   const today = new Date();
                   today.setHours(0, 0, 0, 0);
@@ -238,11 +238,16 @@ const SnapshotsTab = () => {
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="w-10 px-4 py-3 text-center">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="스냅샷 이력 테이블"
+        className="max-h-[520px] overflow-auto rounded-lg border border-slate-200/80"
+      >
+        <table className="w-full text-left border-separate border-spacing-0">
+          <thead className="sticky top-0 z-10 bg-slate-50">
+            <tr>
+              <th className="w-10 border-b border-slate-200 px-3.5 py-2.5 text-center">
                 <input
                   type="checkbox"
                   ref={headerCheckboxRef}
@@ -253,18 +258,18 @@ const SnapshotsTab = () => {
                   className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                 />
               </th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">기준 일자</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">금융기관</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">계좌명</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">종류</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">별칭</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">기간 입금액</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">총 평가액</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">기간 수익</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-center">동작</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">기준 일자</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">금융기관</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">계좌명</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">종류</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">별칭</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">기간 입금액</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">총 평가액</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">기간 수익</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider text-center">동작</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {snapshots.map((snap, index) => {
               const account = accounts.find(a => a.id === snap.account_id);
               const isSelected = selectedIds.has(snap.id);
@@ -273,7 +278,7 @@ const SnapshotsTab = () => {
                   key={snap.id}
                   className={`transition-colors ${isSelected ? 'bg-blue-50/60 hover:bg-blue-50' : 'hover:bg-slate-50'}`}
                 >
-                  <td className="w-10 px-4 py-3 text-center">
+                  <td className="w-10 border-b border-slate-100 px-3.5 py-2.5 text-center">
                     <input
                       type="checkbox"
                       checked={isSelected}
@@ -282,29 +287,29 @@ const SnapshotsTab = () => {
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                     />
                   </td>
-                  <td className="px-4 py-3 text-sm text-slate-900 font-medium">{snap.snapshot_date}</td>
-                  <td className="px-4 py-3 text-sm text-slate-700">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 font-medium whitespace-nowrap">{snap.snapshot_date}</td>
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-700 whitespace-nowrap">
                     {account?.provider || '-'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-slate-700">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm tabular-nums text-slate-700 whitespace-nowrap">
                     {account ? maskValue(account.name) : snap.account_id}
                   </td>
-                  <td className="px-4 py-3 text-sm text-slate-700">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-700 whitespace-nowrap">
                     {account?.account_type || '-'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-slate-500">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-500 whitespace-nowrap">
                     {account?.alias || '-'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-right font-mono text-blue-600">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-right font-mono tabular-nums text-blue-600 whitespace-nowrap">
                     {maskValue(snap.period_deposit.toLocaleString())}
                   </td>
-                  <td className="px-4 py-3 text-sm text-right font-mono font-bold">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-right font-mono tabular-nums font-bold whitespace-nowrap">
                     {maskValue(snap.total_valuation.toLocaleString())}
                   </td>
-                  <td className="px-4 py-3 text-sm text-right font-mono text-emerald-600">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-right font-mono tabular-nums text-emerald-600 whitespace-nowrap">
                     {maskValue(snap.total_profit.toLocaleString())}
                   </td>
-                  <td className="px-4 py-3 text-sm text-center">
+                  <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-center">
                     <button
                       onClick={() => handleDelete(snap.snapshot_date)}
                       className="text-red-600 hover:text-red-900 transition-colors p-1 rounded hover:bg-red-50"

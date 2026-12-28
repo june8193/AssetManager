@@ -40,6 +40,8 @@ import ExpenseUploadModal from '../components/ExpenseUploadModal';
 import PaymentMethodsModal from '../components/PaymentMethodsModal';
 import ExpenseCategoriesModal from '../components/ExpenseCategoriesModal';
 import ExpenseRulesModal from '../components/ExpenseRulesModal';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 const OWNER_OPTIONS = EXPENSE_OWNER_OPTIONS;
 
@@ -347,82 +349,70 @@ export default function ExpensesPage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* 1. 상단 헤더: 타이틀, 소유주 탭, 모달 액션 버튼 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl border border-blue-100 shadow-sm">
-            <Receipt size={26} />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800 tracking-tight">지출 관리</h1>
-            <p className="text-sm text-slate-500 mt-0.5">
-              월별 지출 추이 및 카드/통장 거래 원장 모니터링
-            </p>
-          </div>
-        </div>
+    <PageShell>
+      <PageHeader
+        title="지출 관리"
+        description="월별 지출 추이 및 카드/통장 거래 원장을 모니터링합니다."
+        actions={
+          <>
+            {/* 소유주 탭 버튼 그룹 */}
+            <div className="inline-flex rounded-lg border border-slate-200/80 bg-slate-100 p-1">
+              {OWNER_OPTIONS.map((owner) => (
+                <button
+                  key={owner}
+                  type="button"
+                  onClick={() => handleOwnerChange(owner)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    selectedOwner === owner
+                      ? 'bg-white text-blue-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {owner}
+                </button>
+              ))}
+            </div>
 
-        {/* 우측 소유주 탭 & 액션 버튼 */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* 소유주 탭 버튼 그룹 */}
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1">
-            {OWNER_OPTIONS.map((owner) => (
-              <button
-                key={owner}
-                type="button"
-                onClick={() => handleOwnerChange(owner)}
-                className={`px-3.5 py-1.5 rounded-md text-sm font-medium transition-all ${
-                  selectedOwner === owner
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-              >
-                {owner}
-              </button>
-            ))}
-          </div>
-
-          <div className="h-6 w-px bg-slate-200 hidden sm:block" />
-
-          {/* 액션 버튼 그룹 */}
-          {!isViewer && (
-            <>
-              <button
-                type="button"
-                onClick={() => setIsUploadOpen(true)}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold shadow-sm transition-colors"
-              >
-                <UploadCloud size={16} />
-                <span>명세서 업로드</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPaymentMethodsOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
-              >
-                <CreditCard size={16} />
-                <span>결제수단 관리</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsCategoriesOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
-              >
-                <Tag size={16} />
-                <span>카테고리 관리</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsRulesOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium transition-colors"
-              >
-                <Filter size={16} />
-                <span>자동분류 규칙</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+            {!isViewer && (
+              <>
+                <div className="h-5 w-px bg-slate-200 hidden sm:block" />
+                <button
+                  type="button"
+                  onClick={() => setIsUploadOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <UploadCloud size={15} />
+                  <span>명세서 업로드</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPaymentMethodsOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <CreditCard size={15} />
+                  <span>결제수단 관리</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCategoriesOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <Tag size={15} />
+                  <span>카테고리 관리</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsRulesOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                >
+                  <Filter size={15} />
+                  <span>자동분류 규칙</span>
+                </button>
+              </>
+            )}
+          </>
+        }
+      />
 
       {/* 에러 알림 배너 */}
       {error && (
@@ -463,11 +453,11 @@ export default function ExpensesPage() {
               </span>
             </div>
             <div className="mt-3">
-              <div className="text-2xl font-bold text-slate-900 tracking-tight">
+              <div className="text-2xl font-bold tabular-nums text-slate-900 tracking-tight">
                 {stats ? formatCurrency(stats.period_total ?? stats.current_total) : '-'}
               </div>
             </div>
-            <div className="mt-2 text-xs text-slate-400">
+            <div className="mt-2 text-xs tabular-nums text-slate-400">
               직전 동기간: {stats ? formatCurrency(stats.prev_period_total ?? stats.prev_total) : '-'}
             </div>
           </div>
@@ -476,12 +466,12 @@ export default function ExpensesPage() {
           <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
             <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
               <span>월평균 지출</span>
-              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-full text-[11px] font-semibold">
+              <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-full text-[11px] font-semibold tabular-nums">
                 {stats ? `${stats.period_months || 1}개월 평균` : '월평균'}
               </span>
             </div>
             <div className="mt-3">
-              <div className="text-2xl font-bold text-slate-900 tracking-tight">
+              <div className="text-2xl font-bold tabular-nums text-slate-900 tracking-tight">
                 {stats ? formatCurrency(stats.monthly_average) : '-'}
               </div>
             </div>
@@ -496,7 +486,7 @@ export default function ExpensesPage() {
               <span>{stats?.period_months > 1 ? '전기간 대비' : '전월 대비 (MoM)'}</span>
               {stats && (
                 <span
-                  className={`inline-flex items-center gap-0.5 text-xs font-bold px-2 py-0.5 rounded-full ${
+                  className={`inline-flex items-center gap-0.5 text-xs font-bold tabular-nums px-2 py-0.5 rounded-full ${
                     (stats.prev_period_change_rate ?? stats.mom_change_rate) > 0
                       ? 'bg-rose-50 text-rose-600'
                       : (stats.prev_period_change_rate ?? stats.mom_change_rate) < 0
@@ -518,7 +508,7 @@ export default function ExpensesPage() {
               )}
             </div>
             <div className="mt-3">
-              <div className="text-2xl font-bold text-slate-900 tracking-tight">
+              <div className="text-2xl font-bold tabular-nums text-slate-900 tracking-tight">
                 {stats ? (
                   (stats.prev_period_change_amount ?? stats.mom_change_amount) > 0 ? (
                     <span className="text-rose-600">
@@ -552,7 +542,7 @@ export default function ExpensesPage() {
               </span>
             </div>
             <div className="mt-3">
-              <div className="text-2xl font-bold text-slate-500 tracking-tight">
+              <div className="text-2xl font-bold tabular-nums text-slate-500 tracking-tight">
                 {stats ? formatCurrency(stats.excluded_total) : '-'}
               </div>
             </div>
@@ -673,9 +663,9 @@ export default function ExpensesPage() {
                   />
                   <span className="text-slate-700 truncate">{cat.category_name}</span>
                 </div>
-                <div className="flex items-center gap-2 flex-shrink-0 font-medium">
+                <div className="flex items-center gap-2 flex-shrink-0 font-medium tabular-nums">
                   <span className="text-slate-900">{formatCurrency(cat.amount)}</span>
-                  <span className="text-slate-400 font-mono text-[11px] w-10 text-right">
+                  <span className="text-slate-400 font-mono tabular-nums text-[11px] w-10 text-right">
                     {cat.percentage}%
                   </span>
                 </div>
@@ -721,7 +711,7 @@ export default function ExpensesPage() {
                   } ${
                     isSelected
                       ? 'bg-blue-50/40 border-blue-500 ring-2 ring-blue-500/20'
-                      : 'bg-white border-slate-200/80 hover:border-slate-300 dark:hover:border-slate-600'
+                      : 'bg-white border-slate-200/80 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -749,10 +739,10 @@ export default function ExpensesPage() {
 
                   <div className="mt-3">
                     <div className="flex items-baseline justify-between">
-                      <span className="text-lg font-bold text-slate-900">
+                      <span className="text-lg font-bold tabular-nums text-slate-900">
                         {formatCurrency(pm.amount)}
                       </span>
-                      <span className="text-xs font-semibold text-blue-600 font-mono">
+                      <span className="text-xs font-semibold text-blue-600 font-mono tabular-nums">
                         {pm.percentage}%
                       </span>
                     </div>
@@ -776,7 +766,7 @@ export default function ExpensesPage() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <h2 className="text-base font-bold text-slate-800">거래 내역 원장</h2>
-            <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md text-xs font-medium">
+            <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md text-xs font-medium tabular-nums">
               총 {expenses.length}건
             </span>
           </div>
@@ -899,12 +889,17 @@ export default function ExpensesPage() {
         )}
 
         {/* 테이블 영역 */}
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="지출 거래 내역 원장"
+          className="max-h-[560px] overflow-auto border border-slate-200/80 rounded-lg"
+        >
+          <table className="w-full text-left border-separate border-spacing-0 text-sm">
+            <thead className="sticky top-0 z-10 bg-slate-50">
+              <tr className="text-xs font-semibold text-slate-600">
                 {!isViewer && (
-                  <th className="py-3 px-3 text-center w-10">
+                  <th className="border-b border-slate-200 py-2.5 px-3 text-center w-10">
                     <input
                       type="checkbox"
                       data-testid="select-all-header"
@@ -923,17 +918,17 @@ export default function ExpensesPage() {
                     />
                   </th>
                 )}
-                <th className="py-3 px-4">거래일시</th>
-                <th className="py-3 px-4">가맹점 / 내용</th>
-                <th className="py-3 px-4">결제수단</th>
-                <th className="py-3 px-4">소유주</th>
-                <th className="py-3 px-4 text-right">금액</th>
-                <th className="py-3 px-4">카테고리</th>
-                <th className="py-3 px-4 text-center">통계 제외</th>
-                {!isViewer && <th className="py-3 px-4 text-center">관리</th>}
+                <th className="border-b border-slate-200 py-2.5 px-3 whitespace-nowrap">거래일시</th>
+                <th className="border-b border-slate-200 py-2.5 px-3 whitespace-nowrap">가맹점 / 내용</th>
+                <th className="border-b border-slate-200 py-2.5 px-3 whitespace-nowrap">결제수단</th>
+                <th className="border-b border-slate-200 py-2.5 px-3 whitespace-nowrap">소유주</th>
+                <th className="border-b border-slate-200 py-2.5 px-3 text-right whitespace-nowrap">금액</th>
+                <th className="border-b border-slate-200 py-2.5 px-3 whitespace-nowrap">카테고리</th>
+                <th className="border-b border-slate-200 py-2.5 px-3 text-center whitespace-nowrap">통계 제외</th>
+                {!isViewer && <th className="border-b border-slate-200 py-2.5 px-3 text-center whitespace-nowrap">관리</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {expenses.length === 0 ? (
                 <tr>
                   <td colSpan={isViewer ? 7 : 9} className="py-12 text-center text-slate-400">
@@ -953,7 +948,7 @@ export default function ExpensesPage() {
                   >
                     {/* 개별 행 다중 선택 체크박스 */}
                     {!isViewer && (
-                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                      <td className="border-b border-slate-100 py-2.5 px-3 text-center whitespace-nowrap">
                         <input
                           type="checkbox"
                           data-testid={`select-row-${tx.id}`}
@@ -966,12 +961,12 @@ export default function ExpensesPage() {
                     )}
 
                     {/* 거래일시 */}
-                    <td className="py-3 px-4 text-xs font-mono whitespace-nowrap">
+                    <td className="border-b border-slate-100 py-2.5 px-3 text-xs font-mono tabular-nums whitespace-nowrap">
                       {formatDateTime(tx.transaction_date)}
                     </td>
 
                     {/* 가맹점 / 메모 */}
-                    <td className="py-3 px-4 max-w-xs truncate">
+                    <td className="border-b border-slate-100 py-2.5 px-3 max-w-xs truncate">
                       <div className="font-medium text-slate-800 truncate">{tx.merchant}</div>
                       {tx.memo && (
                         <div className="text-[11px] text-slate-400 truncate mt-0.5">{tx.memo}</div>
@@ -979,14 +974,14 @@ export default function ExpensesPage() {
                     </td>
 
                     {/* 결제수단 */}
-                    <td className="py-3 px-4 text-xs whitespace-nowrap">
+                    <td className="border-b border-slate-100 py-2.5 px-3 text-xs whitespace-nowrap">
                       <span className="font-medium text-slate-700">
                         {tx.payment_method_alias || tx.institution}
                       </span>
                     </td>
 
                     {/* 소유주 */}
-                    <td className="py-3 px-4 text-xs whitespace-nowrap">
+                    <td className="border-b border-slate-100 py-2.5 px-3 text-xs whitespace-nowrap">
                       <span
                         className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                           tx.owner === '장준'
@@ -999,14 +994,14 @@ export default function ExpensesPage() {
                     </td>
 
                     {/* 금액 */}
-                    <td className="py-3 px-4 text-right font-bold text-slate-900 whitespace-nowrap">
+                    <td className="border-b border-slate-100 py-2.5 px-3 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">
                       <span className={tx.is_excluded ? 'line-through text-slate-400 font-normal' : ''}>
                         {formatCurrency(tx.amount)}
                       </span>
                     </td>
 
                     {/* 카테고리 */}
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="border-b border-slate-100 py-2.5 px-3 whitespace-nowrap">
                       <select
                         value={tx.category_id || ''}
                         onChange={(e) => handleCategoryChange(tx.id, e.target.value)}
@@ -1023,7 +1018,7 @@ export default function ExpensesPage() {
                     </td>
 
                     {/* 통계 제외 체크박스 */}
-                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                    <td className="border-b border-slate-100 py-2.5 px-3 text-center whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={Boolean(tx.is_excluded)}
@@ -1036,7 +1031,7 @@ export default function ExpensesPage() {
 
                     {/* 관리: 삭제 버튼 */}
                     {!isViewer && (
-                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                      <td className="border-b border-slate-100 py-2.5 px-3 text-center whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => handleDeleteExpense(tx.id)}
@@ -1097,6 +1092,6 @@ export default function ExpensesPage() {
         onSuccess={handleRulesSuccess}
         categories={categories}
       />
-    </div>
+    </PageShell>
   );
 }

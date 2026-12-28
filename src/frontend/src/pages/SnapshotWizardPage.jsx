@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, ChevronLeft, ChevronRight, RefreshCw, Save } from 'lucide-react';
+import { ChevronLeft, ChevronRight, RefreshCw, Save } from 'lucide-react';
 import { useSnapshotWizardEngine } from '../hooks/useSnapshotWizardEngine';
 import { useToast } from '../contexts/ToastContext';
 import { useConfirm } from '../contexts/ConfirmContext';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 import {
   WizardProgressBar,
   Step1BasicInfo,
@@ -84,36 +86,31 @@ const SnapshotWizardPage = () => {
   };
 
   const isSaveDisabled = !engine.canSave;
-  const containerWidthClass = engine.step === 4 ? 'max-w-6xl' : 'max-w-4xl';
 
   return (
-    <div className={`${containerWidthClass} mx-auto px-4 py-8`} data-testid="snapshot-wizard-page">
-      {/* 페이지 헤더 */}
-      <div className="flex items-center justify-between mb-8">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
-            <Camera size={24} />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">신규 스냅샷 생성</h1>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <p className="text-slate-500 text-sm">현재 자산 상태를 기록하기 위한 통합 위저드를 시작합니다.</p>
-              {engine.latestSnapshotDate && (
-                <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-100 font-bold">
-                  최근 스냅샷: {engine.latestSnapshotDate}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={handleCancel}
-          className="px-4 py-2 text-sm text-slate-500 hover:text-slate-700 transition-colors"
-        >
-          취소
-        </button>
-      </div>
+    <PageShell data-testid="snapshot-wizard-page">
+      <PageHeader
+        title="스냅샷 생성"
+        description={
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span>현재 자산 상태를 기록하기 위한 통합 위저드를 시작합니다.</span>
+            {engine.latestSnapshotDate && (
+              <span className="inline-flex items-center rounded-full border border-blue-200/80 bg-blue-50 px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-blue-700">
+                최근 스냅샷: {engine.latestSnapshotDate}
+              </span>
+            )}
+          </span>
+        }
+        actions={
+          <button
+            type="button"
+            onClick={handleCancel}
+            className="rounded-lg border border-slate-200/80 bg-white px-3.5 py-2 text-sm font-medium text-slate-600 shadow-xs transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            취소
+          </button>
+        }
+      />
 
       {/* 스텝 인디케이터 */}
       <WizardProgressBar step={engine.step} totalSteps={engine.totalSteps} />
@@ -121,7 +118,7 @@ const SnapshotWizardPage = () => {
       {/* 콘텐츠 영역 */}
       <div
         ref={stepContentRef}
-        className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 min-h-[400px]"
+        className="bg-white rounded-xl shadow-sm border border-slate-200/80 p-6 md:p-8 min-h-[400px]"
       >
         {engine.step === 1 && (
           <Step1BasicInfo
@@ -195,7 +192,7 @@ const SnapshotWizardPage = () => {
       </div>
 
       {/* 네비게이션 버튼 */}
-      <div className="flex justify-between mt-8">
+      <div className="flex justify-between">
         <button
           type="button"
           onClick={engine.goToPrev}
@@ -241,7 +238,7 @@ const SnapshotWizardPage = () => {
           </button>
         )}
       </div>
-    </div>
+    </PageShell>
   );
 };
 

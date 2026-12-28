@@ -344,35 +344,40 @@ const AssetsTab = () => {
       </div>
 
       {/* 데이터 테이블 영역 */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">ID</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">티커</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">자산명</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">대분류</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">중분류</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">국가</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">관리</th>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="자산 마스터 테이블"
+        className="max-h-[520px] overflow-auto rounded-lg border border-slate-200/80"
+      >
+        <table className="w-full text-left border-separate border-spacing-0">
+          <thead className="sticky top-0 z-10 bg-slate-50">
+            <tr>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">ID</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">티커</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">자산명</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">대분류</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">중분류</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">국가</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">관리</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {assets.map((asset) => (
               <tr key={asset.id} className="hover:bg-slate-50 transition-colors">
-                <td className="px-4 py-3 text-sm text-slate-500">{asset.id}</td>
-                <td className="px-4 py-3 text-sm text-slate-900 font-bold">{asset.ticker}</td>
-                <td className="px-4 py-3 text-sm text-slate-700">{asset.name}</td>
-                <td className="px-4 py-3 text-sm text-slate-700">{asset.major_category}</td>
-                <td className="px-4 py-3 text-sm text-slate-500">{asset.sub_category}</td>
-                <td className="px-4 py-3 text-sm">
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm tabular-nums text-slate-500">{asset.id}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-900 font-bold">{asset.ticker}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-700">{asset.name}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-700">{asset.major_category}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-500">{asset.sub_category}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm">
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                     asset.country === 'KR' ? 'bg-blue-50 text-blue-600' : 'bg-red-50 text-red-600'
                   }`}>
                     {asset.country}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-right">
                   <div className="flex justify-end gap-2">
                     <button
                       onClick={() => handleEdit(asset)}

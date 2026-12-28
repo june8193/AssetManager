@@ -49,12 +49,16 @@ describe('AssetsTab', () => {
   });
 
   it('자산 목록이 렌더링되어야 한다', async () => {
-    render(<AssetsTab />);
+    const { container } = render(<AssetsTab />);
     
     await waitFor(() => {
       expect(screen.getByText('AAPL')).toBeInTheDocument();
       expect(screen.getByText('애플')).toBeInTheDocument();
     });
+
+    expect(container.querySelector('thead')?.className).toContain('sticky');
+    expect(container.querySelector('thead')?.className).toContain('top-0');
+    expect(screen.getByText('1').className).toContain('tabular-nums');
   });
 
   it('자산 추가 시 조회를 거쳐 추가 버튼이 활성화되고 폼이 제출되어야 한다', async () => {

@@ -1,16 +1,20 @@
 import React, { useState, useEffect, useId } from 'react';
-import { 
-  Search, Plus, Trash2, Edit3, Globe, FolderPlus, 
-  Loader2, Check, X, ShieldAlert, ArrowRight, BookOpen
+import {
+  Search, Plus, Trash2, Edit3, Globe, FolderPlus,
+  Loader2, Check, X, BookOpen
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiErrorMessage } from '../services/apiClient';
 import { useConfirm } from '../contexts/ConfirmContext';
+import { useToast } from '../contexts/ToastContext';
 import NativeDialog from '../components/NativeDialog';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 
 const WatchlistSectorPage = () => {
   const sectorModalTitleId = useId();
   const { confirm } = useConfirm();
+  const { toast } = useToast();
   const [country, setCountry] = useState('KR'); // 'KR' | 'US'
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -35,12 +39,12 @@ const WatchlistSectorPage = () => {
   const [editingSectorName, setEditingSectorName] = useState('');
   const [isUpdatingSector, setIsUpdatingSector] = useState(false);
 
-  // 피드백 메시지
-  const [alertMsg, setAlertMsg] = useState({ type: '', text: '' });
-
   const showAlert = (text, type = 'success') => {
-    setAlertMsg({ type, text });
-    setTimeout(() => setAlertMsg({ type: '', text: '' }), 4000);
+    if (type === 'error') {
+      toast.error(text);
+    } else {
+      toast.success(text);
+    }
   };
 
   // 1. 관심종목 목록 가져오기
@@ -243,69 +247,44 @@ const WatchlistSectorPage = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8 space-y-8">
-      {/* 알림 메시지 배너 */}
-      <AnimatePresence>
-        {alertMsg.text && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className={`fixed top-6 left-1/2 -translate-x-1/2 px-6 py-3.5 rounded-2xl shadow-xl z-[9999] border text-sm font-bold flex items-center gap-3 backdrop-blur-md ${
-              alertMsg.type === 'error' 
-                ? 'bg-rose-50/90 text-rose-800 border-rose-200' 
-                : 'bg-emerald-50/90 text-emerald-800 border-emerald-200'
-            }`}
-          >
-            {alertMsg.type === 'error' ? <ShieldAlert size={18} /> : <Check size={18} />}
-            <span className="whitespace-pre-line">{alertMsg.text}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 헤더 섹션 */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-slate-200/60 pb-6">
-        <div>
-          <h1 className="text-3xl font-black text-slate-800 tracking-tight flex items-center gap-3 font-headline">
-            <FolderPlus className="text-blue-600" size={32} />
-            관심종목/섹터 관리
-          </h1>
-          <p className="text-slate-500 text-sm font-medium mt-1">
-            관심 종목을 등록하고 커스텀 섹터를 구성하여 포트폴리오 벤치마크 및 성과 비교 지표를 직접 정의합니다.
-          </p>
-        </div>
-
-        {/* 국가 탭 */}
-        <div className="flex bg-slate-100 p-1.5 rounded-2xl border border-slate-200/50 shadow-inner">
-          <button
-            onClick={() => setCountry('KR')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
-              country === 'KR' 
-                ? 'bg-white text-blue-700 shadow-md border border-slate-200/20' 
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Globe size={14} />
-            국내 주식
-          </button>
-          <button
-            onClick={() => setCountry('US')}
-            className={`px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 ${
-              country === 'US' 
-                ? 'bg-white text-blue-700 shadow-md border border-slate-200/20' 
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Globe size={14} />
-            미국 주식
-          </button>
-        </div>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="관심종목·섹터"
+        description="관심 종목을 등록하고 커스텀 섹터를 구성하여 포트폴리오 벤치마크 및 성과 비교 지표를 정의합니다."
+        actions={
+          <div className="inline-flex rounded-lg border border-slate-200/80 bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setCountry('KR')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                country === 'KR'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Globe size={14} />
+              국내 주식
+            </button>
+            <button
+              type="button"
+              onClick={() => setCountry('US')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                country === 'US'
+                  ? 'bg-white text-blue-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Globe size={14} />
+              미국 주식
+            </button>
+          </div>
+        }
+      />
 
       {/* 1. 검색 및 검색결과 레이아웃 */}
-      <section className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-6">
-        <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-          <Search size={18} className="text-blue-500" />
+      <section className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-sm space-y-4">
+        <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+          <Search size={17} className="text-blue-600" />
           신규 종목 검색 및 추가
         </h2>
         <form onSubmit={handleSearch} className="flex gap-2">
@@ -315,14 +294,14 @@ const WatchlistSectorPage = () => {
               placeholder={country === 'KR' ? "종목명 또는 6자리 종목코드를 입력하세요 (예: 삼성전자, 005930)" : "종목명 또는 티커를 입력하세요 (예: Apple, AAPL)"}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-12 pr-4 py-3.5 text-sm focus:outline-none focus:border-blue-500 focus:bg-white transition-all text-slate-800 font-semibold"
+              className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:border-blue-500 focus:bg-white transition-colors text-slate-800"
             />
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
           </div>
           <button
             type="submit"
             disabled={isSearching || !searchQuery.trim()}
-            className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white px-8 py-3.5 rounded-2xl text-sm font-bold transition-all shadow-lg shadow-blue-100 flex items-center gap-2"
+            className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition-colors shadow-xs flex items-center gap-2"
           >
             {isSearching ? <Loader2 className="animate-spin" size={16} /> : null}
             검색
@@ -330,41 +309,43 @@ const WatchlistSectorPage = () => {
         </form>
 
         {country === 'US' && (
-          <p className="text-[11px] text-slate-400 font-semibold flex items-center gap-1.5 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-            💡 미국 주식은 실시간 야후 파이낸스(yfinance) 검색을 사용하여 다소 시간이 걸릴 수 있습니다.
+          <p className="text-xs text-slate-500 flex items-center gap-1.5 bg-slate-50 p-2.5 rounded-lg border border-slate-200/80">
+            미국 주식은 실시간 야후 파이낸스(yfinance) 검색을 사용하여 다소 시간이 걸릴 수 있습니다.
           </p>
         )}
 
         {/* 검색 결과 리스트 */}
         <AnimatePresence>
           {searchResults.length > 0 && (
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="border border-slate-150 rounded-2xl overflow-hidden bg-slate-50/50"
+              className="border border-slate-200/80 rounded-lg overflow-hidden bg-slate-50/50"
             >
-              <div className="max-h-60 overflow-y-auto divide-y divide-slate-150">
+              <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
                 {searchResults.map((stock) => (
-                  <div key={stock.stock_code} className="p-4 flex items-center justify-between hover:bg-white transition-colors">
+                  <div key={stock.stock_code} className="px-4 py-3 flex items-center justify-between hover:bg-white transition-colors">
                     <div className="flex items-center gap-3">
-                      <span className="px-2.5 py-1 bg-slate-200/60 text-slate-700 font-bold rounded-lg text-xs tracking-wide">
+                      <span className="px-2 py-0.5 bg-slate-100 text-slate-700 font-mono tabular-nums font-semibold rounded text-xs">
                         {stock.stock_code}
                       </span>
-                      <span className="font-bold text-sm text-slate-800">{stock.stock_name}</span>
-                      <span className="text-xs text-slate-400 font-semibold">({stock.market})</span>
+                      <span className="font-semibold text-sm text-slate-800">{stock.stock_name}</span>
+                      <span className="text-xs text-slate-400">({stock.market})</span>
                     </div>
                     <div className="flex gap-2">
                       <button
+                        type="button"
                         onClick={() => handleAddToWatchlist(stock)}
-                        className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-100 text-rose-700 rounded-xl text-xs font-black transition-colors flex items-center gap-1.5"
+                        className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
                       >
                         <Plus size={12} />
                         관심종목 등록
                       </button>
                       <button
+                        type="button"
                         onClick={() => setSelectedStockForSector(stock)}
-                        className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-700 rounded-xl text-xs font-black transition-colors flex items-center gap-1.5"
+                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1"
                       >
                         <Plus size={12} />
                         섹터 추가
@@ -378,75 +359,83 @@ const WatchlistSectorPage = () => {
         </AnimatePresence>
 
         {searchError && (
-          <p className="text-xs font-semibold text-rose-500 mt-2 pl-2">{searchError}</p>
+          <p className="text-xs font-medium text-rose-600 pl-1">{searchError}</p>
         )}
       </section>
 
       {/* 2. 관심종목 & 커스텀 섹터 목록 2컬럼 레이아웃 */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
         {/* 왼쪽: 관심종목 관리 (col-span-5) */}
-        <section className="lg:col-span-5 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col min-h-[500px]">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-              <BookOpen size={18} className="text-rose-500" />
-              관심종목 ({watchlist.length})
+        <section className="lg:col-span-5 bg-white p-5 rounded-xl border border-slate-200/80 shadow-sm flex flex-col min-h-[480px]">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <BookOpen size={17} className="text-rose-500" />
+              관심종목 <span className="tabular-nums text-slate-500 font-semibold">({watchlist.length})</span>
             </h2>
           </div>
 
-          <div className="flex-1 overflow-x-auto">
+          <div className="flex-1">
             {loadingWatchlist ? (
               <div className="h-48 flex items-center justify-center">
-                <Loader2 className="animate-spin text-slate-400" size={32} />
+                <Loader2 className="animate-spin text-slate-400" size={28} />
               </div>
             ) : watchlist.length === 0 ? (
-              <div className="h-48 flex flex-col items-center justify-center text-slate-400 gap-2 border-2 border-dashed border-slate-100 rounded-2xl">
-                <span className="text-xs font-bold">등록된 관심종목이 없습니다.</span>
-                <span className="text-[10px]">상단 검색창에서 종목을 찾아 등록하세요.</span>
+              <div className="h-48 flex flex-col items-center justify-center text-slate-400 gap-1.5 border border-dashed border-slate-200 rounded-lg">
+                <span className="text-xs font-semibold">등록된 관심종목이 없습니다.</span>
+                <span className="text-[11px]">상단 검색창에서 종목을 찾아 등록하세요.</span>
               </div>
             ) : (
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-100 text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                    <th className="pb-3 pl-2">코드/티커</th>
-                    <th className="pb-3">종목명</th>
-                    <th className="pb-3 text-right pr-2">작업</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs font-semibold text-slate-700">
-                  {watchlist.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/50">
-                      <td className="py-3 pl-2">
-                        <span className="font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                          {item.stock_code}
-                        </span>
-                      </td>
-                      <td className="py-3 font-bold text-slate-800">{item.stock_name}</td>
-                      <td className="py-3 text-right pr-2">
-                        <button
-                          onClick={() => handleRemoveFromWatchlist(item.stock_code, item.stock_name)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
-                          title="삭제"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </td>
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="관심종목 목록"
+                className="max-h-[480px] overflow-auto rounded-lg border border-slate-200/80"
+              >
+                <table className="w-full text-left border-separate border-spacing-0">
+                  <thead className="sticky top-0 z-10 bg-slate-50">
+                    <tr className="text-[11px] text-slate-600 font-semibold">
+                      <th className="border-b border-slate-200 py-2.5 px-3">코드/티커</th>
+                      <th className="border-b border-slate-200 py-2.5 px-3">종목명</th>
+                      <th className="border-b border-slate-200 py-2.5 px-3 text-right">작업</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="text-xs text-slate-700">
+                    {watchlist.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/80">
+                        <td className="border-b border-slate-100 py-2.5 px-3">
+                          <span className="font-mono tabular-nums font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
+                            {item.stock_code}
+                          </span>
+                        </td>
+                        <td className="border-b border-slate-100 py-2.5 px-3 font-semibold text-slate-800">{item.stock_name}</td>
+                        <td className="border-b border-slate-100 py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFromWatchlist(item.stock_code, item.stock_name)}
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded-md hover:bg-rose-50 transition-colors"
+                            title="삭제"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </section>
 
         {/* 오른쪽: 커스텀 섹터 관리 (col-span-7) */}
-        <section className="lg:col-span-7 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col min-h-[500px]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-              <FolderPlus size={18} className="text-blue-500" />
-              커스텀 섹터 ({sectors.length})
+        <section className="lg:col-span-7 bg-white p-5 rounded-xl border border-slate-200/80 shadow-sm flex flex-col min-h-[480px]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <FolderPlus size={17} className="text-blue-600" />
+              커스텀 섹터 <span className="tabular-nums text-slate-500 font-semibold">({sectors.length})</span>
             </h2>
-            
+
             {/* 섹터 신규 생성 폼 */}
             <form onSubmit={handleCreateSector} className="flex gap-2 w-full sm:w-auto">
               <input
@@ -455,12 +444,12 @@ const WatchlistSectorPage = () => {
                 required
                 value={newSectorName}
                 onChange={(e) => setNewSectorName(e.target.value)}
-                className="border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold focus:outline-none focus:border-blue-500 w-full sm:w-36 bg-slate-50 focus:bg-white"
+                className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium focus:outline-none focus:border-blue-500 w-full sm:w-40 bg-slate-50 focus:bg-white"
               />
               <button
                 type="submit"
                 disabled={isCreatingSector || !newSectorName.trim()}
-                className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white rounded-xl px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1"
+                className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap flex items-center gap-1"
               >
                 <Plus size={12} />
                 추가
@@ -468,21 +457,21 @@ const WatchlistSectorPage = () => {
             </form>
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto max-h-[600px] pr-1">
+          <div className="flex-1 space-y-3 overflow-y-auto max-h-[540px] pr-1">
             {loadingSectors ? (
               <div className="h-48 flex items-center justify-center">
-                <Loader2 className="animate-spin text-slate-400" size={32} />
+                <Loader2 className="animate-spin text-slate-400" size={28} />
               </div>
             ) : sectors.length === 0 ? (
-              <div className="h-48 flex flex-col items-center justify-center text-slate-400 gap-2 border-2 border-dashed border-slate-100 rounded-2xl">
-                <span className="text-xs font-bold">생성된 커스텀 섹터가 없습니다.</span>
-                <span className="text-[10px]">새 섹터를 생성하고 종목을 채워보세요.</span>
+              <div className="h-48 flex flex-col items-center justify-center text-slate-400 gap-1.5 border border-dashed border-slate-200 rounded-lg">
+                <span className="text-xs font-semibold">생성된 커스텀 섹터가 없습니다.</span>
+                <span className="text-[11px]">새 섹터를 생성하고 종목을 채워보세요.</span>
               </div>
             ) : (
               sectors.map((sector) => (
-                <div 
+                <div
                   key={sector.id}
-                  className="border border-slate-100 hover:border-slate-200 rounded-2xl p-4 bg-slate-50/30 hover:bg-slate-50/70 transition-all space-y-3 shadow-sm"
+                  className="border border-slate-200/80 hover:border-slate-300 rounded-xl p-4 bg-slate-50/50 transition-colors space-y-3"
                 >
                   <div className="flex items-center justify-between">
                     {editingSectorId === sector.id ? (
@@ -491,7 +480,7 @@ const WatchlistSectorPage = () => {
                           type="text"
                           value={editingSectorName}
                           onChange={(e) => setEditingSectorName(e.target.value)}
-                          className="border border-slate-350 bg-white rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800"
+                          className="border border-slate-300 bg-white rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800"
                         />
                         <button
                           type="submit"
@@ -503,59 +492,62 @@ const WatchlistSectorPage = () => {
                         <button
                           type="button"
                           onClick={() => { setEditingSectorId(null); setEditingSectorName(''); }}
-                          className="p-1 bg-slate-150 text-slate-800 hover:bg-slate-200 rounded"
+                          className="p-1 bg-slate-200 text-slate-700 hover:bg-slate-300 rounded"
                         >
                           <X size={12} />
                         </button>
                       </form>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <h3 className="font-black text-sm text-slate-800">{sector.name}</h3>
-                        <span className="text-[10px] bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-bold">
+                        <h3 className="font-bold text-sm text-slate-800">{sector.name}</h3>
+                        <span className="text-[11px] bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 rounded-full font-semibold tabular-nums">
                           {sector.stocks.length} 종목
                         </span>
                       </div>
                     )}
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       <button
+                        type="button"
                         onClick={() => {
                           setEditingSectorId(sector.id);
                           setEditingSectorName(sector.name);
                         }}
-                        className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-white transition-colors"
+                        className="p-1.5 text-slate-400 hover:text-blue-600 rounded-md hover:bg-white transition-colors"
                         title="이름 수정"
                       >
-                        <Edit3 size={12} />
+                        <Edit3 size={13} />
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleRemoveSector(sector.id, sector.name)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-white transition-colors"
+                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md hover:bg-white transition-colors"
                         title="섹터 삭제"
                       >
-                        <Trash2 size={12} />
+                        <Trash2 size={13} />
                       </button>
                     </div>
                   </div>
 
                   {/* 소속 종목 칩 리스트 */}
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2">
                     {sector.stocks.length === 0 ? (
-                      <span className="text-[10px] text-slate-400 font-bold italic pl-1">소속된 종목이 없습니다.</span>
+                      <span className="text-[11px] text-slate-400 italic">소속된 종목이 없습니다.</span>
                     ) : (
                       sector.stocks.map((stock) => (
-                        <div 
+                        <div
                           key={stock.stock_code}
-                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 bg-white border border-slate-150 rounded-xl text-[11px] font-bold text-slate-700 group shadow-sm hover:border-slate-200"
+                          className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 bg-white border border-slate-200/80 rounded-lg text-[11px] font-semibold text-slate-700"
                         >
                           <span>{stock.stock_name}</span>
-                          <span className="text-[9px] text-slate-400">({stock.stock_code})</span>
+                          <span className="font-mono tabular-nums text-[10px] text-slate-400">({stock.stock_code})</span>
                           <button
+                            type="button"
                             onClick={() => handleRemoveStockFromSector(sector.id, stock.stock_code, stock.stock_name)}
-                            className="p-0.5 text-slate-355 hover:text-rose-600 rounded-md hover:bg-rose-50 transition-colors"
+                            className="p-0.5 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50 transition-colors"
                             title="섹터에서 삭제"
                           >
-                            <X size={10} />
+                            <X size={11} />
                           </button>
                         </div>
                       ))
@@ -573,30 +565,30 @@ const WatchlistSectorPage = () => {
         isOpen={Boolean(selectedStockForSector)}
         onClose={() => { setSelectedStockForSector(null); setSelectedTargetSectorId(''); }}
         ariaLabelledBy={sectorModalTitleId}
-        className="m-auto p-0 bg-white border border-slate-200 rounded-[2rem] max-w-sm w-[calc(100%-2rem)] shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm animate-in zoom-in-95 duration-150"
+        className="m-auto p-0 bg-white border border-slate-200/80 rounded-2xl max-w-sm w-[calc(100%-2rem)] shadow-lg backdrop:bg-slate-900/40"
       >
         {selectedStockForSector && (
           <div className="p-6 space-y-5">
             <div>
               <h3 id={sectorModalTitleId} className="text-base font-bold text-slate-900">커스텀 섹터에 종목 추가</h3>
-              <p className="text-[11px] text-slate-400 mt-1 font-semibold">
+              <p className="text-xs text-slate-500 mt-1">
                 선택한 종목을 아래 커스텀 섹터로 추가합니다.
               </p>
             </div>
 
-            <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 flex items-center justify-between text-xs font-bold text-slate-700">
+            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200/80 flex items-center justify-between text-xs font-semibold text-slate-700">
               <span>{selectedStockForSector.stock_name}</span>
-              <span className="bg-slate-200 text-slate-600 px-2 py-0.5 rounded text-[10px]">{selectedStockForSector.stock_code}</span>
+              <span className="font-mono tabular-nums bg-slate-200/80 text-slate-600 px-2 py-0.5 rounded text-[11px]">{selectedStockForSector.stock_code}</span>
             </div>
 
             <form onSubmit={handleAddStockToSector} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-500 mb-1.5 pl-1">추가할 대상 커스텀 섹터</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">추가할 대상 커스텀 섹터</label>
                 <select
                   required
                   value={selectedTargetSectorId}
                   onChange={(e) => setSelectedTargetSectorId(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-blue-500 bg-white"
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium focus:outline-none focus:border-blue-500 bg-white"
                 >
                   <option value="">-- 섹터 선택 --</option>
                   {sectors.map((sec) => (
@@ -605,22 +597,22 @@ const WatchlistSectorPage = () => {
                 </select>
               </div>
 
-              <p className="text-[10px] text-slate-400 leading-relaxed pl-1 font-semibold">
-                💡 커스텀 섹터 가중치 계산을 위한 **발행주식수**는 백엔드 서버에서 자동으로 수집하므로 추가 입력을 하실 필요가 없습니다.
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                커스텀 섹터 가중치 계산을 위한 발행주식수는 백엔드 서버에서 자동으로 수집하므로 추가 입력할 필요가 없습니다.
               </p>
 
-              <div className="flex gap-2 pt-2 text-xs font-bold">
+              <div className="flex gap-2 pt-2 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => { setSelectedStockForSector(null); setSelectedTargetSectorId(''); }}
-                  className="flex-1 border border-slate-200 hover:bg-slate-50 rounded-xl py-3 text-slate-600 transition-colors"
+                  className="flex-1 border border-slate-200 hover:bg-slate-50 rounded-lg py-2.5 text-slate-600 transition-colors"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={isAddingStockToSector || !selectedTargetSectorId}
-                  className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-355 text-white rounded-xl py-3 transition-colors flex items-center justify-center gap-1.5 shadow-lg shadow-blue-100"
+                  className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white rounded-lg py-2.5 transition-colors flex items-center justify-center gap-1.5"
                 >
                   {isAddingStockToSector ? <Loader2 className="animate-spin" size={12} /> : null}
                   섹터에 추가
@@ -630,7 +622,7 @@ const WatchlistSectorPage = () => {
           </div>
         )}
       </NativeDialog>
-    </div>
+    </PageShell>
   );
 };
 

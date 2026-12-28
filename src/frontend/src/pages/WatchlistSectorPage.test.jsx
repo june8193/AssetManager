@@ -58,11 +58,15 @@ describe('WatchlistSectorPage', () => {
   });
 
   it('기본 UI 및 탭, 테이블이 정상적으로 렌더링된다', async () => {
-    render(<WatchlistSectorPage />);
+    const { container } = render(<WatchlistSectorPage />);
 
-    // 헤더 확인
-    expect(screen.getByText('관심종목/섹터 관리')).toBeDefined();
-    
+    // PageShell · 단일 h1 PageHeader(관심종목·섹터) 확인
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('관심종목·섹터');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
+    expect(container.innerHTML).not.toContain('rounded-[2rem]');
+
     // 국가 탭 로드 확인
     expect(screen.getByRole('button', { name: /국내 주식/i })).toBeDefined();
     expect(screen.getByRole('button', { name: /미국 주식/i })).toBeDefined();
@@ -75,6 +79,9 @@ describe('WatchlistSectorPage', () => {
       expect(screen.getByText('IT/반도체')).toBeDefined();
       expect(screen.getByText('SK하이닉스')).toBeDefined();
     });
+
+    expect(container.querySelector('thead')?.className).toContain('sticky');
+    expect(container.querySelector('thead')?.className).toContain('top-0');
   });
 
   it('국가 탭 전환 버튼 클릭 시 fetch가 새로 실행된다', async () => {

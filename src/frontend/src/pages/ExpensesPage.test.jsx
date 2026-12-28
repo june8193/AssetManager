@@ -122,9 +122,12 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
   });
 
   it('기본 UI 요소(제목, 소유주 탭, 모달 오픈 액션 버튼)가 정상 렌더링되어야 한다', async () => {
-    renderComponent();
+    const { container } = renderComponent();
 
-    expect(screen.getByRole('heading', { name: /지출 관리/i })).toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('지출 관리');
+    expect(container.firstElementChild.className).toContain('max-w-7xl');
     expect(screen.getByRole('button', { name: /^전체$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^장준$/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^성은$/ })).toBeInTheDocument();
@@ -139,6 +142,13 @@ describe('ExpensesPage 컴포넌트 테스트', () => {
       expect(fakeHttp.requests.some((r) => r.pathname === '/api/expenses/categories')).toBe(true);
       expect(fakeHttp.requests.some((r) => r.pathname === '/api/expenses/payment-methods')).toBe(true);
     });
+
+    const ledgerHead = container.querySelector('table thead');
+    expect(ledgerHead?.className).toContain('sticky');
+    expect(ledgerHead?.className).toContain('top-0');
+    const amountCell = (await screen.findByText(/10,000/)).closest('td');
+    expect(amountCell?.className).toContain('tabular-nums');
+    expect(container.innerHTML).not.toContain('dark:hover:border-slate-600');
   });
 
   it('KPI 카드와 통계 요약이 정상 표시되어야 한다', async () => {

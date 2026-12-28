@@ -121,7 +121,7 @@ const ChangelogList = ({ releases = [], loading = false, error = null, onRetry }
               className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50/70 transition-colors"
             >
               <div className="flex items-center gap-2.5 flex-wrap">
-                <span className="text-base font-bold text-slate-900 font-mono">
+                <span className="text-base font-bold text-slate-900 font-mono tabular-nums">
                   v{release.version}
                 </span>
                 {release.is_latest && (
@@ -129,7 +129,7 @@ const ChangelogList = ({ releases = [], loading = false, error = null, onRetry }
                     최신
                   </span>
                 )}
-                <span className="text-xs text-slate-400 font-mono">{release.date}</span>
+                <span className="text-xs text-slate-400 font-mono tabular-nums">{release.date}</span>
               </div>
               <span className="text-slate-400 flex-shrink-0">
                 {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}

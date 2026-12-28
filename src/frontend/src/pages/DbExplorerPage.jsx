@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Database, Table as TableIcon, Play, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Key } from 'lucide-react';
+import { Table as TableIcon, Play, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Key } from 'lucide-react';
 import QueryResultTable from '../components/QueryResultTable';
+import PageShell from '../components/layout/PageShell';
+import PageHeader from '../components/layout/PageHeader';
 import { systemService } from '../services';
 
 /**
@@ -122,27 +124,22 @@ const DbExplorerPage = () => {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* 헤더 */}
-      <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
-            <Database size={24} />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">DB 탐색기</h1>
-            <p className="text-xs text-slate-500">서버 PC SQLite 데이터베이스 테이블, 스키마(PK/FK) 및 Read-Only 쿼리 조회</p>
-          </div>
-        </div>
-        <button
-          onClick={fetchTableList}
-          aria-label="테이블 목록 새로고침"
-          className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-lg text-sm font-medium transition-colors"
-        >
-          <RefreshCw size={16} className={pageLoadingStatus ? 'animate-spin' : ''} />
-          새로고침
-        </button>
-      </div>
+    <PageShell>
+      <PageHeader
+        title="DB 탐색기"
+        description="서버 PC SQLite 데이터베이스 테이블, 스키마(PK/FK) 및 Read-Only 쿼리를 조회합니다."
+        actions={
+          <button
+            type="button"
+            onClick={fetchTableList}
+            aria-label="테이블 목록 새로고침"
+            className="flex items-center gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+          >
+            <RefreshCw size={14} className={pageLoadingStatus ? 'animate-spin' : ''} />
+            새로고침
+          </button>
+        }
+      />
 
       {pageErrorMessage && (
         <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center gap-3 text-sm">
@@ -154,10 +151,10 @@ const DbExplorerPage = () => {
       {/* 레이아웃 Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* 좌측: 테이블 사이드바 */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <span className="text-sm font-semibold text-slate-700">테이블 목록</span>
-            <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-500">{tableList.length}개</span>
+            <span className="text-xs font-mono tabular-nums bg-slate-100 px-2 py-0.5 rounded text-slate-500">{tableList.length}개</span>
           </div>
 
           <div className="space-y-1 max-h-[550px] overflow-y-auto pr-1">
@@ -181,7 +178,7 @@ const DbExplorerPage = () => {
                   <TableIcon size={14} className="text-slate-400 flex-shrink-0" />
                   <span className="truncate">{tableItem.name}</span>
                 </div>
-                <span className="text-[11px] font-mono text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded ml-2">
+                <span className="text-[11px] font-mono tabular-nums text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded ml-2">
                   {tableItem.row_count}
                 </span>
               </button>
@@ -190,7 +187,7 @@ const DbExplorerPage = () => {
         </div>
 
         {/* 우측 메인 영역 */}
-        <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4 flex flex-col">
+        <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200/80 p-5 shadow-sm space-y-4 flex flex-col">
           {/* 탭 헤더 */}
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <div className="flex gap-2">
@@ -253,7 +250,7 @@ const DbExplorerPage = () => {
                   >
                     <ChevronLeft size={14} />
                   </button>
-                  <span className="font-semibold font-mono">{currentPage} 페이지</span>
+                  <span className="font-semibold font-mono tabular-nums">{currentPage} 페이지</span>
                   <button
                     aria-label="다음 페이지 이동"
                     disabled={tableDataResult.rows.length < pageSize}
@@ -276,15 +273,20 @@ const DbExplorerPage = () => {
                   <TableIcon size={14} className="text-blue-600" />
                   컬럼 정의
                 </h3>
-                <div className="border border-slate-200 rounded-lg overflow-hidden">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="테이블 컬럼 스키마"
+                  className="max-h-[400px] overflow-auto border border-slate-200/80 rounded-lg"
+                >
+                  <table className="w-full text-xs text-left border-separate border-spacing-0">
+                    <thead className="sticky top-0 z-10 bg-slate-50 text-slate-700 font-semibold">
                       <tr>
-                        <th className="px-3 py-2">컬럼명</th>
-                        <th className="px-3 py-2">데이터 타입</th>
-                        <th className="px-3 py-2">PK</th>
-                        <th className="px-3 py-2">Nullable</th>
-                        <th className="px-3 py-2">기본값</th>
+                        <th className="px-3 py-2 border-b border-slate-200">컬럼명</th>
+                        <th className="px-3 py-2 border-b border-slate-200">데이터 타입</th>
+                        <th className="px-3 py-2 border-b border-slate-200">PK</th>
+                        <th className="px-3 py-2 border-b border-slate-200">Nullable</th>
+                        <th className="px-3 py-2 border-b border-slate-200">기본값</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-mono">
@@ -315,14 +317,19 @@ const DbExplorerPage = () => {
                     등록된 외래 키 제약 조건이 없습니다.
                   </div>
                 ) : (
-                  <div className="border border-slate-200 rounded-lg overflow-hidden">
-                    <table className="w-full text-xs text-left">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-semibold">
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="외래 키 제약 조건"
+                    className="max-h-[320px] overflow-auto border border-slate-200/80 rounded-lg"
+                  >
+                    <table className="w-full text-xs text-left border-separate border-spacing-0">
+                      <thead className="sticky top-0 z-10 bg-slate-50 text-slate-700 font-semibold">
                         <tr>
-                          <th className="px-3 py-2">제약조건 명칭</th>
-                          <th className="px-3 py-2">소속 컬럼</th>
-                          <th className="px-3 py-2">참조 테이블</th>
-                          <th className="px-3 py-2">참조 컬럼</th>
+                          <th className="px-3 py-2 border-b border-slate-200">제약조건 명칭</th>
+                          <th className="px-3 py-2 border-b border-slate-200">소속 컬럼</th>
+                          <th className="px-3 py-2 border-b border-slate-200">참조 테이블</th>
+                          <th className="px-3 py-2 border-b border-slate-200">참조 컬럼</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 font-mono">
@@ -380,7 +387,7 @@ const DbExplorerPage = () => {
 
               {sqlExecutionResult && (
                 <div className="space-y-2 flex-1">
-                  <div className="flex justify-between items-center text-xs text-slate-500 font-mono">
+                  <div className="flex justify-between items-center text-xs text-slate-500 font-mono tabular-nums">
                     <span>결과 {sqlExecutionResult.row_count}건 {sqlExecutionResult.truncated && '(최대 제한 500건 적용됨)'}</span>
                   </div>
 
@@ -394,7 +401,7 @@ const DbExplorerPage = () => {
           )}
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 };
 

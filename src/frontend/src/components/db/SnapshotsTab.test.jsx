@@ -80,13 +80,16 @@ describe('SnapshotsTab Component', () => {
       return Promise.reject(new Error('Unknown URL'));
     });
 
-    renderComponent();
+    const { container } = renderComponent();
 
     // 헤더 검증
     expect(await screen.findByText('금융기관')).toBeInTheDocument();
-    expect(await screen.findByText('계좌명')).toBeInTheDocument();
-    expect(await screen.findByText('종류')).toBeInTheDocument();
-    expect(await screen.findByText('별칭')).toBeInTheDocument();
+    expect(screen.getByText('계좌명')).toBeInTheDocument();
+    expect(screen.getByText('종류')).toBeInTheDocument();
+    expect(screen.getByText('별칭')).toBeInTheDocument();
+    expect(container.querySelector('thead')?.className).toContain('sticky');
+    expect(container.querySelector('thead')?.className).toContain('top-0');
+    expect(screen.getByText('20,000').className).toContain('tabular-nums');
 
     // 1번 계좌 데이터 검증
     expect(await screen.findByText('KB증권')).toBeInTheDocument();

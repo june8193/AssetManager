@@ -230,39 +230,44 @@ const AccountsTab = () => {
       </div>
 
       {/* 데이터 테이블 영역 */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">ID</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">소유자</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">계좌명</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">금융기관</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">종류</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">별칭</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider">상태</th>
-              <th className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">관리</th>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="계좌 목록 테이블"
+        className="max-h-[520px] overflow-auto rounded-lg border border-slate-200/80"
+      >
+        <table className="w-full text-left border-separate border-spacing-0">
+          <thead className="sticky top-0 z-10 bg-slate-50">
+            <tr>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">ID</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">소유자</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">계좌명</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">금융기관</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">종류</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">별칭</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider">상태</th>
+              <th className="border-b border-slate-200 px-3.5 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider text-right">관리</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {accounts.map((account) => (
               <tr key={account.id} className="hover:bg-slate-50 transition-colors">
-                <td className="px-4 py-3 text-sm text-slate-500">{account.id}</td>
-                <td className="px-4 py-3 text-sm text-slate-900 font-medium">
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm tabular-nums text-slate-500">{account.id}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-900 font-medium">
                   {users.find(u => u.id === account.user_id)?.name || account.user_id}
                 </td>
-                <td className="px-4 py-3 text-sm text-slate-700">{maskValue(account.name)}</td>
-                <td className="px-4 py-3 text-sm text-slate-700">{account.provider}</td>
-                <td className="px-4 py-3 text-sm text-slate-700">{account.account_type}</td>
-                <td className="px-4 py-3 text-sm text-slate-500">{account.alias || '-'}</td>
-                <td className="px-4 py-3 text-sm">
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm tabular-nums text-slate-700">{maskValue(account.name)}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-700">{account.provider}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-700">{account.account_type}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm text-slate-500">{account.alias || '-'}</td>
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-sm">
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                     account.is_active ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'
                   }`}>
                     {account.is_active ? 'Active' : 'Inactive'}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="border-b border-slate-100 px-3.5 py-2.5 text-right">
                   <div className="flex justify-end gap-2">
                     <button
                       onClick={() => handleEdit(account)}
