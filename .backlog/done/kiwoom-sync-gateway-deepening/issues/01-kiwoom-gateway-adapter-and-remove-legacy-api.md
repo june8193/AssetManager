@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 당일 국내 체결(`ka10076`), 해외 체결(`ust21510`), 종합거래내역 연속조회(`kt00015`)와 `cont-yn`/`next-key` 페이지네이션·스로틀링·토큰 관리가 비동기 키움 게이트웨이 어댑터의 공개 인터페이스로 노출된다.
 - [ ] 프로덕션 호출자가 0건인 레거시 동기 키움 클라이언트 모듈과 전용 레거시 테스트 참조가 제거된다.

@@ -6,7 +6,7 @@
 
 **Blocked by:** `02-deepen-kiwoom-sync-pipeline`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 키움 동기화 도메인 테스트에서 `httpx.AsyncClient.post` 및 전역 인증 싱글톤 패치가 제거되고, 가짜 게이트웨이 어댑터를 심(seam)에 주입해 공개 인터페이스의 관찰 결과만 검증한다.
 - [ ] 기존 핵심 시나리오(당일·소급 체결, 연속조회, ETF 분배금, 국내 배당 원천징수세, 교차 중복 차단, 수동 거래 매칭, 환전, 재동기화 멱등성)가 누락 없이 보존된다.
