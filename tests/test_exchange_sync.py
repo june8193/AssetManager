@@ -1,41 +1,10 @@
 import datetime
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.orm import Session
 
 from src.backend.market import FakeMarketAdapter, MarketDataProvider
 from src.backend.models import ExchangeRate
-from src.kiwoom.api import KiwoomAPI
-
-
-@pytest.mark.asyncio
-async def test_kiwoom_api_get_exchange_rate():
-    """KiwoomAPI.get_exchange_rate 메서드가 헤더 및 바디를 올바르게 설정하여 호출하는지 검증합니다."""
-    api = KiwoomAPI()
-
-    mock_response = Mock()
-    mock_response.status_code = 200
-    mock_response.json = Mock(return_value={
-        "return_code": 0,
-        "sell_aplc_exrt": "1,415.96",
-        "buy_aplc_exrt": "0.00",
-        "aplc_exrt": "1415.960000"
-    })
-
-    with patch("httpx.post", return_value=mock_response) as mock_post:
-        res = api.get_exchange_rate(token="mock_token", sell_crnc="USD", buy_crnc="KRW", exch_tp="2")
-
-        assert res is not None
-        assert res["sell_aplc_exrt"] == "1,415.96"
-
-        mock_post.assert_called_once()
-        args, kwargs = mock_post.call_args
-        assert args[0] == "https://api.kiwoom.com/api/us/exchange"
-        assert kwargs["headers"]["api-id"] == "ust31301"
-        assert kwargs["headers"]["authorization"] == "Bearer mock_token"
-        assert kwargs["json"]["sell_crnc_code"] == "USD"
-        assert kwargs["json"]["buy_crnc_code"] == "KRW"
-        assert kwargs["json"]["exch_tp"] == "2"
 
 
 @pytest.mark.asyncio

@@ -204,6 +204,12 @@ async def test_async_kiwoom_client_domain_methods_and_holiday():
         assert us_holiday is True
 
     assert [c[1] for c in calls] == ["ust31301", "ka10086", "ka10099", "ka10081", "usa06012"]
+    assert calls[0][0] == "https://api.kiwoom.com/api/us/exchange"
+    assert calls[0][2] == {
+        "sell_crnc_code": "USD",
+        "buy_crnc_code": "KRW",
+        "exch_tp": "2",
+    }
 
 
 @pytest.mark.asyncio
@@ -313,3 +319,240 @@ async def test_async_kiwoom_client_post_with_headers_retries_on_429_and_5xx():
     assert attempts["count"] == 3
     assert mock_sleep.await_args_list[0].args == (1.0,)
     assert mock_sleep.await_args_list[1].args == (2.0,)
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_get_valid_token_delegates_to_auth_manager():
+    """공개 get_valid_token 메서드가 인증 관리자에 계좌명을 전달해 토큰을 반환하는지 검증합니다."""
+    auth = _make_mock_auth(token="delegated-token")
+    client = AsyncKiwoomClient(auth_manager=auth)
+
+    token = await client.get_valid_token("acct1")
+
+    assert token == "delegated-token"
+    auth.get_valid_token.assert_awaited_once_with("acct1")
+
+
+def _record_request(captured: list, request: httpx.Request) -> None:
+    """테스트용 MockTransport 요청 정보를 캡처 리스트에 추가합니다."""
+    captured.append(
+        {
+            "url": str(request.url),
+            "headers": dict(request.headers),
+            "body": json.loads(request.content.decode("utf-8")),
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_get_domestic_executions_protocol():
+    """국내 당일 체결(ka10076) 요청 헤더·바디와 정상/오류/null 응답 처리를 검증합니다."""
+    captured = []
+    responses = [
+        {"return_code": 0, "cntr": [{"ord_no": "1001", "stk_cd": "005930"}]},
+        {"return_code": "0", "cntr": [{"ord_no": "1002", "stk_cd": "000660"}]},
+        {"return_code": 0, "cntr": None},
+        {"return_code": -1, "return_msg": "조회 실패", "cntr": [{"ord_no": "9999"}]},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        _record_request(captured, request)
+        return httpx.Response(200, json=responses.pop(0))
+
+    transport = httpx.MockTransport(handler)
+    auth = _make_mock_auth(token="kr-exec-token")
+
+    async with httpx.AsyncClient(transport=transport) as http_client:
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client)
+        first = await client.get_domestic_executions(account_name="acct1")
+        second = await client.get_domestic_executions(token="explicit-token")
+        null_rows = await client.get_domestic_executions(token="explicit-token")
+        failed = await client.get_domestic_executions(token="explicit-token")
+
+    assert first == [{"ord_no": "1001", "stk_cd": "005930"}]
+    assert second == [{"ord_no": "1002", "stk_cd": "000660"}]
+    assert null_rows == []
+    assert failed == []
+    assert captured[0]["url"] == "https://api.kiwoom.com/api/dostk/acnt"
+    assert captured[0]["headers"]["api-id"] == "ka10076"
+    assert captured[0]["headers"]["authorization"] == "Bearer kr-exec-token"
+    assert captured[0]["body"] == {"qry_tp": "0", "sell_tp": "0", "stex_tp": "0"}
+    assert captured[1]["headers"]["authorization"] == "Bearer explicit-token"
+    auth.get_valid_token.assert_awaited_once_with("acct1")
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_get_overseas_executions_protocol():
+    """해외 체결(ust21510) 당일/일자지정 요청 헤더·바디와 오류/null 응답 처리를 검증합니다."""
+    captured = []
+    responses = [
+        {"return_code": 0, "result_list": [{"ord_no": "US1", "stk_cd": "AAPL"}]},
+        {"return_code": "0", "result_list": [{"ord_no": "US2", "stk_cd": "MSFT"}]},
+        {"return_code": 0, "result_list": None},
+        {"return_code": 9, "return_msg": "error", "result_list": [{"ord_no": "BAD"}]},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        _record_request(captured, request)
+        return httpx.Response(200, json=responses.pop(0))
+
+    transport = httpx.MockTransport(handler)
+    auth = _make_mock_auth(token="us-exec-token")
+
+    async with httpx.AsyncClient(transport=transport) as http_client:
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client)
+        today_rows = await client.get_overseas_executions(account_name="acct1")
+        dated_rows = await client.get_overseas_executions(
+            target_date="20261224",
+            token="explicit-us-token",
+        )
+        null_rows = await client.get_overseas_executions(
+            target_date="20261222",
+            token="explicit-us-token",
+        )
+        failed_rows = await client.get_overseas_executions(
+            target_date="20261223",
+            token="explicit-us-token",
+        )
+
+    assert today_rows == [{"ord_no": "US1", "stk_cd": "AAPL"}]
+    assert dated_rows == [{"ord_no": "US2", "stk_cd": "MSFT"}]
+    assert null_rows == []
+    assert failed_rows == []
+    assert captured[0]["url"] == "https://api.kiwoom.com/api/us/acnt"
+    assert captured[0]["headers"]["api-id"] == "ust21510"
+    assert captured[0]["headers"]["authorization"] == "Bearer us-exec-token"
+    assert captured[0]["body"] == {"qry_tp": "0", "sell_tp": "0"}
+    assert captured[1]["headers"]["authorization"] == "Bearer explicit-us-token"
+    assert captured[1]["body"] == {"qry_tp": "0", "sell_tp": "0", "ord_dt": "20261224"}
+    auth.get_valid_token.assert_awaited_once_with("acct1")
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_get_comprehensive_ledger_pagination_and_throttle():
+    """종합거래내역(kt00015) 연속조회 루프, 헤더, 스로틀링, 토큰 재사용을 검증합니다."""
+    captured = []
+    pages = [
+        (
+            {"Cont-Yn": "Y", "Next-Key": "KEY_2"},
+            {"return_code": 0, "trst_ovrl_trde_prps_array": [{"seq": "1"}]},
+        ),
+        (
+            {"cont-yn": "Y", "next-key": "KEY_3"},
+            {"return_code": "0", "trst_ovrl_trde_prps_array": [{"seq": "2"}]},
+        ),
+        (
+            {"Cont-Yn": "N", "Next-Key": ""},
+            {"return_code": 0, "trst_ovrl_trde_prps_array": [{"seq": "3"}]},
+        ),
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        _record_request(captured, request)
+        res_headers, body = pages.pop(0)
+        return httpx.Response(200, headers=res_headers, json=body)
+
+    transport = httpx.MockTransport(handler)
+    auth = _make_mock_auth(token="ledger-token")
+
+    with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+        async with httpx.AsyncClient(transport=transport) as http_client:
+            client = AsyncKiwoomClient(
+                auth_manager=auth,
+                http_client=http_client,
+                request_delay=0.25,
+            )
+            entries = await client.get_comprehensive_ledger(
+                start_dt="20261201",
+                end_dt="20261224",
+                account_name="acct1",
+            )
+
+    assert entries == [{"seq": "1"}, {"seq": "2"}, {"seq": "3"}]
+    assert len(captured) == 3
+    assert [c["headers"]["cont-yn"] for c in captured] == ["N", "Y", "Y"]
+    assert [c["headers"]["next-key"] for c in captured] == ["", "KEY_2", "KEY_3"]
+    for call in captured:
+        assert call["url"] == "https://api.kiwoom.com/api/dostk/acnt"
+        assert call["headers"]["api-id"] == "kt00015"
+        assert call["headers"]["authorization"] == "Bearer ledger-token"
+        assert call["body"] == {
+            "strt_dt": "20261201",
+            "end_dt": "20261224",
+            "tp": "0",
+            "gds_tp": "0",
+            "dmst_stex_tp": "%",
+            "qry_sort_tp": "2",
+        }
+    auth.get_valid_token.assert_awaited_once_with("acct1")
+    assert mock_sleep.await_count == 2
+    assert mock_sleep.await_args_list[0].args == (0.25,)
+    assert mock_sleep.await_args_list[1].args == (0.25,)
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_get_comprehensive_ledger_stops_on_limit_error_and_blank_next_key():
+    """종합거래내역(kt00015)가 max_pages 상한, 공백 next-key, 비정상 return_code에서 중단되는지 검증합니다."""
+    calls = {"count": 0}
+
+    def always_continue_handler(request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(
+            200,
+            headers={"Cont-Yn": "Y", "Next-Key": f"K{calls['count']}"},
+            json={"return_code": 0, "trst_ovrl_trde_prps_array": [{"p": calls["count"]}]},
+        )
+
+    auth = _make_mock_auth(token="tok")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(always_continue_handler)) as http_client:
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client, request_delay=0.0)
+        with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            entries = await client.get_comprehensive_ledger("20261201", "20261224", max_pages=2)
+    assert entries == [{"p": 1}, {"p": 2}]
+    assert calls["count"] == 2
+    mock_sleep.assert_not_awaited()
+
+    def blank_key_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Cont-Yn": "Y", "Next-Key": "   "},
+            json={"return_code": 0, "trst_ovrl_trde_prps_array": [{"p": 1}]},
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(blank_key_handler)) as http_client:
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client, request_delay=0.0)
+        entries = await client.get_comprehensive_ledger("20261201", "20261224")
+    assert entries == [{"p": 1}]
+
+    def error_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"Cont-Yn": "Y", "Next-Key": "SHOULD_STOP"},
+            json={"return_code": -1, "trst_ovrl_trde_prps_array": [{"p": 99}]},
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(error_handler)) as http_client:
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client, request_delay=0.0)
+        entries = await client.get_comprehensive_ledger("20261201", "20261224")
+    assert entries == []
+
+
+@pytest.mark.asyncio
+async def test_async_kiwoom_client_uses_refreshed_token_on_subsequent_calls():
+    """인증 관리자가 토큰을 갱신하면 이후 게이트웨이 요청 헤더에 새 토큰이 반영되는지 검증합니다."""
+    auth_headers = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        auth_headers.append(request.headers["authorization"])
+        return httpx.Response(200, json={"return_code": 0, "cntr": []})
+
+    auth = _make_mock_auth()
+    auth.get_valid_token = AsyncMock(side_effect=["old-token", "refreshed-token"])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = AsyncKiwoomClient(auth_manager=auth, http_client=http_client)
+        await client.get_domestic_executions(account_name="acct1")
+        await client.get_domestic_executions(account_name="acct1")
+
+    assert auth_headers == ["Bearer old-token", "Bearer refreshed-token"]
+    assert auth.get_valid_token.await_count == 2

@@ -22,6 +22,7 @@ class AsyncKiwoomClient:
     """키움증권 Open API(REST) 비동기 통합 클라이언트 클래스입니다."""
 
     DEFAULT_BASE_URL = "https://api.kiwoom.com"
+    DEFAULT_REQUEST_DELAY_SEC = 0.25
 
     def __init__(
         self,
@@ -29,6 +30,7 @@ class AsyncKiwoomClient:
         http_client: Optional[httpx.AsyncClient] = None,
         base_url: Optional[str] = None,
         settings: Optional[Any] = None,
+        request_delay: float = DEFAULT_REQUEST_DELAY_SEC,
     ) -> None:
         """AsyncKiwoomClient를 초기화합니다.
 
@@ -37,12 +39,19 @@ class AsyncKiwoomClient:
             http_client (Optional[httpx.AsyncClient]): 재사용할 비동기 HTTP 클라이언트.
             base_url (Optional[str]): API 기본 URL (미지정 시 인증 관리자 설정 또는 기본 URL 사용).
             settings (Optional[Any]): 주입할 통합 설정(Settings) 객체.
+            request_delay (float): 연속 API 호출 간 스로틀링 지연 시간(초). 기본값 0.25초.
         """
         self._auth_manager = auth_manager
         self._http_client = http_client
         self._owns_client = http_client is None
         self._base_url = base_url
         self._settings = settings
+        self.request_delay = request_delay
+
+    async def throttle(self) -> None:
+        """연속적인 키움 REST API 호출 사이에 지연을 두어 Rate Limit(429)을 완화합니다."""
+        if self.request_delay > 0:
+            await asyncio.sleep(self.request_delay)
 
     def _get_auth_manager(self) -> Any:
         """인증 관리자 인스턴스를 지연 로드하여 반환합니다."""
@@ -158,6 +167,18 @@ class AsyncKiwoomClient:
             if isinstance(key, str) and isinstance(value, str)
         }
 
+    async def get_valid_token(self, account_name: Optional[str] = None) -> str:
+        """인증 관리자를 통해 유효한 접근 토큰을 획득(필요 시 갱신)합니다.
+
+        Args:
+            account_name (Optional[str]): 토큰을 발급받을 계좌명. 생략 시 기본 계좌를 사용합니다.
+
+        Returns:
+            str: 유효한 Bearer 접근 토큰.
+        """
+        auth = self._get_auth_manager()
+        return await auth.get_valid_token(account_name)
+
     async def post_with_headers(
         self,
         path: str,
@@ -186,8 +207,7 @@ class AsyncKiwoomClient:
         """
         auth_token = token
         if auth_token is None:
-            auth = self._get_auth_manager()
-            auth_token = await auth.get_valid_token(account_name)
+            auth_token = await self.get_valid_token(account_name)
 
         url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
         headers = {
@@ -259,6 +279,146 @@ class AsyncKiwoomClient:
             token=token,
             account_name=account_name,
         )
+
+    @staticmethod
+    def _is_success_response(data: Dict[str, Any]) -> bool:
+        """키움 REST 응답 본문의 return_code가 성공(0 또는 '0')인지 판정합니다."""
+        return str(data.get("return_code", "")) == "0"
+
+    async def get_domestic_executions(
+        self,
+        token: Optional[str] = None,
+        account_name: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """국내 주식 당일 체결 내역을 조회합니다 (ka10076).
+
+        Args:
+            token (Optional[str]): 명시적 Bearer 토큰 (미지정 시 자동 발급/갱신).
+            account_name (Optional[str]): 토큰 발급 대상 계좌명.
+
+        Returns:
+            List[Dict[str, Any]]: 체결 내역 리스트 (실패 시 빈 리스트).
+        """
+        data = await self.post(
+            "/api/dostk/acnt",
+            api_id="ka10076",
+            payload={
+                "qry_tp": "0",
+                "sell_tp": "0",
+                "stex_tp": "0",
+            },
+            token=token,
+            account_name=account_name,
+            timeout=15.0,
+            max_attempts=3,
+        )
+        if self._is_success_response(data):
+            return data.get("cntr") or []
+        return []
+
+    async def get_overseas_executions(
+        self,
+        target_date: Optional[str] = None,
+        token: Optional[str] = None,
+        account_name: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """미국 주식 체결 내역을 조회합니다 (ust21510).
+
+        Args:
+            target_date (Optional[str]): 조회일자 (YYYYMMDD). 생략 시 당일 체결을 조회합니다.
+            token (Optional[str]): 명시적 Bearer 토큰 (미지정 시 자동 발급/갱신).
+            account_name (Optional[str]): 토큰 발급 대상 계좌명.
+
+        Returns:
+            List[Dict[str, Any]]: 해외 체결 내역 리스트 (실패 시 빈 리스트).
+        """
+        payload: Dict[str, Any] = {
+            "qry_tp": "0",
+            "sell_tp": "0",
+        }
+        if target_date:
+            payload["ord_dt"] = target_date
+
+        data = await self.post(
+            "/api/us/acnt",
+            api_id="ust21510",
+            payload=payload,
+            token=token,
+            account_name=account_name,
+            timeout=15.0,
+            max_attempts=3,
+        )
+        if self._is_success_response(data):
+            return data.get("result_list") or []
+        return []
+
+    async def get_comprehensive_ledger(
+        self,
+        start_dt: str,
+        end_dt: str,
+        token: Optional[str] = None,
+        account_name: Optional[str] = None,
+        max_pages: int = 20,
+    ) -> List[Dict[str, Any]]:
+        """종합거래내역을 연속조회(cont-yn/next-key)로 모두 수집합니다 (kt00015).
+
+        Args:
+            start_dt (str): 조회 시작일자 (YYYYMMDD).
+            end_dt (str): 조회 종료일자 (YYYYMMDD).
+            token (Optional[str]): 명시적 Bearer 토큰 (미지정 시 1회 발급/갱신 후 페이지 간 재사용).
+            account_name (Optional[str]): 토큰 발급 대상 계좌명.
+            max_pages (int): 무한 루프 방지용 최대 페이지 상한. 기본값 20.
+
+        Returns:
+            List[Dict[str, Any]]: 모든 페이지에서 순서대로 병합된 trst_ovrl_trde_prps_array 항목 리스트.
+        """
+        auth_token = token
+        if auth_token is None:
+            auth_token = await self.get_valid_token(account_name)
+
+        payload: Dict[str, Any] = {
+            "strt_dt": start_dt,
+            "end_dt": end_dt,
+            "tp": "0",
+            "gds_tp": "0",
+            "dmst_stex_tp": "%",
+            "qry_sort_tp": "2",
+        }
+
+        entries: List[Dict[str, Any]] = []
+        cont_yn = "N"
+        next_key = ""
+
+        for page in range(max_pages):
+            if page > 0:
+                await self.throttle()
+
+            data, res_headers = await self.post_with_headers(
+                "/api/dostk/acnt",
+                api_id="kt00015",
+                payload=payload,
+                token=auth_token,
+                extra_headers={
+                    "cont-yn": cont_yn,
+                    "next-key": next_key,
+                },
+                timeout=15.0,
+                max_attempts=3,
+            )
+            if not self._is_success_response(data):
+                break
+
+            entries.extend(data.get("trst_ovrl_trde_prps_array") or [])
+
+            res_cont_yn = res_headers.get("cont-yn", "")
+            res_next_key = res_headers.get("next-key", "")
+            if res_cont_yn != "Y" or not res_next_key.strip():
+                break
+
+            cont_yn = "Y"
+            next_key = res_next_key
+
+        return entries
 
     async def get_stock_info(
         self,

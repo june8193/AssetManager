@@ -10,7 +10,6 @@ from src.backend.config import (
     Settings,
     get_settings,
 )
-from src.kiwoom.api import KiwoomAPI
 from src.kiwoom.auth import KiwoomAuthManager
 
 
@@ -125,24 +124,6 @@ def test_auth_manager_raises_value_error_if_urls_missing(tmp_path, monkeypatch):
         KiwoomAuthManager.reset()
 
 
-def test_api_raises_value_error_if_urls_missing(tmp_path):
-    """KiwoomAPI에 base_url이 빈 설정이 전달되면 ValueError를 발생하는지 확인합니다."""
-    settings_file = tmp_path / "settings.toml"
-    settings_file.write_text(
-        'base_url = ""\n'
-        "[[accounts]]\n"
-        'app_key = "test_key"\n'
-        'secret_key = "test_secret"\n',
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        api = KiwoomAPI(settings_path=str(settings_file))
-        _ = api.base_url
-
-    assert "base_url" in str(excinfo.value)
-
-
 def test_kiwoom_auth_manager_constructor_has_no_file_io_and_uses_injected_settings(tmp_path, monkeypatch):
     """settings.toml이 없는 환경에서도 KiwoomAuthManager가 생성자 파일 I/O 없이 주입된 Settings로 동작하는지 검증합니다."""
     missing_path = tmp_path / "does_not_exist.toml"
@@ -175,18 +156,13 @@ def test_kiwoom_auth_manager_constructor_has_no_file_io_and_uses_injected_settin
         KiwoomAuthManager.reset()
 
 
-def test_kiwoom_api_and_async_client_use_injected_settings_without_file_io(tmp_path, monkeypatch):
-    """settings.toml이 없어도 KiwoomAPI와 AsyncKiwoomClient가 생성자 I/O 없이 주입된 Settings로 동작하는지 검증합니다."""
+def test_async_client_uses_injected_settings_without_file_io(tmp_path, monkeypatch):
+    """settings.toml이 없어도 AsyncKiwoomClient가 생성자 I/O 없이 주입된 Settings로 동작하는지 검증합니다."""
     from src.kiwoom.client import AsyncKiwoomClient
 
     missing_path = tmp_path / "does_not_exist.toml"
     monkeypatch.setenv("SETTINGS_PATH", str(missing_path))
 
-    # 1. 인자 없이 생성 시 파일 I/O 없이 기본값으로 동작
-    bare_api = KiwoomAPI()
-    assert bare_api.base_url == "https://api.kiwoom.com"
-
-    # 2. 주입된 Settings 사용
     injected = Settings(
         base_url="https://custom.kiwoom.com",
         accounts=[
@@ -198,8 +174,5 @@ def test_kiwoom_api_and_async_client_use_injected_settings_without_file_io(tmp_p
             )
         ],
     )
-    api = KiwoomAPI(settings=injected)
-    assert api.base_url == "https://custom.kiwoom.com"
-
     client = AsyncKiwoomClient(settings=injected)
     assert client.base_url == "https://custom.kiwoom.com"
