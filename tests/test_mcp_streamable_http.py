@@ -403,13 +403,14 @@ def mcp_fake_provider(fake_market_provider):
 def test_mcp_get_market_history_in_process(fake_market_adapter, mcp_fake_provider):
     """/mcp get_market_history가 유효 종가 필터링(>0)과 당일 실시간 시세 병합을 수행하는지 검증합니다."""
     import datetime
+    from src.backend.market.calendar import MarketCalendar
 
     today = datetime.date.today()
     d_zero = today - datetime.timedelta(days=1)
-    while d_zero.weekday() >= 5:
+    while MarketCalendar.is_market_holiday(d_zero, "KR"):
         d_zero -= datetime.timedelta(days=1)
     d_valid = d_zero - datetime.timedelta(days=1)
-    while d_valid.weekday() >= 5:
+    while MarketCalendar.is_market_holiday(d_valid, "KR"):
         d_valid -= datetime.timedelta(days=1)
 
     fake_market_adapter.set_historical_prices(
