@@ -86,4 +86,12 @@ export const marketService = {
   getMarketIndices(params) {
     return apiClient.get('/api/market/indices', params);
   },
+
+  /**
+   * 동적 리밸런싱 현재 시장 신호, 사이클 상태 및 적용 기준표를 조회합니다.
+   * @returns {Promise<any>}
+   */
+  getRebalancingSignal() {
+    return apiClient.get('/api/market/rebalancing-signal');
+  },
 };

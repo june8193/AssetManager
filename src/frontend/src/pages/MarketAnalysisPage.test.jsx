@@ -1,7 +1,8 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MarketAnalysisPage from './MarketAnalysisPage';
 import { MaskingProvider } from '../contexts/MaskingContext';
+import { makeRebalancingSignal } from '../test/fixtures';
 
 // fetch API 모킹
 const mockFetch = vi.fn();
@@ -73,6 +74,12 @@ describe('MarketAnalysisPage', () => {
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve(mockComparisonData),
+        });
+      }
+      if (url.includes('/api/market/rebalancing-signal')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(makeRebalancingSignal()),
         });
       }
       return Promise.reject(new Error('Unknown API endpoint'));
@@ -165,15 +172,28 @@ describe('MarketAnalysisPage', () => {
     unmount();
 
     // 2) 20 이상 30 미만: 주의 (#F59E0B)
-    mockFetch.mockImplementationOnce((url) => {
-      if (url.includes('/api/market/analysis/historical')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ ...mockHistoricalData, vix: [20.0, 22.5, 25.4] }),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
-    });
+    const mockHistoricalForVix = (vixValues) => {
+      mockFetch.mockImplementation((url) => {
+        if (url.includes('/api/market/analysis/historical')) {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ ...mockHistoricalData, vix: vixValues }),
+          });
+        }
+        if (url.includes('/api/market/analysis/stats')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
+        }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(makeRebalancingSignal()),
+          });
+        }
+        return Promise.reject(new Error('Unknown API endpoint'));
+      });
+    };
+
+    mockHistoricalForVix([20.0, 22.5, 25.4]);
 
     const renderCaution = render(
       <MaskingProvider>
@@ -189,15 +209,7 @@ describe('MarketAnalysisPage', () => {
     renderCaution.unmount();
 
     // 3) 30 이상 40 미만: 경고 (#EF4444)
-    mockFetch.mockImplementationOnce((url) => {
-      if (url.includes('/api/market/analysis/historical')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ ...mockHistoricalData, vix: [25.0, 31.0, 35.8] }),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
-    });
+    mockHistoricalForVix([25.0, 31.0, 35.8]);
 
     const renderWarning = render(
       <MaskingProvider>
@@ -213,15 +225,7 @@ describe('MarketAnalysisPage', () => {
     renderWarning.unmount();
 
     // 4) 40 이상: 위기 (#991B1B)
-    mockFetch.mockImplementationOnce((url) => {
-      if (url.includes('/api/market/analysis/historical')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ ...mockHistoricalData, vix: [35.0, 42.0, 48.5] }),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
-    });
+    mockHistoricalForVix([35.0, 42.0, 48.5]);
 
     const renderCrisis = render(
       <MaskingProvider>
@@ -526,6 +530,12 @@ describe('MarketAnalysisPage', () => {
             resolveComparison = resolve;
           });
         }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(makeRebalancingSignal()),
+          });
+        }
         return Promise.reject(new Error('Unknown API endpoint'));
       });
 
@@ -585,6 +595,12 @@ describe('MarketAnalysisPage', () => {
             json: () => Promise.resolve(mockComparisonData),
           });
         }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(makeRebalancingSignal()),
+          });
+        }
         return Promise.reject(new Error('Unknown API endpoint'));
       });
 
@@ -616,6 +632,243 @@ describe('MarketAnalysisPage', () => {
         expect(screen.queryByText('오류가 발생했습니다')).toBeNull();
         expect(screen.getByText('연도별 지수 수익률 비교')).toBeDefined();
       });
+    });
+  });
+
+  describe('동적 리밸런싱 신호 상태 카드', () => {
+    it('현재 판정 국면 배지, S&P 500 종가·ATH·MDD, VIX·최근 N거래일 최고 VIX, 연속 일수, 참고 주식 비중을 표시한다', async () => {
+      render(
+        <MaskingProvider>
+          <MarketAnalysisPage />
+        </MaskingProvider>
+      );
+
+      const card = await screen.findByTestId('rebalancing-signal-card');
+      await waitFor(() => {
+        expect(within(card).getByTestId('signal-phase-badge').textContent).toBe(
+          '공포 1단계 관찰 중 (조정장)'
+        );
+      });
+
+      expect(within(card).getByText('2026-06-03')).toBeDefined();
+      expect(within(card).getByText('5,120.50')).toBeDefined();
+      expect(within(card).getByText('5,800.00')).toBeDefined();
+      expect(within(card).getByText('-11.72%')).toBeDefined();
+      expect(within(card).getByText('24.30')).toBeDefined();
+      expect(within(card).getByText(/최근 20거래일 최고/)).toBeDefined();
+      expect(within(card).getByText('26.80')).toBeDefined();
+      expect(within(card).getByTestId('signal-progress-value').textContent).toBe('2 / 3거래일');
+      expect(within(card).getByText('72.45%')).toBeDefined();
+      expect(within(card).getByText(/목표 80%/)).toBeDefined();
+    });
+
+    it('알림 ON/OFF, 검사 시각, 공포 1~3단계 임계값과 확정 일수, 환원 기준표를 표시한다', async () => {
+      const customSignal = makeRebalancingSignal({
+        recovery_consecutive_days: 4,
+        thresholds: {
+          enabled: false,
+          check_time: '08:15',
+          vix_lookback_days: 20,
+          confirm_days: 3,
+          initial_alert_cooldown_days: 5,
+          recovery_mdd_threshold: -2.0,
+          recovery_vix_threshold: 20.0,
+          recovery_confirm_days: 20,
+          stages: [
+            { stage: 1, name: '조정장', mdd_threshold: -9.5, vix_threshold: 20.0, target_stock_ratio: 80.0 },
+            { stage: 2, name: '약세장', mdd_threshold: -19.0, vix_threshold: 30.0, target_stock_ratio: 90.0 },
+            { stage: 3, name: '패닉/위기', mdd_threshold: -29.0, vix_threshold: 40.0, target_stock_ratio: 95.0 },
+          ],
+        },
+      });
+      mockFetch.mockImplementation((url) => {
+        if (url.includes('/api/market/analysis/historical')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockHistoricalData) });
+        }
+        if (url.includes('/api/market/analysis/stats')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
+        }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(customSignal) });
+        }
+        return Promise.reject(new Error('Unknown API endpoint'));
+      });
+
+      render(
+        <MaskingProvider>
+          <MarketAnalysisPage />
+        </MaskingProvider>
+      );
+
+      const card = await screen.findByTestId('rebalancing-signal-card');
+      await waitFor(() => {
+        expect(within(card).getByTestId('signal-alert-enabled-badge').textContent).toBe('알림 OFF');
+      });
+
+      expect(within(card).getByText(/08:15/)).toBeDefined();
+      expect(within(card).getByText(/3거래일 확정/)).toBeDefined();
+
+      const table = within(card).getByRole('table', { name: /공포 1~3단계 기준표/ });
+      expect(within(table).getByText('조정장')).toBeDefined();
+      expect(within(table).getByText('≤ -9.5%')).toBeDefined();
+      expect(within(table).getByText('≥ 20.0')).toBeDefined();
+      expect(within(table).getByText('80%')).toBeDefined();
+      expect(within(table).getByText('약세장')).toBeDefined();
+      expect(within(table).getByText('≤ -19.0%')).toBeDefined();
+      expect(within(table).getByText('≥ 30.0')).toBeDefined();
+      expect(within(table).getByText('90%')).toBeDefined();
+      expect(within(table).getByText('패닉/위기')).toBeDefined();
+      expect(within(table).getByText('≤ -29.0%')).toBeDefined();
+      expect(within(table).getByText('≥ 40.0')).toBeDefined();
+      expect(within(table).getByText('95%')).toBeDefined();
+
+      const recoveryRow = within(card).getByTestId('signal-recovery-criteria');
+      expect(within(recoveryRow).getByText(/MDD > -2\.0%/)).toBeDefined();
+      expect(within(recoveryRow).getByText(/VIX < 20\.0/)).toBeDefined();
+      expect(within(recoveryRow).getByText(/연속 20거래일 안착/)).toBeDefined();
+      expect(within(recoveryRow).getByText(/70%/)).toBeDefined();
+      expect(within(recoveryRow).getByText(/4 \/ 20거래일/)).toBeDefined();
+    });
+
+    it('신호 API 로딩 상태를 표시한 뒤 완료되면 지표가 렌더링된다', async () => {
+      let resolveSignal;
+      mockFetch.mockImplementation((url) => {
+        if (url.includes('/api/market/analysis/historical')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockHistoricalData) });
+        }
+        if (url.includes('/api/market/analysis/stats')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
+        }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          return new Promise((resolve) => {
+            resolveSignal = resolve;
+          });
+        }
+        return Promise.reject(new Error('Unknown API endpoint'));
+      });
+
+      render(
+        <MaskingProvider>
+          <MarketAnalysisPage />
+        </MaskingProvider>
+      );
+
+      const card = await screen.findByTestId('rebalancing-signal-card');
+      expect(within(card).getByText(/신호 상태를 불러오는 중/)).toBeDefined();
+
+      resolveSignal({
+        ok: true,
+        json: () => Promise.resolve(makeRebalancingSignal({ phase: 'NORMAL', phase_label: '평시', raw_stage: 0, target_stock_ratio: 70.0, consecutive_days: { '1': 0, '2': 0, '3': 0 } })),
+      });
+
+      await waitFor(() => {
+        expect(within(card).queryByText(/신호 상태를 불러오는 중/)).toBeNull();
+        expect(within(card).getByTestId('signal-phase-badge').textContent).toBe('평시');
+      });
+    });
+
+    it('신호 API 오류 시에도 차트 영역을 막지 않고 오류 메시지와 재시도 버튼을 표시한다', async () => {
+      let failSignal = true;
+      mockFetch.mockImplementation((url) => {
+        if (url.includes('/api/market/analysis/historical')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockHistoricalData) });
+        }
+        if (url.includes('/api/market/analysis/stats')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
+        }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          if (failSignal) {
+            return Promise.resolve({ ok: false, status: 500 });
+          }
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve(
+                makeRebalancingSignal({
+                  phase: 'FEAR_CONFIRMED',
+                  phase_label: '공포 2단계 확정 (약세장)',
+                  raw_stage: 2,
+                  confirmed_stage: 2,
+                  target_stock_ratio: 90.0,
+                  consecutive_days: { '1': 5, '2': 3, '3': 0 },
+                })
+              ),
+          });
+        }
+        return Promise.reject(new Error('Unknown API endpoint'));
+      });
+
+      render(
+        <MaskingProvider>
+          <MarketAnalysisPage />
+        </MaskingProvider>
+      );
+
+      const card = await screen.findByTestId('rebalancing-signal-card');
+      await waitFor(() => {
+        expect(within(card).getByTestId('signal-error-state')).toBeDefined();
+      });
+
+      // 기존 통합 차트는 정상적으로 렌더링되어야 함
+      expect(screen.getByTestId('integrated-market-chart')).toBeDefined();
+
+      // 재시도 시 정상 복구
+      failSignal = false;
+      fireEvent.click(within(card).getByRole('button', { name: /다시 시도/ }));
+
+      await waitFor(() => {
+        expect(within(card).queryByTestId('signal-error-state')).toBeNull();
+        expect(within(card).getByTestId('signal-phase-badge').textContent).toBe(
+          '공포 2단계 확정 (약세장)'
+        );
+      });
+    });
+
+    it('포트폴리오 참고 주식 비중이 null이거나 환원 안착 진행 중일 때 깨짐 없이 표시한다', async () => {
+      mockFetch.mockImplementation((url) => {
+        if (url.includes('/api/market/analysis/historical')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockHistoricalData) });
+        }
+        if (url.includes('/api/market/analysis/stats')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
+        }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve(
+                makeRebalancingSignal({
+                  phase: 'RECOVERY_WATCH',
+                  phase_label: '환원 안착 진행 중 (12/20)',
+                  raw_stage: 0,
+                  confirmed_stage: 1,
+                  target_stock_ratio: 80.0,
+                  recovery_consecutive_days: 12,
+                  portfolio_stock_ratio: null,
+                  consecutive_days: { '1': 0, '2': 0, '3': 0 },
+                })
+              ),
+          });
+        }
+        return Promise.reject(new Error('Unknown API endpoint'));
+      });
+
+      render(
+        <MaskingProvider>
+          <MarketAnalysisPage />
+        </MaskingProvider>
+      );
+
+      const card = await screen.findByTestId('rebalancing-signal-card');
+      await waitFor(() => {
+        expect(within(card).getByTestId('signal-phase-badge').textContent).toBe(
+          '환원 안착 진행 중 (12/20)'
+        );
+      });
+
+      expect(within(card).getByTestId('signal-progress-value').textContent).toBe('12 / 20거래일');
+      expect(within(card).getByTestId('signal-portfolio-ratio').textContent).toBe('-');
+      expect(within(card).getByText(/조회 불가/)).toBeDefined();
     });
   });
 });

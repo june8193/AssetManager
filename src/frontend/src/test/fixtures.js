@@ -399,3 +399,78 @@ export function makeTaskStatus(overrides = {}) {
     ...overrides,
   };
 }
+
+export function makeRebalancingSignal(overrides = {}) {
+  const defaultThresholds = {
+    enabled: true,
+    check_time: '07:30',
+    vix_lookback_days: 20,
+    confirm_days: 3,
+    initial_alert_cooldown_days: 5,
+    recovery_mdd_threshold: -2.0,
+    recovery_vix_threshold: 20.0,
+    recovery_confirm_days: 20,
+    stages: [
+      {
+        stage: 1,
+        name: '조정장',
+        mdd_threshold: -9.5,
+        vix_threshold: 20.0,
+        target_stock_ratio: 80.0,
+      },
+      {
+        stage: 2,
+        name: '약세장',
+        mdd_threshold: -19.0,
+        vix_threshold: 30.0,
+        target_stock_ratio: 90.0,
+      },
+      {
+        stage: 3,
+        name: '패닉/위기',
+        mdd_threshold: -29.0,
+        vix_threshold: 40.0,
+        target_stock_ratio: 95.0,
+      },
+    ],
+  };
+
+  const defaultCycleState = {
+    active_confirmed_stage: 0,
+    notified_initial_stage: 0,
+    notified_confirmed_stage: 0,
+    last_initial_alert_date: null,
+    last_checked_market_date: '2026-06-03',
+    last_event_type: null,
+    last_event_at: null,
+  };
+
+  return {
+    latest_market_date: '2026-06-03',
+    sp500_close: 5120.5,
+    sp500_ath: 5800.0,
+    mdd_pct: -11.72,
+    vix: 24.3,
+    recent_max_vix: 26.8,
+    vix_lookback_days: 20,
+    phase: 'FEAR_WATCH',
+    phase_label: '공포 1단계 관찰 중 (조정장)',
+    raw_stage: 1,
+    confirmed_stage: 0,
+    target_stock_ratio: 80.0,
+    consecutive_days: { '1': 2, '2': 0, '3': 0 },
+    recovery_consecutive_days: 0,
+    portfolio_stock_ratio: 72.45,
+    cycle_state: {
+      ...defaultCycleState,
+      ...(overrides.cycle_state || {}),
+    },
+    thresholds: {
+      ...defaultThresholds,
+      ...(overrides.thresholds || {}),
+    },
+    ...Object.fromEntries(
+      Object.entries(overrides).filter(([key]) => key !== 'cycle_state' && key !== 'thresholds')
+    ),
+  };
+}

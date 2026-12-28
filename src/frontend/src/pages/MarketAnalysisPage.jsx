@@ -10,6 +10,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { marketService } from '../services/marketService';
 import { getApiErrorMessage } from '../services/apiClient';
+import RebalancingSignalCard from '../components/market/RebalancingSignalCard';
 import {
   MAJOR_INDICES as INDICES,
   VIX_REFERENCE_LINES,
@@ -256,6 +257,9 @@ export default function MarketAnalysisPage() {
           </button>
         </div>
       </div>
+
+      {/* 동적 리밸런싱 신호 상태 카드 */}
+      <RebalancingSignalCard />
 
       {/* 2. 에러 및 로딩 화면 */}
       {loading && (
