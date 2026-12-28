@@ -21,6 +21,12 @@ import PageHeader from '../components/layout/PageHeader';
 import PerformanceTable from '../components/PerformanceTable';
 import AssetChart from '../components/Dashboard/AssetChart';
 
+const CATEGORY_BAR_COLORS = ['bg-blue-600', 'bg-indigo-500', 'bg-purple-500', 'bg-slate-400'];
+
+const clampPercent = (value) => Math.max(0, Math.min(100, value));
+
+const calcRatio = (part, total) => (total > 0 ? (part / total) * 100 : 0);
+
 /**
  * 대시보드 페이지 컴포넌트.
  *
@@ -248,8 +254,9 @@ const DashboardPage = () => {
                     isPositiveProfit ? 'text-emerald-600' : 'text-rose-600'
                   }`}
                 >
-                  {isPositiveProfit ? '+' : ''}
-                  {maskValue(Math.round(total_profit).toLocaleString())}
+                  {maskValue(
+                    `${isPositiveProfit ? '+' : ''}${Math.round(total_profit).toLocaleString()}`
+                  )}
                 </span>
                 <span className="text-sm font-medium text-slate-500">원</span>
               </div>
@@ -309,11 +316,11 @@ const DashboardPage = () => {
           <div className="h-2 bg-slate-100 rounded-full overflow-hidden flex">
             <div
               className="bg-blue-500 h-full transition-all duration-700"
-              style={{ width: `${Math.max(0, Math.min(100, contribution_ratio))}%` }}
+              style={{ width: `${clampPercent(contribution_ratio)}%` }}
             />
             <div
               className={`${isPositiveProfit ? 'bg-emerald-500' : 'bg-rose-500'} h-full transition-all duration-700`}
-              style={{ width: `${Math.max(0, Math.min(100, profit_ratio))}%` }}
+              style={{ width: `${clampPercent(profit_ratio)}%` }}
             />
           </div>
         </div>
@@ -332,8 +339,7 @@ const DashboardPage = () => {
             <div className="space-y-4 flex-1">
               {categories.map((cat, idx) => {
                 const isExpanded = expandedCategories.has(cat.category);
-                const percentage =
-                  total_valuation_krw > 0 ? (cat.value_krw / total_valuation_krw) * 100 : 0;
+                const percentage = calcRatio(cat.value_krw, total_valuation_krw);
 
                 return (
                   <div key={cat.category} className="group/cat">
@@ -363,15 +369,9 @@ const DashboardPage = () => {
                     <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-700 ${
-                          idx === 0
-                            ? 'bg-blue-600'
-                            : idx === 1
-                              ? 'bg-indigo-500'
-                              : idx === 2
-                                ? 'bg-purple-500'
-                                : 'bg-slate-400'
+                          CATEGORY_BAR_COLORS[idx] || 'bg-slate-400'
                         }`}
-                        style={{ width: `${Math.max(0, Math.min(100, percentage))}%` }}
+                        style={{ width: `${clampPercent(percentage)}%` }}
                       />
                     </div>
 
@@ -385,12 +385,8 @@ const DashboardPage = () => {
                     {isExpanded && cat.sub_categories && cat.sub_categories.length > 0 && (
                       <div className="mt-2.5 pl-3.5 border-l-2 border-slate-200/80 space-y-3">
                         {cat.sub_categories.map((sub) => {
-                          const subInMajorPerc =
-                            cat.value_krw > 0 ? (sub.value_krw / cat.value_krw) * 100 : 0;
-                          const subInTotalPerc =
-                            total_valuation_krw > 0
-                              ? (sub.value_krw / total_valuation_krw) * 100
-                              : 0;
+                          const subInMajorPerc = calcRatio(sub.value_krw, cat.value_krw);
+                          const subInTotalPerc = calcRatio(sub.value_krw, total_valuation_krw);
 
                           return (
                             <div key={sub.category}>
@@ -408,7 +404,7 @@ const DashboardPage = () => {
                               <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
                                 <div
                                   className="h-full bg-slate-400 rounded-full transition-all duration-500"
-                                  style={{ width: `${Math.max(0, Math.min(100, subInMajorPerc))}%` }}
+                                  style={{ width: `${clampPercent(subInMajorPerc)}%` }}
                                 />
                               </div>
                               <div className="text-right mt-0.5">
@@ -452,8 +448,7 @@ const DashboardPage = () => {
         <div className="grid gap-3">
           {sortedAccounts.map((acc) => {
             const isExpanded = expandedAccounts.has(acc.id);
-            const accountRatio =
-              total_valuation_krw > 0 ? (acc.total_valuation_krw / total_valuation_krw) * 100 : 0;
+            const accountRatio = calcRatio(acc.total_valuation_krw, total_valuation_krw);
 
             return (
               <div
@@ -544,7 +539,7 @@ const DashboardPage = () => {
                     </div>
                     <div className="mt-2 overflow-x-auto rounded-xl border border-slate-200/80 bg-white">
                       <table className="w-full text-sm text-left">
-                        <thead className="sticky top-0 bg-slate-50 text-slate-500 text-xs font-semibold border-b border-slate-200/80">
+                        <thead className="bg-slate-50 text-slate-500 text-xs font-semibold border-b border-slate-200/80">
                           <tr>
                             <th className="px-4 py-2.5">종목명 (티커)</th>
                             <th className="px-4 py-2.5">카테고리</th>

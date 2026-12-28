@@ -84,9 +84,9 @@ const PerformanceTable = ({
         return {
           title: '일자별 현황',
           badge: 'Snapshot Performance',
-          icon: <Calendar className="text-blue-600" size={28} />,
+          icon: <Calendar className="text-blue-600" size={20} />,
           subtitle: (
-            <p className="text-[11px] font-bold text-slate-400 mt-1 ml-10 flex items-center gap-1">
+            <p className="text-[11px] font-bold text-slate-400 mt-1 ml-7 flex items-center gap-1">
               스냅샷 기록이 발생한 모든 날짜별 자산 성과 지표입니다.
             </p>
           ),
@@ -96,9 +96,9 @@ const PerformanceTable = ({
         return {
           title: '월별 현황',
           badge: 'Monthly Performance',
-          icon: <BarChart3 className="text-blue-600" size={28} />,
+          icon: <BarChart3 className="text-blue-600" size={20} />,
           subtitle: (
-            <p className="text-[11px] font-bold text-slate-400 mt-1 ml-10 flex items-center gap-1">
+            <p className="text-[11px] font-bold text-slate-400 mt-1 ml-7 flex items-center gap-1">
               월별 포트폴리오의 자산 평가액, 순입금액 및 투자 수익률 지표입니다.
             </p>
           ),
@@ -107,9 +107,9 @@ const PerformanceTable = ({
       return {
         title: '연도별 현황',
         badge: 'Yearly Performance',
-        icon: <BarChart3 className="text-blue-600" size={28} />,
+        icon: <BarChart3 className="text-blue-600" size={20} />,
         subtitle: lastSnapshotDate ? (
-          <p className="text-[11px] font-bold text-slate-400 mt-1 ml-10 flex items-center gap-1">
+          <p className="text-[11px] font-bold text-slate-400 mt-1 ml-7 flex items-center gap-1">
             <Calendar size={12} className="text-slate-300" />
             최근 스냅샷 기준: <span className="text-slate-600 font-black">{lastSnapshotDate}</span>
           </p>
@@ -122,9 +122,9 @@ const PerformanceTable = ({
       return {
         title: '일간 수익률 비교',
         badge: 'Daily Index Comparison',
-        icon: <Calendar className="text-blue-600" size={28} />,
+        icon: <Calendar className="text-blue-600" size={20} />,
         subtitle: (
-          <p className="text-[11px] font-bold text-slate-400 mt-1 ml-10 flex items-center gap-1">
+          <p className="text-[11px] font-bold text-slate-400 mt-1 ml-7 flex items-center gap-1">
             스냅샷 기록이 발생한 일자별 자산 평가액 및 지수 대비 일간 성과 지표입니다.
           </p>
         ),
@@ -134,9 +134,9 @@ const PerformanceTable = ({
       return {
         title: '월간 수익률 비교',
         badge: 'Monthly Index Comparison',
-        icon: <BarChart3 className="text-blue-600" size={28} />,
+        icon: <BarChart3 className="text-blue-600" size={20} />,
         subtitle: (
-          <p className="text-[11px] font-bold text-slate-400 mt-1 ml-10 flex items-center gap-1">
+          <p className="text-[11px] font-bold text-slate-400 mt-1 ml-7 flex items-center gap-1">
             월별 포트폴리오의 평가 자산과 ROI, 그리고 시장 지수의 월간 성과 비교입니다.
           </p>
         ),
@@ -145,9 +145,9 @@ const PerformanceTable = ({
     return {
       title: '연간 수익률 비교',
       badge: 'Yearly Index Comparison',
-      icon: <BarChart3 className="text-blue-600" size={28} />,
+      icon: <BarChart3 className="text-blue-600" size={20} />,
       subtitle: (
-        <p className="text-[11px] font-bold text-slate-400 mt-1 ml-10 flex items-center gap-1">
+        <p className="text-[11px] font-bold text-slate-400 mt-1 ml-7 flex items-center gap-1">
           연도별 포트폴리오의 평가 자산과 ROI, 그리고 시장 지수의 연간 성과 비교입니다.
         </p>
       ),

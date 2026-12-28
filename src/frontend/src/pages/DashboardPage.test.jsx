@@ -9,7 +9,6 @@ import {
   makeMonthlyStats,
   makeDailyStats,
   makeDashboardSnapshots,
-  makeTaskStatus,
 } from '../test/fixtures';
 
 describe('DashboardPage', () => {
@@ -56,15 +55,16 @@ describe('DashboardPage', () => {
     monthly = baseMonthly,
     daily = baseDaily,
     snapshots = makeDashboardSnapshots({ history: [], accounts: [] }),
+    refreshResponse = { status: 'success', message: '완료' },
   } = {}) => {
+    fakeHttp?.restore();
     fakeHttp = installFakeFetch({
       'GET /api/dashboard/summary': summary,
       'GET /api/dashboard/yearly': yearly,
       'GET /api/dashboard/monthly': monthly,
       'GET /api/dashboard/daily': daily,
       'GET /api/dashboard/snapshots': snapshots,
-      'POST /api/dashboard/refresh': { status: 'success', message: '완료' },
-      'GET /api/v1/system/tasks/status': makeTaskStatus(),
+      'POST /api/dashboard/refresh': refreshResponse,
     });
   };
 
@@ -94,7 +94,6 @@ describe('DashboardPage', () => {
       'GET /api/dashboard/monthly': () => new Promise(() => {}),
       'GET /api/dashboard/daily': () => new Promise(() => {}),
       'GET /api/dashboard/snapshots': () => new Promise(() => {}),
-      'GET /api/v1/system/tasks/status': makeTaskStatus(),
     });
 
     renderWithProviders(<DashboardPage />);
@@ -108,7 +107,6 @@ describe('DashboardPage', () => {
       'GET /api/dashboard/monthly': baseMonthly,
       'GET /api/dashboard/daily': baseDaily,
       'GET /api/dashboard/snapshots': makeDashboardSnapshots({ history: [], accounts: [] }),
-      'GET /api/v1/system/tasks/status': makeTaskStatus(),
     });
 
     renderWithProviders(<DashboardPage />);
@@ -287,7 +285,7 @@ describe('DashboardPage', () => {
 
     unmount();
 
-    // 모자이크 마스킹 적용 검증
+    // 모자이크 마스킹 적용 검증 (금액 마스킹 시 부호도 노출되지 않음)
     installDashboardRoutes();
     renderWithProviders(<DashboardPage />, { isMaskedInitial: true });
     await screen.findByText('총 평가 자산');
@@ -295,8 +293,9 @@ describe('DashboardPage', () => {
     expect(within(maskedStrip).queryByText('1,000,000')).not.toBeInTheDocument();
     expect(within(maskedStrip).queryByText('900,000')).not.toBeInTheDocument();
     expect(within(maskedStrip).queryByText('+100,000')).not.toBeInTheDocument();
-    expect(within(maskedStrip).getAllByText(/\*\*\*/).length).toBeGreaterThanOrEqual(3);
-    // 수익률과 환율은 마스킹되지 않음
+    expect(within(maskedStrip).queryByText(/\+\*\*\*/)).not.toBeInTheDocument();
+    expect(within(maskedStrip).getAllByText('***').length).toBeGreaterThanOrEqual(3);
+    // 수익률과 환율은 기존 포맷터 정책에 따라 마스킹되지 않음
     expect(within(maskedStrip).getByText('+11.11%')).toBeInTheDocument();
     expect(within(maskedStrip).getByText('1,300')).toBeInTheDocument();
   });
@@ -325,57 +324,41 @@ describe('DashboardPage', () => {
     ).toBe(false);
   });
 
-  it('실시간 시세 새로고침 성공·스킵·오류 결과가 전역 Toast로 표시된다', async () => {
-    // 1. 성공
-    installDashboardRoutes();
-    const { unmount } = renderWithProviders(<DashboardPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /새로고침/i }));
+  it.each([
+    {
+      label: '성공',
+      refreshResponse: { status: 'success', message: '완료' },
+      role: 'status',
+      toastType: 'success',
+      expectedText: '완료',
+    },
+    {
+      label: '스킵',
+      refreshResponse: { status: 'skipped', message: '장 마감으로 스킵됨' },
+      role: 'status',
+      toastType: 'info',
+      expectedText: '장 마감으로 스킵됨',
+    },
+    {
+      label: '오류',
+      refreshResponse: { status: 500, body: { detail: '서버 오류' } },
+      role: 'alert',
+      toastType: 'error',
+      expectedText: '시세를 새로고침하는 중 오류가 발생했습니다.',
+    },
+  ])(
+    '실시간 시세 새로고침 $label 결과가 전역 Toast로 표시된다',
+    async ({ refreshResponse, role, toastType, expectedText }) => {
+      installDashboardRoutes({ refreshResponse });
+      renderWithProviders(<DashboardPage />);
+      fireEvent.click(await screen.findByRole('button', { name: /새로고침/i }));
 
-    const region = screen.getByRole('region', { name: '알림' });
-    await waitFor(() => {
-      const statusToast = within(region).getByRole('status');
-      expect(statusToast).toHaveTextContent('완료');
-      expect(statusToast).toHaveAttribute('data-toast-type', 'success');
-    });
-    unmount();
-    fakeHttp.restore();
-
-    // 2. 스킵
-    fakeHttp = installFakeFetch({
-      'GET /api/dashboard/summary': baseSummary,
-      'GET /api/dashboard/yearly': baseYearly,
-      'GET /api/dashboard/monthly': baseMonthly,
-      'GET /api/dashboard/daily': baseDaily,
-      'GET /api/dashboard/snapshots': makeDashboardSnapshots({ history: [], accounts: [] }),
-      'POST /api/dashboard/refresh': { status: 'skipped', message: '장 마감으로 스킵됨' },
-    });
-    const r2 = renderWithProviders(<DashboardPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /새로고침/i }));
-    const region2 = screen.getByRole('region', { name: '알림' });
-    await waitFor(() => {
-      const infoToast = within(region2).getByRole('status');
-      expect(infoToast).toHaveTextContent('장 마감으로 스킵됨');
-      expect(infoToast).toHaveAttribute('data-toast-type', 'info');
-    });
-    r2.unmount();
-    fakeHttp.restore();
-
-    // 3. 오류
-    fakeHttp = installFakeFetch({
-      'GET /api/dashboard/summary': baseSummary,
-      'GET /api/dashboard/yearly': baseYearly,
-      'GET /api/dashboard/monthly': baseMonthly,
-      'GET /api/dashboard/daily': baseDaily,
-      'GET /api/dashboard/snapshots': makeDashboardSnapshots({ history: [], accounts: [] }),
-      'POST /api/dashboard/refresh': { status: 500, body: { detail: '서버 오류' } },
-    });
-    renderWithProviders(<DashboardPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /새로고침/i }));
-    const region3 = screen.getByRole('region', { name: '알림' });
-    await waitFor(() => {
-      const errorToast = within(region3).getByRole('alert');
-      expect(errorToast).toHaveTextContent('시세를 새로고침하는 중 오류가 발생했습니다.');
-      expect(errorToast).toHaveAttribute('data-toast-type', 'error');
-    });
-  });
+      const region = screen.getByRole('region', { name: '알림' });
+      await waitFor(() => {
+        const toastEl = within(region).getByRole(role);
+        expect(toastEl).toHaveTextContent(expectedText);
+        expect(toastEl).toHaveAttribute('data-toast-type', toastType);
+      });
+    }
+  );
 });
