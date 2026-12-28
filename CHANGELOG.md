@@ -5,6 +5,35 @@
 
 ---
 
+## [2.23.0] - 2026-12-29
+
+### Added
+- **동적 리밸런싱 신호 감시, 상태 머신 및 텔레그램 자동 알림·`/signal` 명령어 추가** ([상세 스펙](.backlog/done/rebalancing-signal-alert/spec.md))
+  - `settings.toml`에 `[rebalancing_alert]` 설정 섹션(알림 ON/OFF, 검사 시각, VIX 룩백·확정·쿨다운·환원 기준, 공포 1~3단계 임계값 및 목표 비중, 미설정 시 정본 기본값 폴백)과 `GET`/`PUT /api/v1/system/settings` 422 검증·TOML 주석 보존 저장/복원, `settings.toml.example` 문서화, 웹 시스템 설정 페이지 편집 UI(`RebalancingAlertSettingsSection`)를 추가
+  - `^GSPC` 누적 사상 최고가(ATH) 대비 일별 MDD 및 `^VIX` 최근 N거래일 최고가를 결정적으로 계산하는 신호 평가 엔진과 사이클 상태 영속화 테이블(`rebalancing_alert_states`, Alembic 마이그레이션)·상태 머신(공포 1~3단계 최초 도달 1회·연속 3거래일 확정 1회·상위 승격 재알림·미확정 1단계 쿨다운·7:3 환원 20거래일 안착 1회 및 리셋), 조회 API(`GET /api/market/rebalancing-signal`)를 구현
+  - 미국장 마감 후 화~토 설정 시각(KST, 미국 휴장일 자동 스킵)에 `^GSPC`·`^VIX` 일봉을 원자적으로 동기화해 객관적 수치 전용 알림을 발송하는 텔레그램 일일 스케줄러(발송 실패 시 최대 3회 인메모리 재시도·lifespan 환경 격리 가드 포함)와 `/signal` 수동 조회 명령어(`/help` 및 공식 명령어 목록 등록)를 추가
+  - 웹 시장 분석 페이지에 현재 판정 국면, 핵심 지표(S&P 500·ATH·MDD·VIX·연속 일수·참고 주식 비중) 및 1~3단계·환원 적용 기준표를 표시하는 `RebalancingSignalCard`를 추가
+- **PC 웹 클린 라이트 디자인 기반 및 전역 Toast·Confirm 피드백 시스템 구축** ([상세 스펙](.backlog/done/pc-ui-redesign/spec.md))
+  - 한글 제목 `Pretendard` 폰트 스택 정상화, `tabular-nums` 고정폭 숫자 유틸리티, 공통 레이아웃 프리미티브(`PageShell`, `PageHeader`, `SubNavTabs`)를 도입
+  - 앱 루트에 전역 Toast 알림(`ToastProvider`/`useToast`)과 기존 네이티브 `<dialog>` 래퍼 기반 Promise Confirm 모달(`ConfirmProvider`/`useConfirm`, 파괴적 강조 및 `Esc`/취소 안전 중단)을 구축하고, 데스크톱 리디자인 종합 Playwright E2E(`pc-ui-redesign.spec.js`)를 추가
+
+### Changed
+- **PC 웹 슬림 사이드바(A안)·상단 Sub-Nav 탭 IA 전환 및 전 페이지 클린 라이트 디자인 통일** ([상세 스펙](.backlog/done/pc-ui-redesign/spec.md))
+  - 좌측 사이드바를 아코디언 없는 4개 섹션·7개 메뉴(Viewer 5개 메뉴, 일반 노트북 뷰포트 세로 스크롤 0)로 압축하고, 로고 옆 버전 배지(`/changelog`), 하단 모자이크 1클릭 토글·1줄 프로필 팝오버, `localStorage` 접힘 상태 영속화, 연관 화면 상단 `SubNavTabs`(기존 URL 1:1 유지) 및 누락 10개 포함 전체 PC 라우트 `document.title` 동기화를 적용
+  - 대시보드 최상단을 흰색 4열 컴팩트 KPI 스트립으로 개편하고, 포트폴리오·시뮬레이션·시장 10개 화면 및 지출·데이터 관리·시스템·업데이트 내역 9개 화면을 `PageShell`·`PageHeader`·절제된 클린 라이트 토큰으로 통일(메뉴명·페이지 제목 `섹터·수익률 비교`·`마스터 관리` 등 일원화, 지출 원장·리스크·DB 관리·DB 탐색기 Sticky 테이블 헤더 및 `tabular-nums` 적용)
+  - PC 웹 전역의 브라우저 기본 `window.alert`/`window.confirm` 호출 49건을 전역 Toast 및 공통 Confirm 모달로 전면 교체
+
+### Fixed
+- **PC 웹 대시보드·배당 분석·리스크 관리 UI 결함 수정** ([상세 스펙](.backlog/done/pc-ui-redesign/spec.md))
+  - 대시보드 중복 `<h1>`을 단일 `<h1>`으로 수정하고, 계좌 펼침 시 증권사 배지가 흰 배경 위 흰 글씨로 사라지던 대비 버그(WCAG 대비비 4.5 이상 확보) 및 모자이크 모드 수익 부호 노출을 수정하며 시세 새로고침 알림을 전역 Toast로 전환
+  - 배당 분석 페이지에 모자이크 모드 마스킹을 연동하고, 리스크 관리 페이지의 누락된 좌우·상단 패딩 및 최대 폭을 `PageShell`로 복구
+
+### Removed
+- **중복 대시보드 태스크 알림 배너 및 미사용 보일러플레이트 CSS 제거** ([상세 스펙](.backlog/done/pc-ui-redesign/spec.md))
+  - 텔레그램 장애 알림 스케줄러와 중복되던 대시보드 `TaskAlertBanner` 컴포넌트·30초 상태 폴링·관련 테스트 및 미사용 초기 Vite 템플릿 `src/frontend/src/App.css`를 삭제
+
+---
+
 ## [2.22.0] - 2026-12-28
 
 ### Added
