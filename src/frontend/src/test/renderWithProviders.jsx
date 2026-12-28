@@ -4,9 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { MaskingProvider } from '../contexts/MaskingContext';
 import { MobileHeaderProvider } from '../contexts/MobileHeaderContext';
 import { PwaUpdateProvider } from '../contexts/PwaUpdateContext';
+import { ToastProvider } from '../contexts/ToastContext';
+import { ConfirmProvider } from '../contexts/ConfirmContext';
 
 /**
- * Router, MaskingProvider, MobileHeaderProvider를 한 번에 감싸 렌더링하는 공통 테스트 헬퍼.
+ * Router, PwaUpdateProvider, ToastProvider, ConfirmProvider, MaskingProvider, MobileHeaderProvider를 한 번에 감싸 렌더링하는 공통 테스트 헬퍼.
  *
  * @param {React.ReactElement} ui - 렌더링할 React 엘리먼트
  * @param {Object} [options]
@@ -41,7 +43,11 @@ export function renderWithProviders(
   return render(
     <MemoryRouter initialEntries={initialEntries || [route]}>
       <PwaUpdateProvider controller={pwaController}>
-        <MaskingProvider>{content}</MaskingProvider>
+        <ToastProvider>
+          <ConfirmProvider>
+            <MaskingProvider>{content}</MaskingProvider>
+          </ConfirmProvider>
+        </ToastProvider>
       </PwaUpdateProvider>
     </MemoryRouter>,
     renderOptions

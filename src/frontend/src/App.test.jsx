@@ -246,5 +246,13 @@ describe('App 적응형 레이아웃 분기', () => {
     expect(loginShell).toBeInTheDocument();
     expect(document.querySelector('.min-h-screen')).toBeNull();
   });
+
+  it('앱 루트에 전역 Toast 알림 영역(region)이 연결되어 있다', async () => {
+    window.innerWidth = 1024;
+    render(<App />);
+
+    await screen.findByRole('navigation', { name: /메인 메뉴/i });
+    expect(screen.getByRole('region', { name: '알림' })).toBeInTheDocument();
+  });
 });
 

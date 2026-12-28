@@ -57,9 +57,9 @@ export default {
         "on-secondary-fixed": "#0d1c2e"
       },
       fontFamily: {
-        "headline": ["Manrope", "sans-serif"],
-        "body": ["Inter", "sans-serif"],
-        "label": ["Inter", "sans-serif"]
+        "headline": ["Manrope", "Pretendard Variable", "Pretendard", "Inter", "-apple-system", "BlinkMacSystemFont", "system-ui", "sans-serif"],
+        "body": ["Pretendard Variable", "Pretendard", "Inter", "-apple-system", "BlinkMacSystemFont", "system-ui", "sans-serif"],
+        "label": ["Pretendard Variable", "Pretendard", "Inter", "-apple-system", "BlinkMacSystemFont", "system-ui", "sans-serif"]
       }
     },
   },

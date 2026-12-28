@@ -13,7 +13,7 @@
     font-family: 'Pretendard Variable', Pretendard, 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   }
   h1, h2, h3, .font-headline {
-    font-family: 'Manrope', sans-serif;
+    font-family: 'Manrope', 'Pretendard Variable', Pretendard, 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   }
 
   /* 모달 다이얼로그 스크롤 연쇄 차단 (html/body overflow 잠금 금지) */
@@ -61,11 +61,63 @@
       height: fit-content;
     }
   }
+
+  /* 전역 Toast 알림 뷰포트: Top Layer manual popover 기반 우측 하단 스택 */
+  .toast-viewport {
+    position: fixed;
+    inset: auto 1.25rem 1.25rem auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    width: min(24rem, calc(100vw - 2.5rem));
+    max-height: calc(100dvh - 2.5rem);
+    overflow: visible;
+    flex-direction: column;
+    gap: 0.5rem;
+    pointer-events: none;
+    z-index: 60;
+  }
+
+  .toast-viewport:is(:popover-open, .\:popover-open) {
+    display: flex;
+  }
+
+  @supports not selector(:popover-open) {
+    .toast-viewport:empty {
+      display: none;
+    }
+    .toast-viewport:not(:empty) {
+      display: flex;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .toast-item {
+      animation: toast-enter 160ms ease-out;
+    }
+  }
+}
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @layer utilities {
   .animate-highlight {
     animation: highlight 1s ease-out;
+  }
+
+  /* 금융·자산 수치 열 정렬용 고정폭 숫자 기본 유틸리티 (Tailwind tabular-nums 별칭) */
+  .font-tabular {
+    font-variant-numeric: tabular-nums;
   }
 
   /* 스킵 링크 등 포커스(:focus-within)/활성(:active) 시 자동 노출되는 접근성 전용 유틸리티 (sr-only는 :active 해제 미지원) */

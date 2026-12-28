@@ -3,6 +3,8 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { MaskingProvider } from './contexts/MaskingContext';
 import { PwaUpdateProvider } from './contexts/PwaUpdateContext';
+import { ToastProvider } from './contexts/ToastContext';
+import { ConfirmProvider } from './contexts/ConfirmContext';
 import useIsMobile from './hooks/useIsMobile';
 import Sidebar from './components/Sidebar';
 import LoginPage from './components/auth/LoginPage';
@@ -163,17 +165,21 @@ function App() {
     <ErrorBoundary>
       <Router>
         <PwaUpdateProvider>
-          <TitleManager />
-          <PwaUpdateBanner />
-          <AuthProvider>
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <Routes>
-                <Route path="/privacy" element={<PrivacyPolicyPage />} />
-                <Route path="/terms" element={<TermsOfServicePage />} />
-                <Route path="*" element={<AppGate />} />
-              </Routes>
-            </Suspense>
-          </AuthProvider>
+          <ToastProvider>
+            <ConfirmProvider>
+              <TitleManager />
+              <PwaUpdateBanner />
+              <AuthProvider>
+                <Suspense fallback={<RouteLoadingFallback />}>
+                  <Routes>
+                    <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                    <Route path="/terms" element={<TermsOfServicePage />} />
+                    <Route path="*" element={<AppGate />} />
+                  </Routes>
+                </Suspense>
+              </AuthProvider>
+            </ConfirmProvider>
+          </ToastProvider>
         </PwaUpdateProvider>
       </Router>
     </ErrorBoundary>
