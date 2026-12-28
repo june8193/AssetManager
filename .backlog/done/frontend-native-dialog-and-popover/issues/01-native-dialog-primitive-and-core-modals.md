@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 공용 네이티브 `<dialog>` 래퍼가 `showModal()`/`close()` 생명주기, `aria-labelledby`/`aria-label`(중복 `role="dialog"`·`aria-modal` 미부여), `overscroll-behavior: contain`, `closedby="any"` 및 Safari 좌표 판정 폴백(`pointerdown`+`pointerup`)을 제공한다.
 - [ ] 과거 거래 경고(안전 버튼 `취소` `autofocus`), 스냅샷 재계산, 모바일 리스크 바텀시트, 리스크 티커 추가 모달 4종이 공용 `<dialog>` 래퍼로 전환되고 `Esc`/닫기/확인 동작이 기존과 동일하게 동작한다.

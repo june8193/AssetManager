@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-native-dialog-primitive-and-core-modals`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] PC 리스크 지표 팝오버가 네이티브 `popover="auto"`와 `useId()` 기반 고유 ID 연결을 사용하며, 전역 `document` `keydown`/`mousedown` 수동 리스너가 제거된다.
 - [ ] CSS `@supports (position-area: block-end)` 내부에 `inset: auto; margin: 0;`과 `position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;`이 격리되고 `@supports not` 안전 배치 폴백이 정의된다(외부 폴리필 패키지 미추가).

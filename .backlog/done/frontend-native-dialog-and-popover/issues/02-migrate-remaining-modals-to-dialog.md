@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-native-dialog-primitive-and-core-modals`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 잔여 10곳 모달이 모두 공용 네이티브 `<dialog>` 래퍼를 사용하며 프로덕션 소스에서 수동 `fixed inset-0` 모달 오버레이가 완전히 제거된다.
 - [ ] 모든 전환 모달의 열기·닫기·제출·취소·`Esc` 동작이 Vitest 및 Playwright E2E에서 통과한다.
