@@ -193,6 +193,7 @@ class TelegramBot:
             {"command": "tx", "description": "최근 거래내역 조회"},
             {"command": "yearly", "description": "연도별 자산 통계 조회"},
             {"command": "daily", "description": "일별 자산 스냅샷 조회"},
+            {"command": "signal", "description": "동적 리밸런싱 신호 및 기준 현황 조회"},
             {"command": "sync", "description": "키움증권 거래내역 수동 동기화"},
         ]
         success = await self.client.set_my_commands(commands)

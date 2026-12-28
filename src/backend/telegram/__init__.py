@@ -4,7 +4,7 @@
 from .client import TelegramClient, markdown_to_html, remove_markdown_markup
 from .bot import TelegramBot
 from .commands import CLICommandHandler
-from .scheduler import MarketCloseScheduler, FailureAlertScheduler
+from .scheduler import MarketCloseScheduler, FailureAlertScheduler, RebalancingAlertScheduler
 
 __all__ = [
     "TelegramClient",
@@ -12,6 +12,7 @@ __all__ = [
     "CLICommandHandler",
     "MarketCloseScheduler",
     "FailureAlertScheduler",
+    "RebalancingAlertScheduler",
     "markdown_to_html",
     "remove_markdown_markup",
 ]

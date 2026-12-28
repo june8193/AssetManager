@@ -3,8 +3,10 @@
 
 from .market_close import MarketCloseScheduler
 from .failure_alert import FailureAlertScheduler
+from .rebalancing_alert import RebalancingAlertScheduler
 
 __all__ = [
     "MarketCloseScheduler",
     "FailureAlertScheduler",
+    "RebalancingAlertScheduler",
 ]

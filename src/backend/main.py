@@ -20,6 +20,7 @@ from .telegram import (
     TelegramClient,
     MarketCloseScheduler,
     FailureAlertScheduler,
+    RebalancingAlertScheduler,
 )
 from .routers import (
     accounts,
@@ -110,6 +111,7 @@ async def lifespan(app: FastAPI):
     telegram_bot = None
     market_scheduler = None
     failure_scheduler = None
+    rebalancing_scheduler = None
     telegram_client = None
     telegram_tasks: list[asyncio.Task] = []
 
@@ -128,6 +130,10 @@ async def lifespan(app: FastAPI):
             client=telegram_client,
             config=telegram_config,
         )
+        rebalancing_scheduler = RebalancingAlertScheduler(
+            client=telegram_client,
+            config=telegram_config,
+        )
 
         # 비동기 백그라운드 태스크로 봇 및 스케줄러 기동
         bot_task = asyncio.create_task(telegram_bot.start_polling())
@@ -140,6 +146,10 @@ async def lifespan(app: FastAPI):
         failure_task = failure_scheduler.start()
         if failure_task:
             telegram_tasks.append(failure_task)
+
+        rebalancing_task = rebalancing_scheduler.start()
+        if rebalancing_task:
+            telegram_tasks.append(rebalancing_task)
 
     else:
         # 텔레그램 미사용 환경인 경우 서버 기동 시 잔여 재시작 플래그를 안전하게 정리
@@ -158,6 +168,8 @@ async def lifespan(app: FastAPI):
         market_scheduler.stop()
     if failure_scheduler:
         failure_scheduler.stop()
+    if rebalancing_scheduler:
+        rebalancing_scheduler.stop()
 
     for task in telegram_tasks:
         if not task.done():

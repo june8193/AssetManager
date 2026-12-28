@@ -14,6 +14,7 @@ from .daily import handle_daily
 from .help import handle_help
 from .ratio import handle_ratio
 from .restart import RESTART_FLAG_FILENAME, handle_restart
+from .signal import handle_signal
 from .sync import handle_sync
 from .tx import handle_transactions
 from .yearly import handle_yearly
@@ -57,6 +58,7 @@ class CLICommandHandler:
             "/transactions": handle_transactions,
             "/yearly": handle_yearly,
             "/daily": handle_daily,
+            "/signal": handle_signal,
             "/sync": handle_sync,
             "/restart": self._handle_restart,
         }
@@ -137,6 +139,7 @@ __all__ = [
     "handle_help",
     "handle_ratio",
     "handle_restart",
+    "handle_signal",
     "handle_sync",
     "handle_transactions",
     "handle_yearly",

@@ -8,6 +8,8 @@ from .renderer import (
     render_auto_sync_notification,
     render_daily_stats,
     render_kiwoom_sync,
+    render_rebalancing_alert,
+    render_rebalancing_signal_status,
     render_transactions,
     render_yearly_stats,
 )
@@ -19,6 +21,8 @@ __all__ = [
     "render_auto_sync_notification",
     "render_daily_stats",
     "render_kiwoom_sync",
+    "render_rebalancing_alert",
+    "render_rebalancing_signal_status",
     "render_transactions",
     "render_yearly_stats",
 ]

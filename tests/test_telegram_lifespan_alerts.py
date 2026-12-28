@@ -325,11 +325,16 @@ async def test_lifespan_starts_and_stops_telegram_services_when_enabled():
     mock_failure_sched.start = MagicMock(return_value=asyncio.create_task(asyncio.sleep(10)))
     mock_failure_sched.stop = MagicMock()
 
+    mock_rebalancing_sched = MagicMock()
+    mock_rebalancing_sched.start = MagicMock(return_value=asyncio.create_task(asyncio.sleep(10)))
+    mock_rebalancing_sched.stop = MagicMock()
+
     with (
         patch("src.backend.main.should_start_telegram", return_value=True),
         patch("src.backend.main.TelegramBot", return_value=mock_bot),
         patch("src.backend.main.MarketCloseScheduler", return_value=mock_market_sched),
         patch("src.backend.main.FailureAlertScheduler", return_value=mock_failure_sched),
+        patch("src.backend.main.RebalancingAlertScheduler", return_value=mock_rebalancing_sched),
         patch("src.backend.main.TelegramClient") as mock_client_cls,
         patch("src.backend.migrations.run_migrations"),
         patch("src.backend.database.Base.metadata.create_all"),
@@ -343,10 +348,12 @@ async def test_lifespan_starts_and_stops_telegram_services_when_enabled():
             assert mock_bot.start_polling.called
             assert mock_market_sched.start.called
             assert mock_failure_sched.start.called
+            assert mock_rebalancing_sched.start.called
 
         # lifespan 종료(shutdown) 상태: 정리 로직 확인
         assert mock_market_sched.stop.called
         assert mock_failure_sched.stop.called
+        assert mock_rebalancing_sched.stop.called
         assert mock_bot.aclose.called
 
 
@@ -356,6 +363,7 @@ async def test_lifespan_bypasses_telegram_when_disabled():
     with (
         patch("src.backend.main.should_start_telegram", return_value=False),
         patch("src.backend.main.TelegramBot") as mock_bot_cls,
+        patch("src.backend.main.RebalancingAlertScheduler") as mock_rebalancing_cls,
         patch("src.backend.migrations.run_migrations"),
         patch("src.backend.database.Base.metadata.create_all"),
     ):
@@ -363,3 +371,4 @@ async def test_lifespan_bypasses_telegram_when_disabled():
             pass
 
         assert not mock_bot_cls.called
+        assert not mock_rebalancing_cls.called

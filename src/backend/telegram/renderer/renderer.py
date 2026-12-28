@@ -9,6 +9,11 @@ import collections
 import datetime
 from typing import Any
 
+from ...config import RebalancingAlertConfig
+from ...services.rebalancing_signal_service import BASE_STOCK_RATIO
+
+_DEFAULT_REBALANCING_ALERT_CONFIG = RebalancingAlertConfig()
+
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
     """딕셔너리 또는 모델 객체에서 키/속성 값을 일관되게 조회합니다.
@@ -24,6 +29,36 @@ def _get(obj: Any, key: str, default: Any = None) -> Any:
     if isinstance(obj, dict):
         return obj.get(key, default)
     return getattr(obj, key, default)
+
+
+def _get_int(obj: Any, key: str, default: int) -> int:
+    """딕셔너리/객체에서 정수 값을 읽되, 0은 유효값으로 보존하고 None일 때만 기본값을 사용합니다.
+
+    Args:
+        obj: 조회 대상 딕셔너리 또는 모델 객체
+        key: 조회할 키 또는 속성명
+        default: 값이 None일 때 반환할 기본 정수값
+
+    Returns:
+        변환된 정수값 또는 ``default``
+    """
+    raw = _get(obj, key)
+    return int(raw) if raw is not None else default
+
+
+def _get_float(obj: Any, key: str, default: float) -> float:
+    """딕셔너리/객체에서 실수 값을 읽되, 0.0은 유효값으로 보존하고 None일 때만 기본값을 사용합니다.
+
+    Args:
+        obj: 조회 대상 딕셔너리 또는 모델 객체
+        key: 조회할 키 또는 속성명
+        default: 값이 None일 때 반환할 기본 실수값
+
+    Returns:
+        변환된 실수값 또는 ``default``
+    """
+    raw = _get(obj, key)
+    return float(raw) if raw is not None else default
 
 
 class MessageRenderer:
@@ -443,6 +478,199 @@ class MessageRenderer:
         title = f"{market_name} 자동 동기화 알림" if market_name else "장 마감 자동 동기화 알림"
         return cls._render_sync_result_body(result, title)
 
+    @staticmethod
+    def _format_market_metrics_lines(
+        sp500_close: float | None,
+        sp500_ath: float | None,
+        mdd_pct: float | None,
+        vix: float | None,
+        recent_max_vix: float | None,
+        vix_lookback_days: int,
+    ) -> list[str]:
+        """S&P 500(종가/ATH/MDD) 및 VIX(현재/최근 N거래일 최고) 객관적 수치 라인을 생성합니다.
+
+        Args:
+            sp500_close: S&P 500 최신 종가
+            sp500_ath: S&P 500 누적 사상 최고가
+            mdd_pct: 사상 최고가 대비 낙폭(%)
+            vix: 최신 VIX 종가
+            recent_max_vix: 최근 ``vix_lookback_days`` 거래일 최고 VIX
+            vix_lookback_days: VIX 최고가 탐색 기간(거래일)
+
+        Returns:
+            포맷팅된 S&P 500 및 VIX 마크다운 불릿 라인 2개 리스트
+        """
+        if sp500_close is not None and sp500_ath is not None and mdd_pct is not None:
+            sp500_line = f"• S&P 500: {sp500_close:,.2f} (ATH {sp500_ath:,.2f} / MDD {mdd_pct:.2f}%)"
+        else:
+            sp500_line = "• S&P 500: 데이터 없음"
+
+        vix_str = f"{vix:.2f}" if vix is not None else "데이터 없음"
+        recent_str = f"{recent_max_vix:.2f}" if recent_max_vix is not None else "데이터 없음"
+        vix_line = f"• VIX: {vix_str} (최근 {vix_lookback_days}거래일 최고 {recent_str})"
+        return [sp500_line, vix_line]
+
+    @classmethod
+    def render_rebalancing_alert(
+        cls,
+        event: Any,
+        evaluation: Any,
+        config: Any,
+        portfolio_stock_ratio: float | None = None,
+    ) -> str:
+        """동적 리밸런싱 신호 알림 메시지를 객관적 수치만으로 마크다운 렌더링합니다.
+
+        주관적 가이드 문구를 일절 포함하지 않고, 신호 유형·기준 미국 거래일·S&P 500(종가/ATH/MDD)·
+        VIX(현재/최근 N거래일 최고)·연속 유지/안착 일수·목표 주식 비중 및 참고 주식 비중(조회 가능 시)만 표시합니다.
+
+        Args:
+            event: 발생한 SignalEvent 객체 또는 딕셔너리
+            evaluation: 최신 SignalEvaluation 객체 또는 딕셔너리
+            config: RebalancingAlertConfig 객체 또는 딕셔너리
+            portfolio_stock_ratio: 현재 포트폴리오 참고 주식 비중(%). 조회 실패 시 None
+
+        Returns:
+            마크다운 포맷의 동적 리밸런싱 알림 메시지 문자열
+        """
+        event_type = _get(event, "event_type", "")
+        stage = _get_int(event, "stage", 0)
+        market_date = _get(event, "market_date")
+        market_date_str = (
+            market_date.isoformat() if isinstance(market_date, datetime.date) else str(market_date or "-")
+        )
+        target_ratio = _get_float(event, "target_stock_ratio", BASE_STOCK_RATIO)
+        consecutive_days = _get_int(event, "consecutive_days", 0)
+
+        stages = _get(config, "stages", []) or []
+        stage_name = f"{stage}단계"
+        for item in stages:
+            if _get_int(item, "stage", -1) == stage:
+                stage_name = str(_get(item, "name", stage_name))
+                break
+
+        lookback = _get_int(config, "vix_lookback_days", _DEFAULT_REBALANCING_ALERT_CONFIG.vix_lookback_days)
+        confirm_days = _get_int(config, "confirm_days", _DEFAULT_REBALANCING_ALERT_CONFIG.confirm_days)
+        recovery_confirm_days = _get_int(
+            config, "recovery_confirm_days", _DEFAULT_REBALANCING_ALERT_CONFIG.recovery_confirm_days
+        )
+
+        if event_type == "RECOVERY_TRIGGERED":
+            header = "♻️ **동적 리밸런싱 신호 — 7:3 환원 개시 조건 충족**"
+            signal_label = "7:3 환원 개시 (RECOVERY_TRIGGERED)"
+            days_line = f"• 연속 안착: {consecutive_days}거래일 (기준 {recovery_confirm_days}거래일)"
+        elif event_type == "FEAR_CONFIRMED":
+            header = f"🔔 **동적 리밸런싱 신호 — 공포 {stage}단계 유지 확정 ({stage_name})**"
+            signal_label = f"공포 {stage}단계 확정 ({stage_name}, FEAR_CONFIRMED)"
+            days_line = f"• 연속 유지: {consecutive_days}거래일 (기준 {confirm_days}거래일)"
+        else:
+            header = f"📢 **동적 리밸런싱 신호 — 공포 {stage}단계 최초 도달 ({stage_name})**"
+            signal_label = f"공포 {stage}단계 최초 도달 ({stage_name}, FEAR_INITIAL)"
+            days_line = f"• 연속 유지: {consecutive_days}거래일 (확정 기준 {confirm_days}거래일)"
+
+        lines = [
+            header,
+            f"• 신호 유형: {signal_label}",
+            f"• 기준 미국 거래일: {market_date_str}",
+            *cls._format_market_metrics_lines(
+                sp500_close=_get(evaluation, "latest_sp500_close"),
+                sp500_ath=_get(evaluation, "sp500_ath"),
+                mdd_pct=_get(evaluation, "mdd_pct"),
+                vix=_get(evaluation, "latest_vix"),
+                recent_max_vix=_get(evaluation, "recent_max_vix"),
+                vix_lookback_days=lookback,
+            ),
+            days_line,
+            f"• 목표 주식 비중: {target_ratio:.1f}%",
+        ]
+        if portfolio_stock_ratio is not None:
+            lines.append(f"• 현재 참고 주식 비중: {portfolio_stock_ratio:.2f}%")
+        return "\n".join(lines)
+
+    @classmethod
+    def render_rebalancing_signal_status(cls, status: dict[str, Any]) -> str:
+        """텔레그램 /signal 명령어용 현재 시장 지표·국면·적용 기준 요약을 렌더링합니다.
+
+        Args:
+            status: ``get_rebalancing_signal_status`` 반환 딕셔너리
+
+        Returns:
+            마크다운 포맷의 리밸런싱 신호 현황 메시지 문자열
+        """
+        market_date = status.get("latest_market_date") or "-"
+        lookback = _get_int(status, "vix_lookback_days", _DEFAULT_REBALANCING_ALERT_CONFIG.vix_lookback_days)
+        phase_label = status.get("phase_label") or "데이터 없음"
+        target_ratio = _get_float(status, "target_stock_ratio", BASE_STOCK_RATIO)
+        consecutive_days = status.get("consecutive_days") or {}
+        recovery_days = _get_int(status, "recovery_consecutive_days", 0)
+        portfolio_ratio = status.get("portfolio_stock_ratio")
+
+        thresholds = status.get("thresholds") or {}
+        confirm_days = _get_int(thresholds, "confirm_days", _DEFAULT_REBALANCING_ALERT_CONFIG.confirm_days)
+        cooldown_days = _get_int(
+            thresholds, "initial_alert_cooldown_days", _DEFAULT_REBALANCING_ALERT_CONFIG.initial_alert_cooldown_days
+        )
+        recovery_mdd = _get_float(
+            thresholds, "recovery_mdd_threshold", _DEFAULT_REBALANCING_ALERT_CONFIG.recovery_mdd_threshold
+        )
+        recovery_vix = _get_float(
+            thresholds, "recovery_vix_threshold", _DEFAULT_REBALANCING_ALERT_CONFIG.recovery_vix_threshold
+        )
+        recovery_confirm_days = _get_int(
+            thresholds, "recovery_confirm_days", _DEFAULT_REBALANCING_ALERT_CONFIG.recovery_confirm_days
+        )
+        check_time = thresholds.get("check_time") or _DEFAULT_REBALANCING_ALERT_CONFIG.check_time
+        enabled_label = "활성" if thresholds.get("enabled", _DEFAULT_REBALANCING_ALERT_CONFIG.enabled) else "비활성"
+        stages = thresholds.get("stages") or []
+
+        consecutive_parts = [
+            f"{stage_key}단계: {days}거래일"
+            for stage_key, days in sorted(consecutive_days.items(), key=lambda kv: int(kv[0]))
+        ]
+        consecutive_line = ", ".join(consecutive_parts) if consecutive_parts else "데이터 없음"
+        portfolio_line = (
+            f"• 현재 참고 주식 비중: {portfolio_ratio:.2f}%"
+            if portfolio_ratio is not None
+            else "• 현재 참고 주식 비중: 조회 불가"
+        )
+
+        lines = [
+            "📡 **동적 리밸런싱 신호 현황**",
+            f"• 기준 미국 거래일: {market_date}",
+            *cls._format_market_metrics_lines(
+                sp500_close=status.get("sp500_close"),
+                sp500_ath=status.get("sp500_ath"),
+                mdd_pct=status.get("mdd_pct"),
+                vix=status.get("vix"),
+                recent_max_vix=status.get("recent_max_vix"),
+                vix_lookback_days=lookback,
+            ),
+            f"• 판정 국면: {phase_label}",
+            f"• 목표 주식 비중: {target_ratio:.1f}%",
+            f"• 단계별 연속 유지: {consecutive_line} (확정 기준 {confirm_days}거래일)",
+            f"• 환원 안착 연속: {recovery_days}/{recovery_confirm_days}거래일",
+            portfolio_line,
+            "",
+            "📐 **적용 중인 기준 요약**",
+        ]
+
+        for stage_cfg in sorted(stages, key=lambda item: int(item.get("stage", 0))):
+            s_num = int(stage_cfg.get("stage", 0))
+            s_name = stage_cfg.get("name", f"{s_num}단계")
+            s_mdd = float(stage_cfg.get("mdd_threshold", 0.0))
+            s_vix = float(stage_cfg.get("vix_threshold", 0.0))
+            s_target = float(stage_cfg.get("target_stock_ratio", 0.0))
+            lines.append(
+                f"• 공포 {s_num}단계 ({s_name}): MDD ≤ {s_mdd:.1f}% & VIX ≥ {s_vix:.1f} (최근 {lookback}거래일) → 목표 {s_target:.1f}%"
+            )
+
+        lines.append(
+            f"• 7:3 환원 개시: MDD > {recovery_mdd:.1f}% & VIX < {recovery_vix:.1f} 연속 {recovery_confirm_days}거래일 → 목표 {BASE_STOCK_RATIO:.1f}%"
+        )
+        lines.append(
+            f"• 알림 설정: {enabled_label} | 검사 시각 {check_time} KST (화~토) | 1단계 쿨다운 {cooldown_days}거래일"
+        )
+        return "\n".join(lines)
+
 
 
 
@@ -532,4 +760,24 @@ def render_auto_sync_notification(result: Any, market_name: str = "") -> str:
         마크다운 포맷 문자열
     """
     return MessageRenderer.render_auto_sync_notification(result, market_name=market_name)
+
+
+def render_rebalancing_alert(
+    event: Any,
+    evaluation: Any,
+    config: Any,
+    portfolio_stock_ratio: float | None = None,
+) -> str:
+    """MessageRenderer.render_rebalancing_alert의 단축 편의 함수입니다."""
+    return MessageRenderer.render_rebalancing_alert(
+        event=event,
+        evaluation=evaluation,
+        config=config,
+        portfolio_stock_ratio=portfolio_stock_ratio,
+    )
+
+
+def render_rebalancing_signal_status(status: dict[str, Any]) -> str:
+    """MessageRenderer.render_rebalancing_signal_status의 단축 편의 함수입니다."""
+    return MessageRenderer.render_rebalancing_signal_status(status)
 

@@ -504,6 +504,74 @@ def resolve_signal_phase(
     return SignalPhaseInfo("NORMAL", "평시", 0, BASE_STOCK_RATIO)
 
 
+async def _fetch_ticker_prices(
+    provider: MarketDataProvider,
+    ticker: str,
+    start_date: datetime.date,
+    end_date: datetime.date,
+) -> list[dict[str, Any]]:
+    """어댑터를 직접 호출해 지정 구간의 미국 지수 일봉 목록을 조회합니다.
+
+    Args:
+        provider: 마켓 데이터 프로바이더
+        ticker: 조회할 지수 티커 심볼 (예: ``^GSPC``, ``^VIX``)
+        start_date: 조회 시작일 (포함)
+        end_date: 조회 종료일 (포함)
+
+    Returns:
+        어댑터가 반환한 일봉 딕셔너리 리스트
+    """
+    adapter = provider.get_adapter_for_ticker(ticker, "US")
+    return await adapter.get_historical_prices(ticker, start_date, end_date)
+
+
+async def sync_latest_signal_prices(
+    db: Session,
+    provider: MarketDataProvider,
+    target_us_date: datetime.date,
+    *,
+    overlap_days: int = 5,
+) -> None:
+    """DB 캐시가 존재하는 ^GSPC·^VIX의 최신 구간을 모두 조회한 뒤 일괄 upsert합니다.
+
+    어느 한 티커라도 조회에 실패하거나 일부 티커만 빈 응답을 반환하면 어느 티커도 DB에 커밋하지 않고
+    예외를 전파하여, 부분 갱신으로 인한 stale 데이터 평가 및 캐시 불일치를 방지합니다.
+
+    Args:
+        db: SQLAlchemy 데이터베이스 세션
+        provider: 마켓 데이터 프로바이더
+        target_us_date: 동기화 종료 기준 미국 날짜
+        overlap_days: 최근 수정 종가 보정을 위해 중첩 재조회할 일수 (기본값: 5)
+
+    Raises:
+        RuntimeError: 동기화 대상 티커 중 일부만 데이터를 반환한 경우
+    """
+    expected_tickers: list[str] = []
+    fetched_by_ticker: dict[str, list[dict[str, Any]]] = {}
+    for ticker in (SP500_TICKER, VIX_TICKER):
+        max_date: datetime.date | None = (
+            db.query(func.max(HistoricalPrice.price_date))
+            .filter(HistoricalPrice.ticker == ticker, HistoricalPrice.close_price > 0.0)
+            .scalar()
+        )
+        if max_date is None:
+            # 초기 전체 백필은 load_signal_series가 담당
+            continue
+
+        expected_tickers.append(ticker)
+        start_date = min(max_date, target_us_date) - datetime.timedelta(days=overlap_days)
+        fetched = await _fetch_ticker_prices(provider, ticker, start_date, target_us_date)
+        if fetched:
+            fetched_by_ticker[ticker] = fetched
+
+    if fetched_by_ticker and len(fetched_by_ticker) < len(expected_tickers):
+        missing = [t for t in expected_tickers if t not in fetched_by_ticker]
+        raise RuntimeError(f"부분 시계열 동기화 감지 (빈 응답 티커: {', '.join(missing)})")
+
+    for ticker, fetched in fetched_by_ticker.items():
+        provider.cache.upsert_prices(ticker, fetched)
+
+
 async def _load_ticker_series(
     db: Session,
     ticker: str,
@@ -529,8 +597,9 @@ async def _load_ticker_series(
         if backfill_end is not None and SIGNAL_HISTORY_START_DATE <= backfill_end:
             # 어댑터가 빈 결과를 반환해도 장기간 0.0 negative cache가 쌓이지 않도록 직접 조회
             try:
-                adapter = provider.get_adapter_for_ticker(ticker, "US")
-                fetched = await adapter.get_historical_prices(ticker, SIGNAL_HISTORY_START_DATE, backfill_end)
+                fetched = await _fetch_ticker_prices(
+                    provider, ticker, SIGNAL_HISTORY_START_DATE, backfill_end
+                )
                 if fetched:
                     provider.cache.upsert_prices(ticker, fetched)
             except Exception as exc:
