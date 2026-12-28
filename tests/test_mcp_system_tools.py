@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
-"""AI Agent MCP 시스템 도구 함수 ASGITransport 통합 테스트 모듈입니다."""
+"""AI Agent MCP 시스템 도구 함수 백엔드 도메인 직접 호출 통합 테스트 모듈입니다."""
 
-import httpx
 import pytest
 
-from src.backend.routers import system as system_router
+from src.backend.services import system_inspection_service
 from src.mcp.tools.system import (
     get_db_tables,
     get_db_schema,
@@ -14,8 +13,8 @@ from src.mcp.tools.system import (
 
 
 @pytest.mark.asyncio
-async def test_get_db_tables_mcp(asgi_mcp_client, portfolio_builder):
-    """get_db_tables MCP 도구가 실제 백엔드 API를 통과해 테이블 목록을 반환하는지 검증합니다."""
+async def test_get_db_tables_mcp(mcp_backend_context, portfolio_builder):
+    """get_db_tables MCP 도구가 시스템 점검 도메인 모듈을 통해 테이블 목록을 반환하는지 검증합니다."""
     portfolio_builder.with_account(name="Main", provider="키움증권")
     portfolio_builder.db.commit()
 
@@ -28,8 +27,8 @@ async def test_get_db_tables_mcp(asgi_mcp_client, portfolio_builder):
 
 
 @pytest.mark.asyncio
-async def test_get_db_schema_mcp(asgi_mcp_client):
-    """get_db_schema MCP 도구가 실제 백엔드 API를 통과해 테이블 스키마를 반환하는지 검증합니다."""
+async def test_get_db_schema_mcp(mcp_backend_context):
+    """get_db_schema MCP 도구가 시스템 점검 도메인 모듈을 통해 테이블 스키마를 반환하는지 검증합니다."""
     res = await get_db_schema("accounts")
 
     assert res["table_name"] == "accounts"
@@ -38,8 +37,8 @@ async def test_get_db_schema_mcp(asgi_mcp_client):
 
 
 @pytest.mark.asyncio
-async def test_execute_db_query_mcp(asgi_mcp_client, portfolio_builder):
-    """execute_db_query MCP 도구가 실제 POST /api/v1/system/db/query를 통과해 결과를 반환하는지 검증합니다."""
+async def test_execute_db_query_mcp(mcp_backend_context, portfolio_builder):
+    """execute_db_query MCP 도구가 Read-Only SELECT 결과를 반환하는지 검증합니다."""
     portfolio_builder.with_account(name="Main", provider="키움증권")
     portfolio_builder.db.commit()
 
@@ -52,13 +51,13 @@ async def test_execute_db_query_mcp(asgi_mcp_client, portfolio_builder):
 
 
 @pytest.mark.asyncio
-async def test_get_system_logs_default_mcp(asgi_mcp_client, tmp_path, monkeypatch):
-    """인자 없이 get_system_logs 호출 시 실제 로그 엔드포인트를 통과해 error 로그를 반환하는지 검증합니다."""
+async def test_get_system_logs_default_mcp(mcp_backend_context, tmp_path, monkeypatch):
+    """인자 없이 get_system_logs 호출 시 system_inspection_service를 통해 error 로그를 반환하는지 검증합니다."""
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     (log_dir / "pm2-err.log").write_text("2026-09-12 [ERROR] Fail\n", encoding="utf-8")
-    monkeypatch.setattr(system_router, "LOGS_DIR", log_dir)
-    monkeypatch.setattr(system_router, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
+    monkeypatch.setattr(system_inspection_service, "LOGS_DIR", log_dir)
+    monkeypatch.setattr(system_inspection_service, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
 
     res = await get_system_logs()
 
@@ -68,16 +67,16 @@ async def test_get_system_logs_default_mcp(asgi_mcp_client, tmp_path, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_get_system_logs_with_params_mcp(asgi_mcp_client, tmp_path, monkeypatch):
-    """log_type='output' 및 필터 파라미터가 실제 로그 엔드포인트를 통과해 필터링되는지 검증합니다."""
+async def test_get_system_logs_with_params_mcp(mcp_backend_context, tmp_path, monkeypatch):
+    """log_type='output' 및 필터 파라미터가 도메인 모듈에서 정확히 필터링되는지 검증합니다."""
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     (log_dir / "pm2-out.log").write_text(
         "2026-09-12 [INFO] Started\n2026-09-12 [DEBUG] Noise\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(system_router, "LOGS_DIR", log_dir)
-    monkeypatch.setattr(system_router, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
+    monkeypatch.setattr(system_inspection_service, "LOGS_DIR", log_dir)
+    monkeypatch.setattr(system_inspection_service, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
 
     res = await get_system_logs(log_type="output", lines=50, level="INFO", keyword="Started")
 
@@ -87,8 +86,8 @@ async def test_get_system_logs_with_params_mcp(asgi_mcp_client, tmp_path, monkey
 
 
 @pytest.mark.asyncio
-async def test_get_system_logs_invalid_log_type_mcp(asgi_mcp_client):
-    """유효하지 않은 log_type 전달 시 API 호출 전에 에러 응답을 반환하는지 검증합니다."""
+async def test_get_system_logs_invalid_log_type_mcp(mcp_backend_context):
+    """유효하지 않은 log_type 전달 시 도메인 호출 전에 에러 응답을 반환하는지 검증합니다."""
     res = await get_system_logs(log_type="invalid_type")
 
     assert "error" in res
@@ -96,15 +95,13 @@ async def test_get_system_logs_invalid_log_type_mcp(asgi_mcp_client):
 
 
 @pytest.mark.asyncio
-async def test_get_system_logs_api_exception_mcp(asgi_mcp_client):
-    """백엔드 API 호출 실패 시 에러 딕셔너리를 반환하는지 검증합니다."""
-    def _raise(_req):
-        raise httpx.ConnectError("Connection refused")
+async def test_get_system_logs_domain_exception_mcp(mcp_backend_context, monkeypatch):
+    """시스템 로그 도메인 호출 실패 시 에러 딕셔너리를 반환하는지 검증합니다."""
+    def _raise(**_kwargs):
+        raise RuntimeError("Log read failure")
 
-    await asgi_mcp_client.aclose()
-    asgi_mcp_client._transport = httpx.MockTransport(_raise)
+    monkeypatch.setattr(system_inspection_service, "read_log_content", _raise)
 
     res = await get_system_logs(log_type="error")
     assert "error" in res
     assert "시스템 로그 조회 실패" in res["error"]
-

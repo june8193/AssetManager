@@ -7,17 +7,23 @@
 
 import collections
 import datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from src.asset_query.models import (
-        AssetRatiosResponse,
-        AssetSummaryResponse,
-        DailyStatsResponse,
-        KiwoomSyncResponse,
-        TransactionsResponse,
-        YearlyStatsResponse,
-    )
+
+def _get(obj: Any, key: str, default: Any = None) -> Any:
+    """딕셔너리 또는 모델 객체에서 키/속성 값을 일관되게 조회합니다.
+
+    Args:
+        obj: 조회 대상 딕셔너리 또는 모델 객체
+        key: 조회할 키 또는 속성명
+        default: 항목이 없을 때 반환할 기본값
+
+    Returns:
+        조회된 값 또는 ``default``
+    """
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
 
 
 class MessageRenderer:
@@ -56,19 +62,19 @@ class MessageRenderer:
             return f"\n  총 {total_amount:,.2f}{currency_unit}{exch_str}"
 
     @staticmethod
-    def render_asset_summary(summary: "AssetSummaryResponse") -> str:
+    def render_asset_summary(summary: Any) -> str:
         """통합 자산 현황 정보를 모바일 최적화 마크다운 메시지로 렌더링합니다.
 
         Args:
-            summary: 자산 요약 응답 모델 객체
+            summary: 자산 요약 응답 모델 객체 또는 딕셔너리
 
         Returns:
             마크다운 포맷의 자산 현황 및 기준 정보 메시지 문자열
         """
-        total_val = summary.total_valuation_krw
-        total_principal = summary.total_principal
-        total_profit = summary.total_profit
-        roi = summary.cumulative_roi
+        total_val = _get(summary, "total_valuation_krw", 0.0)
+        total_principal = _get(summary, "total_principal", 0.0)
+        total_profit = _get(summary, "total_profit", 0.0)
+        roi = _get(summary, "cumulative_roi", 0.0)
         profit_sign = "+" if total_profit >= 0 else ""
 
         summary_section = (
@@ -78,10 +84,10 @@ class MessageRenderer:
             f"• 누적 투자수익: {profit_sign}{total_profit:,.0f}원 ({roi:.1f}%)"
         )
 
-        exch_info = summary.exchange_rate or {}
+        exch_info = _get(summary, "exchange_rate") or {}
         exch_date = exch_info.get("date", "알 수 없음")
         exch_rate = exch_info.get("rate", 1.0)
-        price_date = summary.latest_price_date
+        price_date = _get(summary, "latest_price_date", "최근 데이터 없음")
 
         info_section = (
             "📅 **기준 정보**\n"
@@ -92,37 +98,41 @@ class MessageRenderer:
         return f"{summary_section}\n\n{info_section}"
 
     @staticmethod
-    def render_asset_ratios(ratios: "AssetRatiosResponse") -> str:
+    def render_asset_ratios(ratios: Any) -> str:
         """자산군별 비중 및 목표 비중 리밸런싱 정보를 마크다운 메시지로 렌더링합니다.
 
         Args:
-            ratios: 자산군별 비중 및 리밸런싱 정보 모델 객체
+            ratios: 자산군별 비중 및 리밸런싱 정보 모델 객체 또는 딕셔너리
 
         Returns:
             마크다운 포맷의 자산 비중 안내 메시지 문자열
         """
         major_items: list[str] = []
-        for item in ratios.major_results:
-            diff_sign = "+" if item.diff_amt >= 0 else ""
+        for item in _get(ratios, "major_results", []):
+            diff_amt = _get(item, "diff_amt", 0.0)
+            diff_sign = "+" if diff_amt >= 0 else ""
             major_items.append(
-                f"• {item.category}: {item.current_ratio:.1f}% ({item.current_amt:,.0f}원) "
-                f"[목표: {item.target_percentage:.1f}% | 차액: {diff_sign}{item.diff_amt:,.0f}원]"
+                f"• {_get(item, 'category', '미분류')}: {_get(item, 'current_ratio', 0.0):.1f}% "
+                f"({_get(item, 'current_amt', 0.0):,.0f}원) "
+                f"[목표: {_get(item, 'target_percentage', 0.0):.1f}% | 차액: {diff_sign}{diff_amt:,.0f}원]"
             )
         major_section = "\n".join(major_items) if major_items else "• 등록된 대분류 비중 데이터가 없습니다."
 
         sub_groups: dict[str, list] = collections.defaultdict(list)
-        for item in ratios.sub_results:
-            parent = item.parent_category or "기타"
+        for item in _get(ratios, "sub_results", []):
+            parent = _get(item, "parent_category") or "기타"
             sub_groups[parent].append(item)
 
         sub_sections: list[str] = []
         for parent, items in sub_groups.items():
             sub_items = []
             for item in items:
-                diff_sign = "+" if item.diff_amt >= 0 else ""
+                diff_amt = _get(item, "diff_amt", 0.0)
+                diff_sign = "+" if diff_amt >= 0 else ""
                 sub_items.append(
-                    f"  - {item.category}: {item.current_ratio:.1f}% ({item.current_amt:,.0f}원) "
-                    f"[목표: {item.target_percentage:.1f}% | 차액: {diff_sign}{item.diff_amt:,.0f}원]"
+                    f"  - {_get(item, 'category', '미분류')}: {_get(item, 'current_ratio', 0.0):.1f}% "
+                    f"({_get(item, 'current_amt', 0.0):,.0f}원) "
+                    f"[목표: {_get(item, 'target_percentage', 0.0):.1f}% | 차액: {diff_sign}{diff_amt:,.0f}원]"
                 )
             sub_sections.append(f"[{parent}]\n" + "\n".join(sub_items))
         sub_section = "\n\n".join(sub_sections) if sub_sections else "• 등록된 소분류 비중 데이터가 없습니다."
@@ -136,18 +146,21 @@ class MessageRenderer:
         )
 
     @staticmethod
-    def render_transactions(tx_resp: "TransactionsResponse", limit: int = 5) -> str:
+    def render_transactions(tx_resp: Any, limit: int = 5) -> str:
         """최근 거래내역 목록을 모바일 최적화 마크다운 메시지로 렌더링합니다.
 
         Args:
-            tx_resp: 거래 내역 목록 응답 모델 객체
+            tx_resp: 거래 내역 목록 응답 모델 객체 또는 딕셔너리
             limit: 표시할 최대 거래 개수 (기본 5개)
 
         Returns:
             마크다운 포맷의 최근 거래내역 메시지 문자열
         """
-        transactions = list(tx_resp.transactions)
-        transactions.sort(key=lambda x: (x.transaction_date, x.id or 0), reverse=True)
+        transactions = list(_get(tx_resp, "transactions", []))
+        transactions.sort(
+            key=lambda x: (_get(x, "transaction_date", ""), _get(x, "id") or 0),
+            reverse=True,
+        )
         recent_txs = transactions[:limit]
 
         if not recent_txs:
@@ -169,26 +182,32 @@ class MessageRenderer:
 
         tx_items: list[str] = []
         for tx in recent_txs:
-            date_str = tx.transaction_date
-            type_kor = type_map.get(tx.type, tx.type)
-            acc_display = f" | {tx.account_display_name}" if tx.account_display_name else ""
+            date_str = _get(tx, "transaction_date", "")
+            tx_type = _get(tx, "type", "")
+            type_kor = type_map.get(tx_type, tx_type)
+            account_display = _get(tx, "account_display_name")
+            acc_display = f" | {account_display}" if account_display else ""
 
             asset_info = ""
-            if tx.asset_name:
-                ticker_info = f" ({tx.asset_ticker})" if tx.asset_ticker else ""
-                asset_info = f" - {tx.asset_name}{ticker_info}"
+            asset_name = _get(tx, "asset_name")
+            if asset_name:
+                asset_ticker = _get(tx, "asset_ticker")
+                ticker_info = f" ({asset_ticker})" if asset_ticker else ""
+                asset_info = f" - {asset_name}{ticker_info}"
 
-            is_buy_sell = tx.type in ["BUY", "SELL"] and tx.quantity > 0
-            qty_param = tx.quantity if is_buy_sell else None
+            quantity = _get(tx, "quantity", 0.0)
+            is_buy_sell = tx_type in ["BUY", "SELL"] and quantity > 0
+            qty_param = quantity if is_buy_sell else None
             amt_str = MessageRenderer._format_currency_amount(
-                price=tx.price,
-                total_amount=tx.total_amount,
-                currency=tx.currency,
-                exchange_rate=tx.exchange_rate,
+                price=_get(tx, "price", 0.0),
+                total_amount=_get(tx, "total_amount", 0.0),
+                currency=_get(tx, "currency", "KRW"),
+                exchange_rate=_get(tx, "exchange_rate"),
                 quantity=qty_param,
             )
 
-            memo_str = f" [{tx.memo}]" if tx.memo else ""
+            memo = _get(tx, "memo")
+            memo_str = f" [{memo}]" if memo else ""
             tx_items.append(
                 f"• [{date_str}] **{type_kor}**{acc_display}{asset_info}{memo_str}{amt_str}"
             )
@@ -197,48 +216,50 @@ class MessageRenderer:
         return f"📝 **최근 거래 내역 (최근 {len(recent_txs)}건)**\n{tx_section}"
 
     @staticmethod
-    def render_yearly_stats(yearly_resp: "YearlyStatsResponse") -> str:
+    def render_yearly_stats(yearly_resp: Any) -> str:
         """연도별 자산 및 투자 수익 통계를 마크다운 메시지로 렌더링합니다.
 
         Args:
-            yearly_resp: 연도별 자산 현황 통계 응답 모델 객체
+            yearly_resp: 연도별 자산 현황 통계 응답 모델 객체 또는 딕셔너리
 
         Returns:
             마크다운 포맷의 연도별 통계 메시지 문자열
         """
-        stats = list(yearly_resp.stats)
-        stats.sort(key=lambda x: x.year, reverse=True)
+        stats = list(_get(yearly_resp, "stats", []))
+        stats.sort(key=lambda x: _get(x, "year", 0), reverse=True)
 
         if not stats:
             return "📅 연도별 자산 통계 데이터가 없습니다."
 
         yearly_items: list[str] = []
         for y in stats:
-            profit_sign = "+" if y.profit >= 0 else ""
-            inc_sign = "+" if y.increase >= 0 else ""
+            profit = _get(y, "profit", 0.0)
+            increase = _get(y, "increase", 0.0)
+            profit_sign = "+" if profit >= 0 else ""
+            inc_sign = "+" if increase >= 0 else ""
             yearly_items.append(
-                f"• **{y.year}년**:\n"
-                f"  - 기말 자산: {y.assets:,.0f}원 (전년비 {inc_sign}{y.increase:,.0f}원)\n"
-                f"  - 투자 수익: {profit_sign}{y.profit:,.0f}원 ({y.roi:+.1f}%)\n"
-                f"  - 순 투자금 추가액: {y.contribution:,.0f}원"
+                f"• **{_get(y, 'year', 0)}년**:\n"
+                f"  - 기말 자산: {_get(y, 'assets', 0.0):,.0f}원 (전년비 {inc_sign}{increase:,.0f}원)\n"
+                f"  - 투자 수익: {profit_sign}{profit:,.0f}원 ({_get(y, 'roi', 0.0):+.1f}%)\n"
+                f"  - 순 투자금 추가액: {_get(y, 'contribution', 0.0):,.0f}원"
             )
 
         yearly_section = "\n".join(yearly_items)
         return f"📅 **연도별 자산 및 투자 수익 현황**\n{yearly_section}"
 
     @staticmethod
-    def render_daily_stats(daily_resp: "DailyStatsResponse", days: int = 7) -> str:
+    def render_daily_stats(daily_resp: Any, days: int = 7) -> str:
         """일별 자산 스냅샷 통계를 마크다운 메시지로 렌더링합니다.
 
         Args:
-            daily_resp: 일별 자산 현황 통계 응답 모델 객체
+            daily_resp: 일별 자산 현황 통계 응답 모델 객체 또는 딕셔너리
             days: 최근 조회 영업일 수 (기본 7일)
 
         Returns:
             마크다운 포맷의 일별 통계 메시지 문자열
         """
-        stats = list(daily_resp.stats)
-        stats.sort(key=lambda x: x.date, reverse=True)
+        stats = list(_get(daily_resp, "stats", []))
+        stats.sort(key=lambda x: _get(x, "date", ""), reverse=True)
 
         if not stats:
             return "📈 일별 스냅샷 데이터가 없습니다."
@@ -247,20 +268,23 @@ class MessageRenderer:
 
         daily_items: list[str] = []
         for d in recent_daily:
+            date_val = str(_get(d, "date", ""))
             try:
-                dt = datetime.datetime.strptime(d.date, "%Y-%m-%d")
+                dt = datetime.datetime.strptime(date_val, "%Y-%m-%d")
                 weekday_map = ["월", "화", "수", "목", "금", "토", "일"]
                 weekday_str = weekday_map[dt.weekday()]
-                date_display = f"{d.date[5:]} ({weekday_str})"
+                date_display = f"{date_val[5:]} ({weekday_str})"
             except Exception:
-                date_display = d.date
+                date_display = date_val
 
-            profit_sign = "+" if d.profit >= 0 else ""
-            dep_str = f" | 입출금: {d.contribution:,.0f}원" if d.contribution != 0 else ""
+            profit = _get(d, "profit", 0.0)
+            contribution = _get(d, "contribution", 0.0)
+            profit_sign = "+" if profit >= 0 else ""
+            dep_str = f" | 입출금: {contribution:,.0f}원" if contribution != 0 else ""
 
             daily_items.append(
-                f"• {date_display}: 자산 {d.assets:,.0f}원 | "
-                f"수익 {profit_sign}{d.profit:,.0f}원 ({d.roi:+.2f}%){dep_str}"
+                f"• {date_display}: 자산 {_get(d, 'assets', 0.0):,.0f}원 | "
+                f"수익 {profit_sign}{profit:,.0f}원 ({_get(d, 'roi', 0.0):+.2f}%){dep_str}"
             )
 
         daily_section = "\n".join(daily_items)
@@ -325,9 +349,7 @@ class MessageRenderer:
     WEB_ASSETS_URL = "http://localhost:5173/assets"
 
     @classmethod
-    def _render_sync_result_body(
-        cls, result: "KiwoomSyncResponse | dict[str, Any]", header_title: str
-    ) -> str:
+    def _render_sync_result_body(cls, result: Any, header_title: str) -> str:
         """키움 동기화 결과 공통 본문을 마크다운 메시지로 렌더링합니다.
 
         Args:
@@ -394,9 +416,7 @@ class MessageRenderer:
         return "\n".join(lines)
 
     @classmethod
-    def render_kiwoom_sync(
-        cls, result: "KiwoomSyncResponse | dict[str, Any]", days: int = 7
-    ) -> str:
+    def render_kiwoom_sync(cls, result: Any, days: int = 7) -> str:
         """키움증권 거래내역 수동 동기화 결과를 마크다운 메시지로 렌더링합니다.
 
         Args:
@@ -410,9 +430,7 @@ class MessageRenderer:
         return cls._render_sync_result_body(result, title)
 
     @classmethod
-    def render_auto_sync_notification(
-        cls, result: "KiwoomSyncResponse | dict[str, Any]", market_name: str = ""
-    ) -> str:
+    def render_auto_sync_notification(cls, result: Any, market_name: str = "") -> str:
         """장 마감 자동 동기화 알림 메시지를 마크다운 형식으로 렌더링합니다.
 
         Args:
@@ -428,7 +446,7 @@ class MessageRenderer:
 
 
 
-def render_asset_summary(summary: "AssetSummaryResponse") -> str:
+def render_asset_summary(summary: Any) -> str:
     """MessageRenderer.render_asset_summary의 단축 편의 함수입니다.
 
     Args:
@@ -440,7 +458,7 @@ def render_asset_summary(summary: "AssetSummaryResponse") -> str:
     return MessageRenderer.render_asset_summary(summary)
 
 
-def render_asset_ratios(ratios: "AssetRatiosResponse") -> str:
+def render_asset_ratios(ratios: Any) -> str:
     """MessageRenderer.render_asset_ratios의 단축 편의 함수입니다.
 
     Args:
@@ -452,7 +470,7 @@ def render_asset_ratios(ratios: "AssetRatiosResponse") -> str:
     return MessageRenderer.render_asset_ratios(ratios)
 
 
-def render_transactions(tx_resp: "TransactionsResponse", limit: int = 5) -> str:
+def render_transactions(tx_resp: Any, limit: int = 5) -> str:
     """MessageRenderer.render_transactions의 단축 편의 함수입니다.
 
     Args:
@@ -465,7 +483,7 @@ def render_transactions(tx_resp: "TransactionsResponse", limit: int = 5) -> str:
     return MessageRenderer.render_transactions(tx_resp, limit=limit)
 
 
-def render_yearly_stats(yearly_resp: "YearlyStatsResponse") -> str:
+def render_yearly_stats(yearly_resp: Any) -> str:
     """MessageRenderer.render_yearly_stats의 단축 편의 함수입니다.
 
     Args:
@@ -477,7 +495,7 @@ def render_yearly_stats(yearly_resp: "YearlyStatsResponse") -> str:
     return MessageRenderer.render_yearly_stats(yearly_resp)
 
 
-def render_daily_stats(daily_resp: "DailyStatsResponse", days: int = 7) -> str:
+def render_daily_stats(daily_resp: Any, days: int = 7) -> str:
     """MessageRenderer.render_daily_stats의 단축 편의 함수입니다.
 
     Args:
@@ -490,9 +508,7 @@ def render_daily_stats(daily_resp: "DailyStatsResponse", days: int = 7) -> str:
     return MessageRenderer.render_daily_stats(daily_resp, days=days)
 
 
-def render_kiwoom_sync(
-    result: "KiwoomSyncResponse | dict[str, Any]", days: int = 7
-) -> str:
+def render_kiwoom_sync(result: Any, days: int = 7) -> str:
     """MessageRenderer.render_kiwoom_sync의 단축 편의 함수입니다.
 
     Args:
@@ -505,9 +521,7 @@ def render_kiwoom_sync(
     return MessageRenderer.render_kiwoom_sync(result, days=days)
 
 
-def render_auto_sync_notification(
-    result: "KiwoomSyncResponse | dict[str, Any]", market_name: str = ""
-) -> str:
+def render_auto_sync_notification(result: Any, market_name: str = "") -> str:
     """MessageRenderer.render_auto_sync_notification의 단축 편의 함수입니다.
 
     Args:

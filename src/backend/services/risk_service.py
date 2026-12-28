@@ -496,3 +496,30 @@ class RiskService:
             "covariance_matrix": [[round(float(v), 6) for v in row] for row in cov_psd.tolist()],
             "drawdown_comparison": drawdown_payload,
         }
+
+
+def summarize_volatility_diagnosis(
+    raw: Dict[str, Any],
+    period: str = "1Y",
+    top_n: int = 5,
+) -> Dict[str, Any]:
+    """변동성 진단 원본에서 대용량 행렬·시계열을 제외하고 상위 N개 위험 기여도 중심으로 요약합니다.
+
+    Args:
+        raw: ``RiskService.get_volatility_diagnosis`` 반환 딕셔너리
+        period: 조회 기간 라벨 (기본 ``"1Y"``)
+        top_n: 반환할 위험 기여도 상위 종목 수 (최소 1, 기본 5)
+
+    Returns:
+        ``covariance_matrix``와 ``drawdown_comparison``을 제외한 요약 딕셔너리
+    """
+    safe_top_n = max(1, int(top_n))
+    return {
+        "period": raw.get("period", period),
+        "as_of_date": raw.get("as_of_date"),
+        "total_valuation_krw": raw.get("total_valuation_krw", 0.0),
+        "portfolio": raw.get("portfolio") or {},
+        "benchmarks": raw.get("benchmarks") or {},
+        "top_risk_contributors": (raw.get("top_risk_contributors") or [])[:safe_top_n],
+        "assets": raw.get("assets") or [],
+    }

@@ -2,12 +2,14 @@
 """텔레그램 /daily 명령어 핸들러 모듈입니다."""
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
-from src.asset_query import AssetQueryPort
+from sqlalchemy.orm import Session
 
-from ...adapters.asset_query import InProcessAssetQueryAdapter
+from ...database import SessionLocal
+from ...services.dashboard_service import DashboardService, serialize_daily_stats
 from ..renderer import render_daily_stats
+from ..session import open_session
 
 if TYPE_CHECKING:
     from ..client import TelegramClient
@@ -19,7 +21,7 @@ async def handle_daily(
     client: "TelegramClient",
     chat_id: int,
     text: str = "",
-    query_port: AssetQueryPort | None = None,
+    session_factory: Callable[[], Session] = SessionLocal,
 ) -> None:
     """일별 자산 스냅샷 통계를 조회하여 모바일 최적화 마크다운으로 전송합니다.
 
@@ -31,7 +33,7 @@ async def handle_daily(
         client: 텔레그램 API 클라이언트 인스턴스
         chat_id: 대상 대화방 또는 사용자 ID
         text: 사용자가 입력한 원본 명령어 텍스트 (예: '/daily 10')
-        query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
+        session_factory: SQLAlchemy 세션 생성 팩토리 (기본값: SessionLocal)
     """
     tokens = text.strip().split()
     days = 7
@@ -44,9 +46,10 @@ async def handle_daily(
             pass
 
     await client.send_chat_action(chat_id, "typing")
-    port = query_port or InProcessAssetQueryAdapter()
     try:
-        daily_resp = await port.get_daily_stats(all_data=True)
+        with open_session(session_factory) as db:
+            raw_stats = DashboardService(db).get_daily_stats(all_data=True)
+            daily_resp = {"stats": serialize_daily_stats(raw_stats)}
         final_msg = render_daily_stats(daily_resp, days=days)
         await client.send_message(chat_id, final_msg)
     except Exception as exc:

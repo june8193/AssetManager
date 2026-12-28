@@ -2,12 +2,15 @@
 """텔레그램 /ratio 명령어 핸들러 모듈입니다."""
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
-from src.asset_query import AssetQueryPort
+from sqlalchemy.orm import Session
 
-from ...adapters.asset_query import InProcessAssetQueryAdapter
+from ...database import SessionLocal
+from ...market import MarketDataProvider, create_default_market_provider
+from ...services.ratio_service import RatioService, serialize_asset_ratios
 from ..renderer import render_asset_ratios
+from ..session import open_session
 
 if TYPE_CHECKING:
     from ..client import TelegramClient
@@ -19,7 +22,8 @@ async def handle_ratio(
     client: "TelegramClient",
     chat_id: int,
     text: str = "",
-    query_port: AssetQueryPort | None = None,
+    session_factory: Callable[[], Session] = SessionLocal,
+    provider_factory: Callable[[Session], MarketDataProvider] = create_default_market_provider,
 ) -> None:
     """자산군별 비중 및 리밸런싱 정보를 조회하여 모바일 최적화 마크다운으로 전송합니다.
 
@@ -29,13 +33,15 @@ async def handle_ratio(
         client: 텔레그램 API 클라이언트 인스턴스
         chat_id: 대상 대화방 또는 사용자 ID
         text: 사용자가 입력한 원본 명령어 텍스트
-        query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
+        session_factory: SQLAlchemy 세션 생성 팩토리 (기본값: SessionLocal)
+        provider_factory: 세션 스코프 MarketDataProvider 생성 팩토리
     """
     await client.send_chat_action(chat_id, "typing")
-    port = query_port or InProcessAssetQueryAdapter()
     try:
-        ratios = await port.get_asset_ratios()
-        final_msg = render_asset_ratios(ratios)
+        with open_session(session_factory) as db:
+            provider = provider_factory(db)
+            ratios = await RatioService(db, provider=provider).calculate_rebalancing(0.0)
+        final_msg = render_asset_ratios(serialize_asset_ratios(ratios))
         await client.send_message(chat_id, final_msg)
     except Exception as exc:
         logger.exception(f"자산 비중 조회 CLI 오류: {exc}")

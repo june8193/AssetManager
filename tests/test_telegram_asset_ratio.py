@@ -279,26 +279,36 @@ def test_render_asset_ratios_formatting():
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_handle_asset_command_success():
+async def test_handle_asset_command_success(monkeypatch):
     """/asset 명령어 수신 시 Typing 액션 후 자산 요약 마크다운을 전송하는지 검증합니다."""
+    from src.backend.services.dashboard_service import DashboardService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=123)
 
-    summary_model = AssetSummaryResponse(
-        total_valuation_krw=100000000.0,
-        total_principal=80000000.0,
-        total_profit=20000000.0,
-        cumulative_roi=25.0,
-        contribution_ratio=80.0,
-        profit_ratio=20.0,
-        exchange_rate={"rate": 1300.0, "date": "2026-09-12"},
-        latest_price_date="2026-09-12",
-    )
+    summary_data = {
+        "total_valuation_krw": 100000000.0,
+        "total_principal": 80000000.0,
+        "total_profit": 20000000.0,
+        "cumulative_roi": 25.0,
+        "contribution_ratio": 80.0,
+        "profit_ratio": 20.0,
+        "exchange_rate": {"rate": 1300.0, "date": "2026-09-12"},
+        "latest_price_date": "2026-09-12",
+    }
 
-    mock_port = MagicMock()
-    mock_port.get_asset_summary = AsyncMock(return_value=summary_model)
-    await handle_asset(mock_client, chat_id=12345, text="/asset", query_port=mock_port)
+    async def _fake_summary(_self, force_update=False):
+        return summary_data
+
+    monkeypatch.setattr(DashboardService, "get_dashboard_summary", _fake_summary)
+    await handle_asset(
+        mock_client,
+        chat_id=12345,
+        text="/asset",
+        session_factory=lambda: MagicMock(),
+        provider_factory=lambda _db: MagicMock(),
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
     mock_client.send_message.assert_awaited_once()
@@ -309,15 +319,25 @@ async def test_handle_asset_command_success():
 
 
 @pytest.mark.asyncio
-async def test_handle_asset_command_error_friendly_message():
-    """/asset 명령어 처리 중 API 에러 발생 시 사용자 친화적인 에러 메시지를 응답하는지 검증합니다."""
+async def test_handle_asset_command_error_friendly_message(monkeypatch):
+    """/asset 명령어 처리 중 도메인 에러 발생 시 사용자 친화적인 에러 메시지를 응답하는지 검증합니다."""
+    from src.backend.services.dashboard_service import DashboardService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=124)
 
-    mock_port = MagicMock()
-    mock_port.get_asset_summary = AsyncMock(side_effect=AssetClientError("서버 응답 오류 (500)"))
-    await handle_asset(mock_client, chat_id=12345, text="/asset", query_port=mock_port)
+    async def _fail_summary(_self, force_update=False):
+        raise RuntimeError("서버 응답 오류 (500)")
+
+    monkeypatch.setattr(DashboardService, "get_dashboard_summary", _fail_summary)
+    await handle_asset(
+        mock_client,
+        chat_id=12345,
+        text="/asset",
+        session_factory=lambda: MagicMock(),
+        provider_factory=lambda _db: MagicMock(),
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
     mock_client.send_message.assert_awaited_once()
@@ -327,23 +347,33 @@ async def test_handle_asset_command_error_friendly_message():
 
 
 @pytest.mark.asyncio
-async def test_handle_ratio_command_success():
+async def test_handle_ratio_command_success(monkeypatch):
     """/ratio 명령어 수신 시 Typing 액션 후 비중/리밸런싱 마크다운을 전송하는지 검증합니다."""
+    from src.backend.services.ratio_service import RatioService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=125)
 
-    ratio_model = AssetRatiosResponse(
-        total_valuation=100000000.0,
-        total_target=100000000.0,
-        additional_cash=0.0,
-        major_results=[],
-        sub_results=[],
-    )
+    ratio_data = {
+        "total_valuation": 100000000.0,
+        "total_target": 100000000.0,
+        "additional_cash": 0.0,
+        "major_results": [],
+        "sub_results": [],
+    }
 
-    mock_port = MagicMock()
-    mock_port.get_asset_ratios = AsyncMock(return_value=ratio_model)
-    await handle_ratio(mock_client, chat_id=12345, text="/ratio", query_port=mock_port)
+    async def _fake_rebalancing(_self, additional_cash=0.0):
+        return ratio_data
+
+    monkeypatch.setattr(RatioService, "calculate_rebalancing", _fake_rebalancing)
+    await handle_ratio(
+        mock_client,
+        chat_id=12345,
+        text="/ratio",
+        session_factory=lambda: MagicMock(),
+        provider_factory=lambda _db: MagicMock(),
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
     mock_client.send_message.assert_awaited_once()
@@ -353,15 +383,25 @@ async def test_handle_ratio_command_success():
 
 
 @pytest.mark.asyncio
-async def test_handle_ratio_command_error_friendly_message():
-    """/ratio 명령어 처리 중 API 에러 발생 시 사용자 친화적인 에러 메시지를 응답하는지 검증합니다."""
+async def test_handle_ratio_command_error_friendly_message(monkeypatch):
+    """/ratio 명령어 처리 중 도메인 에러 발생 시 사용자 친화적인 에러 메시지를 응답하는지 검증합니다."""
+    from src.backend.services.ratio_service import RatioService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=126)
 
-    mock_port = MagicMock()
-    mock_port.get_asset_ratios = AsyncMock(side_effect=AssetClientError("네트워크 단절"))
-    await handle_ratio(mock_client, chat_id=12345, text="/ratio", query_port=mock_port)
+    async def _fail_rebalancing(_self, additional_cash=0.0):
+        raise RuntimeError("네트워크 단절")
+
+    monkeypatch.setattr(RatioService, "calculate_rebalancing", _fail_rebalancing)
+    await handle_ratio(
+        mock_client,
+        chat_id=12345,
+        text="/ratio",
+        session_factory=lambda: MagicMock(),
+        provider_factory=lambda _db: MagicMock(),
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
     mock_client.send_message.assert_awaited_once()
@@ -375,8 +415,10 @@ async def test_handle_ratio_command_error_friendly_message():
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_bot_routes_asset_command_with_mention():
+async def test_bot_routes_asset_command_with_mention(monkeypatch):
     """TelegramBot이 /asset@MyBot 형태의 멘션 명령어를 정상 라우팅하는지 검증합니다."""
+    from src.backend.services.dashboard_service import DashboardService
+
     tg_config = TelegramConfig(
         bot_token="test_token",
         allowed_user_ids=[12345],
@@ -399,20 +441,27 @@ async def test_bot_routes_asset_command_with_mention():
         ]
     )
 
-    summary_model = AssetSummaryResponse(
-        total_valuation_krw=50000000.0,
-        total_principal=40000000.0,
-        total_profit=10000000.0,
-        cumulative_roi=25.0,
-        contribution_ratio=80.0,
-        profit_ratio=20.0,
-        exchange_rate={"rate": 1300.0, "date": "2026-09-12"},
-        latest_price_date="2026-09-12",
-    )
+    summary_data = {
+        "total_valuation_krw": 50000000.0,
+        "total_principal": 40000000.0,
+        "total_profit": 10000000.0,
+        "cumulative_roi": 25.0,
+        "contribution_ratio": 80.0,
+        "profit_ratio": 20.0,
+        "exchange_rate": {"rate": 1300.0, "date": "2026-09-12"},
+        "latest_price_date": "2026-09-12",
+    }
 
-    mock_port = MagicMock()
-    mock_port.get_asset_summary = AsyncMock(return_value=summary_model)
-    bot = TelegramBot(config=tg_config, client=mock_client, query_port=mock_port)
+    async def _fake_summary(_self, force_update=False):
+        return summary_data
+
+    monkeypatch.setattr(DashboardService, "get_dashboard_summary", _fake_summary)
+    bot = TelegramBot(
+        config=tg_config,
+        client=mock_client,
+        session_factory=lambda: MagicMock(),
+        provider_factory=lambda _db: MagicMock(),
+    )
     next_offset = await bot.poll_once(offset=600)
 
     assert next_offset == 602

@@ -219,32 +219,38 @@ def test_render_auto_sync_notification_with_market_name():
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_handle_sync_default_days():
+async def test_handle_sync_default_days(monkeypatch):
     """기본 /sync 입력 시 7일 동기화가 호출되고 렌더링 결과가 전송되는지 검증합니다."""
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
+
     mock_client = AsyncMock(spec=TelegramClient)
-    mock_sync_result = KiwoomSyncResponse(
-        status="success",
-        success_count=1,
-        pending_count=0,
-        synced_transactions=[
-            KiwoomSyncTransactionItem(
-                type="BUY",
-                asset_name="삼성전자",
-                quantity=1.0,
-                price=70000.0,
-                total_amount=700000.0,
-                currency="KRW",
-            )
-        ],
+    recorded_days: list[int] = []
+
+    async def _fake_sync(_self, _db, days=7):
+        recorded_days.append(days)
+        return {
+            "status": "success",
+            "success_count": 1,
+            "pending_count": 0,
+            "synced_transactions": [
+                {
+                    "type": "BUY",
+                    "asset_name": "삼성전자",
+                    "quantity": 1.0,
+                    "price": 70000.0,
+                    "total_amount": 700000.0,
+                    "currency": "KRW",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fake_sync)
+    await handle_sync(
+        mock_client, chat_id=12345, text="/sync", session_factory=lambda: MagicMock()
     )
 
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_sync_result)
-
-    await handle_sync(mock_client, chat_id=12345, text="/sync", query_port=mock_port)
-
     mock_client.send_chat_action.assert_called_once_with(12345, "typing")
-    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=7)
+    assert recorded_days == [7]
     mock_client.send_message.assert_called_once()
     sent_text = mock_client.send_message.call_args[0][1]
     assert "키움증권 거래내역 동기화 결과 (최근 7일)" in sent_text
@@ -252,36 +258,44 @@ async def test_handle_sync_default_days():
 
 
 @pytest.mark.asyncio
-async def test_handle_sync_custom_days_and_invalid_param_fallback():
+async def test_handle_sync_custom_days_and_invalid_param_fallback(monkeypatch):
     """커스텀 일수(/sync 3) 및 잘못된 파라미터(/sync abc, /sync -5) 전달 시의 동작을 검증합니다."""
-    mock_client = AsyncMock(spec=TelegramClient)
-    mock_sync_result = KiwoomSyncResponse(status="success", success_count=0, pending_count=0)
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
 
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_sync_result)
+    mock_client = AsyncMock(spec=TelegramClient)
+    recorded_days: list[int] = []
+
+    async def _fake_sync(_self, _db, days=7):
+        recorded_days.append(days)
+        return {"status": "success", "success_count": 0, "pending_count": 0}
+
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fake_sync)
+    sf = lambda: MagicMock()
 
     # 1. 커스텀 일수: 3일
-    await handle_sync(mock_client, chat_id=12345, text="/sync 3", query_port=mock_port)
-    mock_port.sync_kiwoom_transactions.assert_called_with(days=3)
-
+    await handle_sync(mock_client, chat_id=12345, text="/sync 3", session_factory=sf)
     # 2. 문자가 들어온 경우 -> 기본값 7일 대체
-    await handle_sync(mock_client, chat_id=12345, text="/sync invalid", query_port=mock_port)
-    mock_port.sync_kiwoom_transactions.assert_called_with(days=7)
-
+    await handle_sync(mock_client, chat_id=12345, text="/sync invalid", session_factory=sf)
     # 3. 0 이하가 들어온 경우 -> 기본값 7일 대체
-    await handle_sync(mock_client, chat_id=12345, text="/sync 0", query_port=mock_port)
-    mock_port.sync_kiwoom_transactions.assert_called_with(days=7)
+    await handle_sync(mock_client, chat_id=12345, text="/sync 0", session_factory=sf)
+
+    assert recorded_days == [3, 7, 7]
 
 
 @pytest.mark.asyncio
-async def test_handle_sync_error_handling():
-    """동기화 API 실패 시 사용자에게 친절한 에러 메시지가 전송되는지 검증합니다."""
+async def test_handle_sync_error_handling(monkeypatch):
+    """동기화 도메인 실패 시 사용자에게 친절한 에러 메시지가 전송되는지 검증합니다."""
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
+
     mock_client = AsyncMock(spec=TelegramClient)
 
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(side_effect=Exception("API Connection Timeout"))
+    async def _fail_sync(_self, _db, days=7):
+        raise Exception("API Connection Timeout")
 
-    await handle_sync(mock_client, chat_id=12345, text="/sync", query_port=mock_port)
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fail_sync)
+    await handle_sync(
+        mock_client, chat_id=12345, text="/sync", session_factory=lambda: MagicMock()
+    )
 
     mock_client.send_message.assert_called_once()
     sent_text = mock_client.send_message.call_args[0][1]
@@ -290,20 +304,29 @@ async def test_handle_sync_error_handling():
 
 
 @pytest.mark.asyncio
-async def test_bot_routes_sync_command():
+async def test_bot_routes_sync_command(monkeypatch):
     """CLICommandHandler가 /sync 명령어를 올바르게 라우팅하는지 검증합니다."""
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
+
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[12345])
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(
-        return_value=KiwoomSyncResponse(status="success", success_count=0)
+    recorded_days: list[int] = []
+
+    async def _fake_sync(_self, _db, days=7):
+        recorded_days.append(days)
+        return {"status": "success", "success_count": 0}
+
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fake_sync)
+    handler = CLICommandHandler(
+        client=mock_client,
+        config=config,
+        session_factory=lambda: MagicMock(),
     )
-    handler = CLICommandHandler(client=mock_client, config=config, query_port=mock_port)
 
     assert "/sync" in handler.handlers
 
     await handler.process_cli_command(12345, "/sync 5")
-    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=5)
+    assert recorded_days == [5]
 
 
 # ============================================================================
@@ -383,35 +406,42 @@ def test_market_close_scheduler_deduplication():
 
 
 @pytest.mark.asyncio
-async def test_market_close_scheduler_executes_and_notifies_when_has_changes():
+async def test_market_close_scheduler_executes_and_notifies_when_has_changes(monkeypatch):
     """신규 거래가 있거나 미등록 종목이 있을 때 모든 allowed_user_ids에게 알림이 발송되는지 검증합니다."""
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
+
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[111, 222])
-    scheduler = MarketCloseScheduler(client=mock_client, config=config)
+    recorded_days: list[int] = []
 
-    mock_resp = KiwoomSyncResponse(
-        status="success",
-        success_count=1,
-        pending_count=0,
-        synced_transactions=[
-            KiwoomSyncTransactionItem(
-                type="BUY",
-                asset_name="현대차",
-                quantity=3.0,
-                price=200000.0,
-                total_amount=600000.0,
-                currency="KRW",
-            )
-        ],
+    async def _fake_sync(_self, _db, days=7):
+        recorded_days.append(days)
+        return {
+            "status": "success",
+            "success_count": 1,
+            "pending_count": 0,
+            "synced_transactions": [
+                {
+                    "type": "BUY",
+                    "asset_name": "현대차",
+                    "quantity": 3.0,
+                    "price": 200000.0,
+                    "total_amount": 600000.0,
+                    "currency": "KRW",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fake_sync)
+    scheduler = MarketCloseScheduler(
+        client=mock_client,
+        config=config,
+        session_factory=lambda: MagicMock(),
     )
-
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_resp)
-    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
 
     await scheduler._execute_auto_sync("국내장 마감")
 
-    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=1)
+    assert recorded_days == [1]
     # 허가된 두 사용자(111, 222)에게 모두 메시지 전송
     assert mock_client.send_message.call_count == 2
     calls = [c[0] for c in mock_client.send_message.call_args_list]
@@ -422,56 +452,70 @@ async def test_market_close_scheduler_executes_and_notifies_when_has_changes():
 
 
 @pytest.mark.asyncio
-async def test_market_close_scheduler_skips_when_no_changes():
+async def test_market_close_scheduler_skips_when_no_changes(monkeypatch):
     """신규 거래 및 미등록 종목이 모두 없을 때 텔레그램 메시지 발송이 생략되는지 검증합니다."""
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
+
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[111, 222])
+    recorded_days: list[int] = []
 
-    mock_resp = KiwoomSyncResponse(
-        status="success",
-        success_count=0,
-        pending_count=0,
-        synced_transactions=[],
-        unregistered_assets=[],
+    async def _fake_sync(_self, _db, days=7):
+        recorded_days.append(days)
+        return {
+            "status": "success",
+            "success_count": 0,
+            "pending_count": 0,
+            "synced_transactions": [],
+            "unregistered_assets": [],
+        }
+
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fake_sync)
+    scheduler = MarketCloseScheduler(
+        client=mock_client,
+        config=config,
+        session_factory=lambda: MagicMock(),
     )
-
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_resp)
-    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
 
     await scheduler._execute_auto_sync("미국장 마감")
 
-    mock_port.sync_kiwoom_transactions.assert_called_once_with(days=1)
+    assert recorded_days == [1]
     # 발송 생략 검증
     mock_client.send_message.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_market_close_scheduler_notifies_when_unregistered_assets_exist():
+async def test_market_close_scheduler_notifies_when_unregistered_assets_exist(monkeypatch):
     """신규 저장은 0건이지만 미등록 종목이 감지된 경우 사용자에게 알림이 발송되는지 검증합니다."""
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
+
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[111])
 
-    mock_resp = KiwoomSyncResponse(
-        status="success",
-        success_count=0,
-        pending_count=1,
-        unregistered_assets=[
-            KiwoomUnregisteredAssetItem(
-                ticker="NVDA",
-                name="Nvidia",
-                type="BUY",
-                quantity=1.0,
-                price=120.0,
-                total_amount=120.0,
-                currency="USD",
-            )
-        ],
-    )
+    async def _fake_sync(_self, _db, days=7):
+        return {
+            "status": "success",
+            "success_count": 0,
+            "pending_count": 1,
+            "unregistered_assets": [
+                {
+                    "ticker": "NVDA",
+                    "name": "Nvidia",
+                    "type": "BUY",
+                    "quantity": 1.0,
+                    "price": 120.0,
+                    "total_amount": 120.0,
+                    "currency": "USD",
+                }
+            ],
+        }
 
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(return_value=mock_resp)
-    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fake_sync)
+    scheduler = MarketCloseScheduler(
+        client=mock_client,
+        config=config,
+        session_factory=lambda: MagicMock(),
+    )
 
     await scheduler._execute_auto_sync("미국장 마감")
 
@@ -481,13 +525,22 @@ async def test_market_close_scheduler_notifies_when_unregistered_assets_exist():
 
 
 @pytest.mark.asyncio
-async def test_market_close_scheduler_error_handling():
+async def test_market_close_scheduler_error_handling(monkeypatch):
     """자동 동기화 중 예외 발생 시 허가된 사용자들에게 에러 알림이 전송되는지 검증합니다."""
+    from src.backend.services.kiwoom_sync_service import KiwoomTransactionService
+
     mock_client = AsyncMock(spec=TelegramClient)
     config = TelegramConfig(bot_token="TEST", allowed_user_ids=[111])
-    mock_port = MagicMock()
-    mock_port.sync_kiwoom_transactions = AsyncMock(side_effect=Exception("Kiwoom Open API Network Down"))
-    scheduler = MarketCloseScheduler(client=mock_client, config=config, query_port=mock_port)
+
+    async def _fail_sync(_self, _db, days=7):
+        raise Exception("Kiwoom Open API Network Down")
+
+    monkeypatch.setattr(KiwoomTransactionService, "sync_transactions", _fail_sync)
+    scheduler = MarketCloseScheduler(
+        client=mock_client,
+        config=config,
+        session_factory=lambda: MagicMock(),
+    )
 
     await scheduler._execute_auto_sync("국내장 마감")
 

@@ -216,3 +216,48 @@ class RatioService:
                 self.db.delete(target)
         
         self.db.commit()
+
+
+def serialize_asset_ratios(data: Dict[str, Any]) -> Dict[str, Any]:
+    """리밸런싱 비중 결과를 MCP·텔레그램 공용 스키마로 정규화합니다.
+
+    대분류 항목(``major_results``)에도 ``parent_category: None`` 키를 보장해
+    기존 응답 스키마 계약을 유지합니다.
+
+    Args:
+        data: ``RatioService.calculate_rebalancing`` 반환 딕셔너리
+
+    Returns:
+        정규화된 자산 비중 및 리밸런싱 딕셔너리
+    """
+    major_results = [
+        {
+            "category": item.get("category", "미분류"),
+            "parent_category": None,
+            "current_amt": float(item.get("current_amt", 0.0) or 0.0),
+            "current_ratio": float(item.get("current_ratio", 0.0) or 0.0),
+            "target_percentage": float(item.get("target_percentage", 0.0) or 0.0),
+            "target_amt": float(item.get("target_amt", 0.0) or 0.0),
+            "diff_amt": float(item.get("diff_amt", 0.0) or 0.0),
+        }
+        for item in data.get("major_results", [])
+    ]
+    sub_results = [
+        {
+            "category": item.get("category", "미분류"),
+            "parent_category": item.get("parent_category"),
+            "current_amt": float(item.get("current_amt", 0.0) or 0.0),
+            "current_ratio": float(item.get("current_ratio", 0.0) or 0.0),
+            "target_percentage": float(item.get("target_percentage", 0.0) or 0.0),
+            "target_amt": float(item.get("target_amt", 0.0) or 0.0),
+            "diff_amt": float(item.get("diff_amt", 0.0) or 0.0),
+        }
+        for item in data.get("sub_results", [])
+    ]
+    return {
+        "total_valuation": float(data.get("total_valuation", 0.0) or 0.0),
+        "total_target": float(data.get("total_target", 0.0) or 0.0),
+        "additional_cash": float(data.get("additional_cash", 0.0) or 0.0),
+        "major_results": major_results,
+        "sub_results": sub_results,
+    }

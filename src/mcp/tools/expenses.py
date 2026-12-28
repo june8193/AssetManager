@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """지출(Expense) 내역, 카테고리 및 통계 조회를 위한 MCP 도구 모듈입니다.
-백엔드 API 서버의 지출 관련 엔드포인트를 호출하여 데이터를 제공합니다.
+백엔드 지출 도메인 모듈(expense_service)을 직접 호출하여 데이터를 제공합니다.
 """
 
 from typing import Any, Dict, Optional
-from src.mcp.client import get_query_adapter
+
+from src.backend.schemas.expense import ExpenseCategoryResponse
+from src.backend.services import expense_service
+from src.mcp.client import open_db_session
 
 
 async def get_expense_categories() -> Dict[str, Any]:
@@ -16,8 +19,13 @@ async def get_expense_categories() -> Dict[str, Any]:
         Dict[str, Any]: 카테고리 목록({"categories": [...]}) 또는 오류 메시지({"error": ...}).
     """
     try:
-        categories = await get_query_adapter().get_expense_categories()
-        return {"categories": categories}
+        with open_db_session() as db:
+            cats = expense_service.list_expense_categories(db)
+            categories = [
+                ExpenseCategoryResponse.model_validate(c).model_dump(mode="json")
+                for c in cats
+            ]
+            return {"categories": categories}
     except Exception as e:
         return {"error": f"지출 카테고리 목록 조회 중 오류 발생: {str(e)}"}
 
@@ -40,12 +48,15 @@ async def get_expense_summary(
         Dict[str, Any]: 지출 통계 집계 데이터(총액, 월별 추이, 카테고리/결제수단 비중 등) 또는 오류 메시지({"error": ...}).
     """
     try:
-        return await get_query_adapter().get_expense_summary(
-            year_month=year_month,
-            start_month=start_month,
-            end_month=end_month,
-            owner=owner,
-        )
+        with open_db_session() as db:
+            stats = expense_service.get_expense_stats(
+                db,
+                year_month=year_month,
+                start_month=start_month,
+                end_month=end_month,
+                owner=owner,
+            )
+            return stats.model_dump(mode="json")
     except Exception as e:
         return {"error": f"지출 종합 통계 조회 중 오류 발생: {str(e)}"}
 
@@ -80,17 +91,19 @@ async def get_expenses(
         Dict[str, Any]: 지출 거래 목록({"total_count": int, "expenses": List[Dict]}) 또는 오류 메시지({"error": str}).
     """
     try:
-        return await get_query_adapter().get_expenses(
-            year_month=year_month,
-            start_month=start_month,
-            end_month=end_month,
-            owner=owner,
-            category_name=category_name,
-            category_id=category_id,
-            search=search,
-            limit=limit,
-            offset=offset,
-        )
+        with open_db_session() as db:
+            result = expense_service.list_expenses(
+                db,
+                year_month=year_month,
+                start_month=start_month,
+                end_month=end_month,
+                owner=owner,
+                category_name=category_name,
+                category_id=category_id,
+                search=search,
+                limit=limit,
+                offset=offset,
+            )
+            return result.model_dump(mode="json")
     except Exception as e:
         return {"error": f"지출 내역 목록 조회 중 오류 발생: {str(e)}"}
-

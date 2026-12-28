@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
 """관심종목, 시장 지수 및 개별 주식의 가격 조회/동기화를 위한 MCP 도구 함수 모음입니다.
-백엔드 API 서버를 호출하여 데이터를 가져옵니다.
+백엔드 도메인 모듈을 직접 호출하여 데이터를 제공합니다.
 """
 
+import datetime
 from typing import Optional
-from src.mcp.client import get_query_adapter
+
+from src.backend.services import market_query_service, watchlist_service
+from src.backend.services.stock_price_service import fetch_stock_prices_with_metadata
+from src.mcp.client import open_market_session, parse_optional_iso_date
 
 
 async def get_watchlist_prices(country: str = "KR") -> dict:
@@ -17,8 +21,12 @@ async def get_watchlist_prices(country: str = "KR") -> dict:
         dict: 관심종목 시세 목록
     """
     try:
-        resp = await get_query_adapter().get_watchlist_prices(country=country)
-        return resp.model_dump()
+        upper_country = country.upper()
+        with open_market_session() as (db, provider):
+            prices = await watchlist_service.get_watchlist_prices(
+                db, provider, country=upper_country
+            )
+            return {"country": upper_country, "prices": prices}
     except Exception as e:
         return {"error": f"관심종목 시세 조회 중 오류 발생: {str(e)}"}
 
@@ -26,7 +34,7 @@ async def get_watchlist_prices(country: str = "KR") -> dict:
 async def get_market_history(
     tickers: str,
     start_date: Optional[str] = None,
-    end_date: Optional[str] = None
+    end_date: Optional[str] = None,
 ) -> dict:
     """KOSPI, KOSDAQ, S&P 500, NASDAQ 등 특정 시장 지수들의 역사적 시계열 가격을 조회합니다.
 
@@ -39,15 +47,14 @@ async def get_market_history(
         dict: 티커별 일자별 지수 데이터 매핑 결과
     """
     try:
-        results = await get_query_adapter().get_market_history(
-            tickers=tickers,
-            start_date=start_date,
-            end_date=end_date,
-        )
-        return {
-            ticker: [item.model_dump() for item in items]
-            for ticker, items in results.items()
-        }
+        with open_market_session() as (db, provider):
+            return await market_query_service.get_market_history(
+                db,
+                provider,
+                tickers=tickers,
+                start_date=start_date,
+                end_date=end_date,
+            )
     except Exception as e:
         return {"error": f"지수 이력 조회 중 오류 발생: {str(e)}"}
 
@@ -55,7 +62,7 @@ async def get_market_history(
 async def get_stock_history(
     ticker: str,
     start_date: str,
-    end_date: Optional[str] = None
+    end_date: Optional[str] = None,
 ) -> dict:
     """특정 개별 주식(국내/미국)의 역사적 및 실시간 가격 이력을 조회합니다.
 
@@ -68,12 +75,21 @@ async def get_stock_history(
         dict: 일자 정렬된 주가 및 종목 정보
     """
     try:
-        result = await get_query_adapter().get_stock_prices(
-            ticker=ticker,
-            start_date=start_date,
-            end_date=end_date,
-        )
-        return result.model_dump()
+        start_dt = parse_optional_iso_date(start_date)
+        if start_dt is None:
+            raise ValueError("start_date 형식이 올바르지 않습니다 (YYYY-MM-DD).")
+        end_dt = parse_optional_iso_date(end_date) or datetime.date.today()
+        if start_dt > end_dt:
+            raise ValueError("start_date가 end_date보다 늦을 수 없습니다.")
+
+        with open_market_session() as (db, provider):
+            return await fetch_stock_prices_with_metadata(
+                db=db,
+                provider=provider,
+                ticker=ticker,
+                start_date=start_dt,
+                end_date=end_dt,
+            )
     except Exception as e:
         return {"error": f"개별 주가 조회 중 오류 발생: {str(e)}"}
 
@@ -85,14 +101,15 @@ async def refresh_market_prices() -> dict:
         dict: 시세 최신화 결과 메시지
     """
     try:
-        return await get_query_adapter().refresh_market_prices()
+        with open_market_session() as (_db, provider):
+            return await market_query_service.manual_refresh_cooldown.refresh(provider)
     except Exception as e:
         return {"status": "error", "message": f"수동 시세 최신화 중 오류 발생: {str(e)}"}
 
 
 async def check_market_holiday(
     date: Optional[str] = None,
-    country: str = "KR"
+    country: str = "KR",
 ) -> dict:
     """특정 날짜의 특정 국가 시장 휴장일 여부를 조회합니다.
 
@@ -104,11 +121,9 @@ async def check_market_holiday(
         dict: 시장 휴장일 판정 정보
     """
     try:
-        result = await get_query_adapter().check_market_holiday(
-            date_str=date or "",
+        return market_query_service.check_market_holiday(
+            date_str=date or None,
             country=country,
         )
-        return result.model_dump()
     except Exception as e:
         return {"error": f"휴장일 조회 중 오류 발생: {str(e)}"}
-

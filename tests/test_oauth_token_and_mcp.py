@@ -12,7 +12,7 @@ from src.backend.config import AuthConfig
 from src.backend.main import app
 from src.backend.market import get_market_provider
 from src.backend.models import OAuthAuthorizationCode, OAuthConnection, OAuthToken, utc_now_naive
-from src.backend.routers import system as system_router
+from src.backend.services import system_inspection_service
 from src.backend.services.auth_service import get_auth_settings
 from src.backend.services.rate_limiter import SlidingWindowRateLimiter, get_oauth_rate_limiter
 from src.backend.services.oauth_service import (
@@ -533,8 +533,8 @@ def test_mcp_dual_auth_www_authenticate_and_realtime_role_inheritance(
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     (log_dir / "pm2-err.log").write_text("2026-12-21 [ERROR] Test log\n", encoding="utf-8")
-    monkeypatch.setattr(system_router, "LOGS_DIR", log_dir)
-    monkeypatch.setattr(system_router, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
+    monkeypatch.setattr(system_inspection_service, "LOGS_DIR", log_dir)
+    monkeypatch.setattr(system_inspection_service, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
 
     current_cfg = _build_auth_config()
     app.dependency_overrides[get_auth_settings] = lambda: current_cfg

@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """벤치마크 다기간 성과 및 보유 종목 손익 기여도(Attribution) 조회를 위한 MCP 도구 함수 모음입니다.
-백엔드 API 서버를 호출하여 데이터를 가져옵니다.
+백엔드 벤치마크 도메인 모듈(BenchmarkService)을 직접 호출합니다.
 """
 
 from typing import Any, Dict, Optional
-from src.mcp.client import get_query_adapter
+
+from src.backend.services.benchmark_service import BenchmarkService
+from src.mcp.client import open_market_session, parse_optional_iso_date
 
 
 async def get_benchmark_attribution(as_of_date: Optional[str] = None) -> Dict[str, Any]:
@@ -83,6 +85,10 @@ async def get_benchmark_attribution(as_of_date: Optional[str] = None) -> Dict[st
                 - contributions (Dict[str, float]): 기간별 총 기여도 (%p)
     """
     try:
-        return await get_query_adapter().get_benchmark_attribution(as_of_date=as_of_date)
+        target_date = parse_optional_iso_date(as_of_date)
+        with open_market_session() as (db, provider):
+            return await BenchmarkService(db, provider=provider).get_attribution_summary(
+                as_of_date=target_date
+            )
     except Exception as e:
         return {"error": f"벤치마크 기여도 조회 중 오류 발생: {str(e)}"}

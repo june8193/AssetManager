@@ -7,10 +7,7 @@ SQLAlchemy 세션과 백엔드 도메인 서비스를 직접 호출합니다.
 
 from contextlib import contextmanager
 import datetime
-import logging
 from typing import Any, Callable, Iterator
-import zoneinfo
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from src.asset_query import (
@@ -31,32 +28,44 @@ from src.asset_query import (
     TransactionsResponse,
     WatchlistPricesResponse,
     YearlyStatsResponse,
-    normalize_asset_ratios,
-    normalize_asset_summary,
-    normalize_daily_stats,
     normalize_portfolio_status,
-    normalize_portfolio_volatility,
     normalize_watchlist_prices,
     normalize_yearly_stats,
 )
 
 from ..database import SessionLocal
-from ..market import MarketCalendar, MarketDataProvider, create_default_market_provider
-from ..models import Watchlist
+from ..market import MarketDataProvider, create_default_market_provider
 from ..schemas.expense import ExpenseCategoryResponse
-from ..services import expense_service
+from ..services import (
+    expense_service,
+    market_query_service,
+    system_inspection_service,
+    watchlist_service,
+)
 from ..services.benchmark_service import BenchmarkService
-from ..services.dashboard_service import DashboardService
+from ..services.dashboard_service import (
+    DashboardService,
+    serialize_asset_summary,
+    serialize_daily_stats,
+)
 from ..services.kiwoom_sync_service import KiwoomTransactionService
+from ..services.market_query_service import MarketQueryError
 from ..services.portfolio_service import get_portfolio_status as domain_get_portfolio_status
-from ..services.ratio_service import RatioService
-from ..services.risk_service import RiskService
+from ..services.ratio_service import RatioService, serialize_asset_ratios
+from ..services.risk_service import RiskService, summarize_volatility_diagnosis
 from ..services.snapshot_engine import SnapshotEngine
 from ..services.stock_price_service import fetch_stock_prices_with_metadata
-from ..services.transaction_service import TransactionService
+from ..services.system_inspection_service import SystemInspectionError
+from ..services.transaction_service import TransactionService, serialize_transaction
 
 
-logger = logging.getLogger(__name__)
+@contextmanager
+def _domain_error_boundary() -> Iterator[None]:
+    """도메인 예외(MarketQueryError, SystemInspectionError)를 AssetQueryError로 변환합니다."""
+    try:
+        yield
+    except (MarketQueryError, SystemInspectionError) as exc:
+        raise AssetQueryError(str(exc)) from exc
 
 
 def _parse_iso_date(
@@ -122,13 +131,13 @@ class InProcessAssetQueryAdapter:
             data = await DashboardService(db, provider=provider).get_dashboard_summary(
                 force_update=force_update
             )
-            return normalize_asset_summary(data)
+            return AssetSummaryResponse.model_validate(serialize_asset_summary(data))
 
     async def get_asset_ratios(self, additional_cash: float = 0.0) -> AssetRatiosResponse:
         with self._session_scope() as db:
             provider = self._create_provider(db)
             data = await RatioService(db, provider=provider).calculate_rebalancing(additional_cash)
-            return normalize_asset_ratios(data)
+            return AssetRatiosResponse.model_validate(serialize_asset_ratios(data))
 
     async def get_portfolio_status(self, date: str | None = None) -> PortfolioStatusResponse:
         with self._session_scope() as db:
@@ -147,33 +156,7 @@ class InProcessAssetQueryAdapter:
                 start_date=_parse_iso_date(start_date),
                 end_date=_parse_iso_date(end_date),
             )
-            items: list[TransactionItem] = []
-            for tx in rows:
-                asset_name = tx.asset.name if getattr(tx, "asset", None) else None
-                asset_ticker = tx.asset.ticker if getattr(tx, "asset", None) else None
-                account_display = None
-                if getattr(tx, "account", None):
-                    alias = getattr(tx.account, "alias", None)
-                    name = getattr(tx.account, "name", "")
-                    account_display = f"{name} {alias}".strip() if alias else name
-                items.append(
-                    TransactionItem(
-                        id=tx.id,
-                        account_id=tx.account_id,
-                        asset_id=tx.asset_id,
-                        transaction_date=tx.transaction_date.isoformat(),
-                        type=tx.type,
-                        quantity=float(tx.quantity or 0.0),
-                        price=float(tx.price or 0.0),
-                        total_amount=float(tx.total_amount or 0.0),
-                        currency=tx.currency or "KRW",
-                        exchange_rate=tx.exchange_rate,
-                        memo=tx.memo,
-                        asset_name=asset_name,
-                        asset_ticker=asset_ticker,
-                        account_display_name=account_display,
-                    )
-                )
+            items = [TransactionItem.model_validate(serialize_transaction(tx)) for tx in rows]
             if limit is not None and limit > 0:
                 items = items[:limit]
             return TransactionsResponse(transactions=items)
@@ -203,7 +186,10 @@ class InProcessAssetQueryAdapter:
                 end_date=_parse_iso_date(end_date),
                 all_data=all_data,
             )
-            return normalize_daily_stats(raw_stats, days=days)
+            serialized = serialize_daily_stats(raw_stats)
+            if days is not None and days > 0:
+                serialized = serialized[:days]
+            return DailyStatsResponse.model_validate({"stats": serialized})
 
     async def get_account_snapshots(self) -> SnapshotsResponse:
         with self._session_scope() as db:
@@ -246,14 +232,11 @@ class InProcessAssetQueryAdapter:
     async def get_watchlist_prices(self, country: str = "KR") -> WatchlistPricesResponse:
         upper_country = country.upper()
         with self._session_scope() as db:
-            items = db.query(Watchlist).filter(Watchlist.country == upper_country).all()
-            if not items:
-                return WatchlistPricesResponse(country=upper_country, prices=[])
-            name_map = {item.stock_code: item.stock_name for item in items}
-            codes = [item.stock_code for item in items]
             provider = self._create_provider(db)
-            prices = await provider.get_current_prices_bulk(codes, country=upper_country)
-            return normalize_watchlist_prices(prices, country=upper_country, name_map=name_map)
+            prices = await watchlist_service.get_watchlist_prices(
+                db, provider, country=upper_country
+            )
+            return normalize_watchlist_prices(prices, country=upper_country)
 
     async def get_market_history(
         self,
@@ -261,49 +244,20 @@ class InProcessAssetQueryAdapter:
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> dict[str, list[MarketHistoryItem]]:
-        raw_tickers = tickers.split(",") if isinstance(tickers, str) else tickers
-        ticker_list = [t.strip() for t in raw_tickers if t.strip()]
-        if not ticker_list:
-            raise AssetQueryError("유효한 티커가 입력되지 않았습니다.")
-
-        today = datetime.date.today()
-        end_dt = _parse_iso_date(end_date) or today
-        start_dt = _parse_iso_date(start_date) or (today - datetime.timedelta(days=30))
-
         with self._session_scope() as db:
             provider = self._create_provider(db)
-            benchmark_service = BenchmarkService(db, provider=provider)
-            results: dict[str, list[MarketHistoryItem]] = {}
-
-            for ticker in ticker_list:
-                db_prices = await benchmark_service.get_historical_prices(ticker, start_dt, end_dt)
-                valid_prices = [p for p in db_prices if p.close_price > 0.0]
-                history_items = [
-                    MarketHistoryItem(
-                        date=p.price_date.strftime("%Y-%m-%d"),
-                        close_price=float(p.close_price),
-                    )
-                    for p in valid_prices
-                ]
-
-                has_today_data = any(p.price_date == today for p in valid_prices)
-                if start_dt <= today <= end_dt and not has_today_data:
-                    try:
-                        live_price_data = await provider.get_current_price(ticker, force_update=True)
-                        last_price = float(live_price_data.get("current_price", 0.0))
-                        if last_price > 0.0:
-                            history_items.append(
-                                MarketHistoryItem(
-                                    date=today.strftime("%Y-%m-%d"),
-                                    close_price=last_price,
-                                )
-                            )
-                    except Exception as exc:
-                        logger.warning("%s 실시간 가격 조회 실패: %s", ticker, exc)
-
-                results[ticker] = history_items
-
-            return results
+            with _domain_error_boundary():
+                raw_results = await market_query_service.get_market_history(
+                    db,
+                    provider,
+                    tickers=tickers,
+                    start_date=start_date,
+                    end_date=end_date,
+                )
+            return {
+                ticker: [MarketHistoryItem.model_validate(item) for item in items]
+                for ticker, items in raw_results.items()
+            }
 
     async def get_stock_prices(
         self,
@@ -332,36 +286,19 @@ class InProcessAssetQueryAdapter:
     async def refresh_market_prices(self) -> dict[str, Any]:
         with self._session_scope() as db:
             provider = self._create_provider(db)
-            await provider.refresh_all_market_prices(is_manual=True)
-            return {
-                "status": "success",
-                "message": "모든 지수, 보유 자산, 관심 종목의 시세가 최신화되었습니다.",
-            }
+            return await market_query_service.manual_refresh_cooldown.refresh(provider)
 
     async def check_market_holiday(
         self,
         date_str: str = "",
         country: str = "KR",
     ) -> MarketHolidayResponse:
-        upper_country = country.upper()
-        if upper_country not in MarketCalendar.COUNTRY_TIMEZONES:
-            raise AssetQueryError("지원하지 않는 국가 코드입니다. KR 또는 US를 입력해 주세요.")
-
-        if date_str:
-            target_date = _parse_iso_date(date_str, required=True)
-            if target_date is None:
-                raise AssetQueryError("날짜 형식이 잘못되었습니다. YYYY-MM-DD 형식을 사용해 주세요.")
-        else:
-            tz_name = MarketCalendar.COUNTRY_TIMEZONES[upper_country]
-            target_date = datetime.datetime.now(zoneinfo.ZoneInfo(tz_name)).date()
-
-        holiday_reason = MarketCalendar.get_market_holiday_info(target_date, country=upper_country)
-        return MarketHolidayResponse(
-            date=target_date.isoformat(),
-            country=upper_country,
-            is_holiday=bool(holiday_reason),
-            description=holiday_reason or "영업일",
-        )
+        with _domain_error_boundary():
+            result = market_query_service.check_market_holiday(
+                date_str=date_str or None,
+                country=country,
+            )
+        return MarketHolidayResponse.model_validate(result)
 
     async def get_portfolio_volatility(
         self,
@@ -371,7 +308,7 @@ class InProcessAssetQueryAdapter:
         with self._session_scope() as db:
             provider = self._create_provider(db)
             raw = await RiskService(db=db, provider=provider).get_volatility_diagnosis(period=period)
-            return normalize_portfolio_volatility(raw, period=period, top_n=top_n)
+            return summarize_volatility_diagnosis(raw, period=period, top_n=top_n)
 
     async def get_benchmark_attribution(
         self,
@@ -435,39 +372,19 @@ class InProcessAssetQueryAdapter:
             )
             return result.model_dump(mode="json")
 
-    @staticmethod
-    def _call_system_endpoint(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        """시스템 라우터 핸들러 호출 시 발생하는 HTTPException을 AssetQueryError로 변환합니다."""
-        try:
-            return fn(*args, **kwargs)
-        except HTTPException as exc:
-            raise AssetQueryError(str(exc.detail)) from exc
-
     async def get_db_tables(self) -> list[dict[str, Any]]:
-        from ..routers import system as system_router
-
-        with self._session_scope() as db:
-            rows = self._call_system_endpoint(system_router.get_db_tables, db=db)
-            return [row.model_dump() for row in rows]
+        with self._session_scope() as db, _domain_error_boundary():
+            return system_inspection_service.list_db_tables(db)
 
     async def get_db_schema(self, table_name: str) -> dict[str, Any]:
-        from ..routers import system as system_router
-
-        with self._session_scope() as db:
-            schema = self._call_system_endpoint(
-                system_router.get_table_schema,
-                table_name=table_name,
-                db=db,
-            )
-            return schema.model_dump()
+        with self._session_scope() as db, _domain_error_boundary():
+            return system_inspection_service.get_table_schema(db, table_name)
 
     async def execute_db_query(self, query: str, limit: int = 500) -> dict[str, Any]:
-        from ..routers import system as system_router
-
-        with self._session_scope() as db:
-            req = system_router.QueryRequest(query=query, limit=limit)
-            result = self._call_system_endpoint(system_router.execute_db_query, req=req, db=db)
-            return result.model_dump()
+        with self._session_scope() as db, _domain_error_boundary():
+            return system_inspection_service.execute_read_only_query(
+                db, query=query, limit=limit
+            )
 
     async def get_system_logs(
         self,
@@ -476,14 +393,11 @@ class InProcessAssetQueryAdapter:
         level: str | None = None,
         keyword: str | None = None,
     ) -> dict[str, Any]:
-        from ..routers import system as system_router
-
-        result = self._call_system_endpoint(
-            system_router.get_log_content,
-            filename=None,
-            log_type=log_type,
-            lines=lines,
-            level=level,
-            keyword=keyword,
-        )
-        return result.model_dump()
+        with _domain_error_boundary():
+            return system_inspection_service.read_log_content(
+                filename=None,
+                log_type=log_type,
+                lines=lines,
+                level=level,
+                keyword=keyword,
+            )

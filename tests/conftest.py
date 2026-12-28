@@ -140,21 +140,15 @@ async def asgi_query_adapter(asgi_app):
         await adapter.aclose()
 
 
-@pytest_asyncio.fixture
-async def asgi_mcp_client(asgi_app):
-    """MCP 공용 싱글톤 query_adapter를 인메모리 ASGITransport 어댑터로 전환합니다."""
-    from src.mcp.client import query_adapter
+@pytest.fixture
+def mcp_backend_context(fake_market_provider):
+    """MCP 도구가 인메모리 DB 세션과 FakeMarketAdapter 기반 프로바이더를 직접 사용하도록 바인딩합니다."""
+    from src.mcp.client import use_backend_context
 
-    orig_base_url = query_adapter._base_url
-    orig_transport = query_adapter._transport
-    await query_adapter.aclose()
-    query_adapter._base_url = "http://testserver"
-    query_adapter._transport = httpx.ASGITransport(app=asgi_app)
-    try:
-        yield query_adapter
-    finally:
-        await query_adapter.aclose()
-        query_adapter._base_url = orig_base_url
-        query_adapter._transport = orig_transport
+    with use_backend_context(
+        session_factory=SessionLocal,
+        provider_factory=lambda _db: fake_market_provider,
+    ) as ctx:
+        yield ctx
 
 

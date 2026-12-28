@@ -5,9 +5,10 @@ import inspect
 import logging
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from src.asset_query import AssetQueryPort
+from sqlalchemy.orm import Session
 
-from ...adapters.asset_query import InProcessAssetQueryAdapter
+from ...database import SessionLocal
+from ...market import MarketDataProvider, create_default_market_provider
 from .asset import handle_asset
 from .daily import handle_daily
 from .help import handle_help
@@ -31,18 +32,21 @@ class CLICommandHandler:
         self,
         client: "TelegramClient",
         config: "TelegramConfig",
-        query_port: AssetQueryPort | None = None,
+        session_factory: Callable[[], Session] = SessionLocal,
+        provider_factory: Callable[[Session], MarketDataProvider] = create_default_market_provider,
     ):
         """CLICommandHandler 인스턴스를 초기화합니다.
 
         Args:
             client: 텔레그램 API 클라이언트 인스턴스
             config: 텔레그램 설정 인스턴스
-            query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
+            session_factory: SQLAlchemy 세션 생성 팩토리 (기본값: SessionLocal)
+            provider_factory: 세션 스코프 MarketDataProvider 생성 팩토리
         """
         self.client = client
         self.config = config
-        self.query_port: AssetQueryPort = query_port or InProcessAssetQueryAdapter()
+        self.session_factory = session_factory
+        self.provider_factory = provider_factory
 
         # 커맨드 매핑 테이블
         self.handlers: dict[str, Callable[..., Awaitable[None]]] = {
@@ -107,21 +111,22 @@ class CLICommandHandler:
                 p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
             )
             supports_update_id = "update_id" in params or has_var_kw
-            supports_query_port = "query_port" in params or has_var_kw
+            supports_session_factory = "session_factory" in params or has_var_kw
+            supports_provider_factory = "provider_factory" in params or has_var_kw
         except (ValueError, TypeError):
             supports_update_id = False
-            supports_query_port = False
+            supports_session_factory = False
+            supports_provider_factory = False
 
         kwargs: dict[str, Any] = {}
         if supports_update_id and update_id is not None:
             kwargs["update_id"] = update_id
-        if supports_query_port:
-            kwargs["query_port"] = self.query_port
+        if supports_session_factory:
+            kwargs["session_factory"] = self.session_factory
+        if supports_provider_factory:
+            kwargs["provider_factory"] = self.provider_factory
 
         await handler(self.client, chat_id, text, **kwargs)
-
-
-
 
 
 __all__ = [

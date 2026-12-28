@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """포트폴리오 내재 변동성, 낙폭 방어력 및 종목별 위험 기여도 조회를 위한 MCP 도구 모듈입니다.
-백엔드 API 서버를 호출하여 데이터를 가져옵니다.
+백엔드 리스크 도메인 모듈(RiskService)을 직접 호출합니다.
 """
 
 from typing import Any, Dict
-from src.mcp.client import get_query_adapter
+
+from src.backend.services.risk_service import RiskService, summarize_volatility_diagnosis
+from src.mcp.client import open_market_session
 
 VALID_PERIODS = {"1M", "3M", "1Y"}
 
@@ -31,9 +33,10 @@ async def get_portfolio_volatility(period: str = "1Y", top_n: int = 5) -> Dict[s
     safe_top_n = max(1, int(top_n))
 
     try:
-        return await get_query_adapter().get_portfolio_volatility(
-            period=normalized_period,
-            top_n=safe_top_n,
-        )
+        with open_market_session() as (db, provider):
+            raw = await RiskService(db=db, provider=provider).get_volatility_diagnosis(
+                period=normalized_period
+            )
+        return summarize_volatility_diagnosis(raw, period=normalized_period, top_n=safe_top_n)
     except Exception as e:
         return {"error": f"포트폴리오 변동성 조회 중 오류 발생: {str(e)}"}

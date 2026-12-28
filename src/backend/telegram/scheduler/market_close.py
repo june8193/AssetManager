@@ -9,12 +9,13 @@
 import asyncio
 import datetime
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
-from src.asset_query import AssetQueryPort
+from sqlalchemy.orm import Session
 
-from ...adapters.asset_query import InProcessAssetQueryAdapter
+from ...database import SessionLocal
 from ..renderer import render_auto_sync_notification
+from ..session import execute_kiwoom_sync
 
 if TYPE_CHECKING:
     from ..client import TelegramClient
@@ -30,18 +31,18 @@ class MarketCloseScheduler:
         self,
         client: "TelegramClient",
         config: "TelegramConfig",
-        query_port: AssetQueryPort | None = None,
+        session_factory: Callable[[], Session] = SessionLocal,
     ):
         """MarketCloseScheduler 인스턴스를 초기화합니다.
 
         Args:
             client: 텔레그램 API 클라이언트 인스턴스
             config: 텔레그램 설정 인스턴스
-            query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
+            session_factory: SQLAlchemy 세션 생성 팩토리 (기본값: SessionLocal)
         """
         self.client = client
         self.config = config
-        self.query_port: AssetQueryPort = query_port or InProcessAssetQueryAdapter()
+        self.session_factory = session_factory
         self._is_running = False
         self._task: asyncio.Task | None = None
         self.last_domestic_date: datetime.date | None = None
@@ -122,7 +123,7 @@ class MarketCloseScheduler:
         """
         try:
             logger.info(f"{market_name} 키움증권 자동 거래내역 동기화 실행 (days=1)...")
-            result = await self.query_port.sync_kiwoom_transactions(days=1)
+            result = await execute_kiwoom_sync(self.session_factory, days=1)
 
             success_count = (
                 result.get("success_count", 0)

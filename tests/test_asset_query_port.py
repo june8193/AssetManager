@@ -190,7 +190,7 @@ async def test_in_process_adapter_no_http_loopback(
 async def test_in_process_check_market_holiday_uses_country_timezone_when_date_omitted(monkeypatch):
     """date 생략 시 KR은 Asia/Seoul, US는 America/New_York 현지 날짜를 기준으로 판정합니다."""
     import zoneinfo
-    import src.backend.adapters.asset_query as asset_query_mod
+    from src.backend.services import market_query_service
     from src.backend.adapters.asset_query import InProcessAssetQueryAdapter
 
     # KST 2026-09-11 08:00 (금) == EDT 2026-09-10 19:00 (목)
@@ -215,7 +215,7 @@ async def test_in_process_check_market_holiday_uses_country_timezone_when_date_o
         datetime = _FixedDatetime
         timedelta = _orig_timedelta
 
-    monkeypatch.setattr(asset_query_mod, "datetime", _FakeDatetimeModule)
+    monkeypatch.setattr(market_query_service, "datetime", _FakeDatetimeModule)
 
     adapter = InProcessAssetQueryAdapter(session_factory=SessionLocal)
     try:
@@ -477,8 +477,12 @@ async def test_in_process_and_http_adapters_contract_parity(
             db=db, kr_adapter=fake_market_adapter, us_adapter=fake_market_adapter
         ),
     )
+    from src.backend.services.market_query_service import manual_refresh_cooldown
+
     try:
+        manual_refresh_cooldown.reset()
         http_results = await _collect_results(http_adapter)
+        manual_refresh_cooldown.reset()
 
         async def fail_if_http_loopback(*args, **kwargs):
             raise AssertionError("인프로세스 어댑터 실행 중 HTTP 루프백 요청이 발생해서는 안 됩니다.")
@@ -492,6 +496,7 @@ async def test_in_process_and_http_adapters_contract_parity(
         for method_name, http_val in http_results.items():
             _assert_contract_parity(in_proc_results[method_name], http_val, path=method_name)
     finally:
+        manual_refresh_cooldown.reset()
         await http_adapter.aclose()
         await in_process_adapter.aclose()
         app.dependency_overrides.clear()

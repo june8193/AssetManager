@@ -2,12 +2,13 @@
 """텔레그램 /sync 명령어 핸들러 모듈입니다."""
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
-from src.asset_query import AssetQueryPort
+from sqlalchemy.orm import Session
 
-from ...adapters.asset_query import InProcessAssetQueryAdapter
+from ...database import SessionLocal
 from ..renderer import render_kiwoom_sync
+from ..session import execute_kiwoom_sync
 
 if TYPE_CHECKING:
     from ..client import TelegramClient
@@ -19,7 +20,7 @@ async def handle_sync(
     client: "TelegramClient",
     chat_id: int,
     text: str = "",
-    query_port: AssetQueryPort | None = None,
+    session_factory: Callable[[], Session] = SessionLocal,
 ) -> None:
     """키움증권 거래내역 수동 동기화를 수행하고 결과를 모바일 최적화 마크다운으로 전송합니다.
 
@@ -31,7 +32,7 @@ async def handle_sync(
         client: 텔레그램 API 클라이언트 인스턴스
         chat_id: 대상 대화방 또는 사용자 ID
         text: 사용자가 입력한 원본 명령어 텍스트 (예: '/sync 3')
-        query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
+        session_factory: SQLAlchemy 세션 생성 팩토리 (기본값: SessionLocal)
     """
     tokens = text.strip().split()
     days = 7
@@ -44,9 +45,8 @@ async def handle_sync(
             pass
 
     await client.send_chat_action(chat_id, "typing")
-    port = query_port or InProcessAssetQueryAdapter()
     try:
-        result = await port.sync_kiwoom_transactions(days=days)
+        result = await execute_kiwoom_sync(session_factory, days=days)
         final_msg = render_kiwoom_sync(result, days=days)
         await client.send_message(chat_id, final_msg)
     except Exception as exc:

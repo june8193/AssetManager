@@ -2,12 +2,14 @@
 """텔레그램 /tx 및 /transactions 명령어 핸들러 모듈입니다."""
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
-from src.asset_query import AssetQueryPort
+from sqlalchemy.orm import Session
 
-from ...adapters.asset_query import InProcessAssetQueryAdapter
+from ...database import SessionLocal
+from ...services.transaction_service import TransactionService, serialize_transaction
 from ..renderer import render_transactions
+from ..session import open_session
 
 if TYPE_CHECKING:
     from ..client import TelegramClient
@@ -19,7 +21,7 @@ async def handle_transactions(
     client: "TelegramClient",
     chat_id: int,
     text: str = "",
-    query_port: AssetQueryPort | None = None,
+    session_factory: Callable[[], Session] = SessionLocal,
 ) -> None:
     """최근 거래 내역을 조회하여 모바일 최적화 마크다운으로 전송합니다.
 
@@ -31,7 +33,7 @@ async def handle_transactions(
         client: 텔레그램 API 클라이언트 인스턴스
         chat_id: 대상 대화방 또는 사용자 ID
         text: 사용자가 입력한 원본 명령어 텍스트 (예: '/tx 10', '/transactions')
-        query_port: 자산 조회 포트 (생략 시 인프로세스 어댑터 사용)
+        session_factory: SQLAlchemy 세션 생성 팩토리 (기본값: SessionLocal)
     """
     tokens = text.strip().split()
     limit = 5
@@ -44,9 +46,10 @@ async def handle_transactions(
             pass
 
     await client.send_chat_action(chat_id, "typing")
-    port = query_port or InProcessAssetQueryAdapter()
     try:
-        tx_resp = await port.get_transactions()
+        with open_session(session_factory) as db:
+            rows = TransactionService(db).get_transactions()
+            tx_resp = {"transactions": [serialize_transaction(tx) for tx in rows]}
         final_msg = render_transactions(tx_resp, limit=limit)
         await client.send_message(chat_id, final_msg)
     except Exception as exc:

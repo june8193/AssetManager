@@ -456,3 +456,37 @@ class TransactionService:
 
         self.db.commit()
         return True
+
+
+def serialize_transaction(tx: Transaction) -> dict:
+    """거래 내역 ORM 인스턴스를 MCP·텔레그램 공용 직렬화 딕셔너리로 변환합니다.
+
+    Args:
+        tx: ``Transaction`` ORM 인스턴스 (``asset``, ``account`` 관계 로딩 권장)
+
+    Returns:
+        ISO 날짜 문자열과 자산·계좌 표시 정보를 포함한 거래 딕셔너리
+    """
+    asset = getattr(tx, "asset", None)
+    account = getattr(tx, "account", None)
+    account_display = None
+    if account is not None:
+        alias = getattr(account, "alias", None)
+        name = getattr(account, "name", "")
+        account_display = f"{name} {alias}".strip() if alias else name
+    return {
+        "id": tx.id,
+        "account_id": tx.account_id,
+        "asset_id": tx.asset_id,
+        "transaction_date": tx.transaction_date.isoformat(),
+        "type": tx.type,
+        "quantity": float(tx.quantity or 0.0),
+        "price": float(tx.price or 0.0),
+        "total_amount": float(tx.total_amount or 0.0),
+        "currency": tx.currency or "KRW",
+        "exchange_rate": tx.exchange_rate,
+        "memo": tx.memo,
+        "asset_name": asset.name if asset is not None else None,
+        "asset_ticker": asset.ticker if asset is not None else None,
+        "account_display_name": account_display,
+    }

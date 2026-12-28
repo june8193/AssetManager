@@ -460,3 +460,73 @@ class DashboardService:
         """
         state = LedgerEngine.get_positions(self.db, account_id=account_id, as_of=snapshot_date)
         return state.cash_balances
+
+
+def serialize_asset_summary(data: Dict[str, Any]) -> Dict[str, Any]:
+    """대시보드 요약 딕셔너리를 MCP·텔레그램 공용 JSON 직렬화 요약 스키마로 정리합니다.
+
+    ``exchange_rate`` 내부 날짜·시각 객체를 ISO 문자열로 변환하고
+    ``total_principal``(기초 자산 + 누적 추가액)을 포함해 반환합니다.
+
+    Args:
+        data: ``DashboardService.get_dashboard_summary`` 반환 딕셔너리
+
+    Returns:
+        직렬화된 자산 요약 딕셔너리
+    """
+    total_contribution = float(data.get("total_contribution", 0.0) or 0.0)
+    initial_base = float(data.get("initial_base_asset", 0.0) or 0.0)
+    total_principal = float(
+        data.get("total_principal", initial_base + total_contribution) or 0.0
+    )
+    raw_exchange_rate = data.get("exchange_rate") or {}
+    exchange_rate = (
+        {
+            k: v.isoformat() if isinstance(v, (datetime.date, datetime.datetime)) else v
+            for k, v in raw_exchange_rate.items()
+        }
+        if isinstance(raw_exchange_rate, dict)
+        else {}
+    )
+    return {
+        "total_valuation_krw": float(data.get("total_valuation_krw", 0.0) or 0.0),
+        "total_principal": total_principal,
+        "total_profit": float(data.get("total_profit", 0.0) or 0.0),
+        "cumulative_roi": float(data.get("cumulative_roi", 0.0) or 0.0),
+        "contribution_ratio": float(data.get("contribution_ratio", 100.0) or 0.0),
+        "profit_ratio": float(data.get("profit_ratio", 0.0) or 0.0),
+        "exchange_rate": exchange_rate,
+        "latest_price_date": str(data.get("latest_price_date") or "최근 데이터 없음"),
+        "total_contribution": total_contribution,
+        "initial_base_asset": initial_base,
+    }
+
+
+def serialize_daily_stats(raw_stats: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """일자별 통계 항목의 ``date`` 필드를 ISO 문자열로 정규화해 반환합니다.
+
+    Args:
+        raw_stats: ``DashboardService.get_daily_stats`` 반환 리스트
+
+    Returns:
+        ``date``가 ``YYYY-MM-DD`` 문자열로 직렬화된 일별 통계 딕셔너리 리스트
+    """
+    normalized: List[Dict[str, Any]] = []
+    for item in raw_stats:
+        raw_date = item.get("date", "")
+        date_str = (
+            raw_date.isoformat()
+            if isinstance(raw_date, (datetime.date, datetime.datetime))
+            else str(raw_date)
+        )
+        normalized.append(
+            {
+                "date": date_str,
+                "contribution": float(item.get("contribution", 0.0) or 0.0),
+                "profit": float(item.get("profit", 0.0) or 0.0),
+                "roi": float(item.get("roi", 0.0) or 0.0),
+                "assets": float(item.get("assets", 0.0) or 0.0),
+                "increase": float(item.get("increase", 0.0) or 0.0),
+            }
+        )
+    return normalized

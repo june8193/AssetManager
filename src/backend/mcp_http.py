@@ -10,10 +10,9 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
 
-from src.mcp.client import use_query_adapter
+from src.mcp.client import use_backend_context
 from src.mcp.main import mcp
 
-from .adapters.asset_query import InProcessAssetQueryAdapter
 from .config import AuthConfig
 from .database import SessionLocal
 from .market import MarketDataProvider, create_default_market_provider, get_market_provider
@@ -55,8 +54,8 @@ def _resolve_dependency(app: FastAPI, dependency: Callable[[], _T]) -> _T:
     return dependency()
 
 
-def _create_in_process_adapter(app: FastAPI) -> InProcessAssetQueryAdapter:
-    """요청 단위 인프로세스 AssetQueryPort 어댑터를 생성합니다."""
+def _create_provider_factory(app: FastAPI) -> Callable[[Session], MarketDataProvider]:
+    """테스트 의존성 오버라이드를 반영하는 세션 스코프 MarketDataProvider 팩토리를 반환합니다."""
     market_override = app.dependency_overrides.get(get_market_provider)
 
     def _provider_factory(db: Session) -> MarketDataProvider:
@@ -64,10 +63,7 @@ def _create_in_process_adapter(app: FastAPI) -> InProcessAssetQueryAdapter:
             return market_override()
         return create_default_market_provider(db)
 
-    return InProcessAssetQueryAdapter(
-        session_factory=SessionLocal,
-        provider_factory=_provider_factory,
-    )
+    return _provider_factory
 
 
 class McpAsgiEndpoint:
@@ -122,8 +118,8 @@ class McpAsgiEndpoint:
             await resp(scope, receive, send)
             return
 
-        # 3. 인프로세스 어댑터 및 인증 역할 바인딩 후 Streamable HTTP 앱으로 위임
-        adapter = _create_in_process_adapter(self._app)
+        # 3. 백엔드 세션·프로바이더 컨텍스트 및 인증 역할 바인딩 후 Streamable HTTP 앱으로 위임
+        provider_factory = _create_provider_factory(self._app)
         forwarded_scope = dict(scope)
         forwarded_scope["path"] = "/"
         forwarded_scope["raw_path"] = b"/"
@@ -131,5 +127,8 @@ class McpAsgiEndpoint:
         state["mcp_auth_role"] = auth_ctx.role
         forwarded_scope["state"] = state
 
-        with use_query_adapter(adapter):
+        with use_backend_context(
+            session_factory=SessionLocal,
+            provider_factory=provider_factory,
+        ):
             await mcp_http_app(forwarded_scope, receive, send)

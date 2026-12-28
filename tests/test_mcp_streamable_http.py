@@ -11,7 +11,7 @@ import pytest
 from src.backend.config import AuthConfig
 from src.backend.main import app
 from src.backend.market import get_market_provider
-from src.backend.routers import system as system_router
+from src.backend.services import system_inspection_service
 from src.backend.services.auth_service import get_auth_settings
 from src.backend.services.rate_limiter import SlidingWindowRateLimiter, get_mcp_rate_limiter
 
@@ -196,8 +196,8 @@ def test_mcp_streamable_http_calls_domain_and_system_tools_in_process(
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     (log_dir / "pm2-err.log").write_text("2026-12-21 [ERROR] Test error line\n", encoding="utf-8")
-    monkeypatch.setattr(system_router, "LOGS_DIR", log_dir)
-    monkeypatch.setattr(system_router, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
+    monkeypatch.setattr(system_inspection_service, "LOGS_DIR", log_dir)
+    monkeypatch.setattr(system_inspection_service, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
 
     app.dependency_overrides[get_market_provider] = lambda: fake_market_provider
     try:
@@ -503,8 +503,20 @@ def test_mcp_get_stock_history_in_process(db_session, fake_market_adapter, mcp_f
         assert "error" in invalid_range
 
 
+@pytest.fixture
+def reset_refresh_cooldown():
+    """수동 시세 갱신 쿨다운 상태를 테스트 전후로 초기화합니다."""
+    from src.backend.services.market_query_service import manual_refresh_cooldown
+
+    manual_refresh_cooldown.reset()
+    try:
+        yield
+    finally:
+        manual_refresh_cooldown.reset()
+
+
 def test_mcp_refresh_market_prices_in_process(
-    db_session, fake_market_adapter, mcp_fake_provider, monkeypatch
+    db_session, fake_market_adapter, mcp_fake_provider, reset_refresh_cooldown, monkeypatch
 ):
     """/mcp refresh_market_prices가 provider.refresh_all_market_prices(is_manual=True)를 호출하는지 검증합니다."""
     from src.backend.models import Watchlist
@@ -712,6 +724,7 @@ def test_mcp_streamable_http_calls_all_tools_in_process(
     seeded_expense_categories,
     fake_market_adapter,
     mcp_fake_provider,
+    reset_refresh_cooldown,
     tmp_path,
     monkeypatch,
 ):
@@ -753,8 +766,8 @@ def test_mcp_streamable_http_calls_all_tools_in_process(
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
     (log_dir / "pm2-err.log").write_text("2026-12-22 [ERROR] Regression check\n", encoding="utf-8")
-    monkeypatch.setattr(system_router, "LOGS_DIR", log_dir)
-    monkeypatch.setattr(system_router, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
+    monkeypatch.setattr(system_inspection_service, "LOGS_DIR", log_dir)
+    monkeypatch.setattr(system_inspection_service, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
 
     async def fail_if_http_loopback(*args, **kwargs):
         raise AssertionError("인프로세스 /mcp 도구 실행 중 HTTP 루프백 요청이 발생해서는 안 됩니다.")
@@ -853,3 +866,81 @@ async def test_mcp_server_instructions_and_tool_annotations():
             assert tool.annotations.idempotentHint is True
         else:
             assert tool.annotations.readOnlyHint is True, f"{tool.name} readOnlyHint != True"
+
+
+def test_mcp_refresh_market_prices_respects_cooldown(
+    db_session, fake_market_adapter, mcp_fake_provider, reset_refresh_cooldown, monkeypatch
+):
+    """/mcp refresh_market_prices가 manual_refresh_cooldown 정책을 적용해 연속 호출 시 skipped를 반환하는지 검증합니다."""
+    refresh_calls: list[bool] = []
+    orig_refresh = mcp_fake_provider.refresh_all_market_prices
+
+    async def spy_refresh(*, is_manual: bool = False, **kwargs):
+        refresh_calls.append(is_manual)
+        return await orig_refresh(is_manual=is_manual, **kwargs)
+
+    monkeypatch.setattr(mcp_fake_provider, "refresh_all_market_prices", spy_refresh)
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+        first = _call_mcp_tool(
+            client, session_id, "test-mcp-bearer-key", "refresh_market_prices", {}, req_id=201
+        )
+        second = _call_mcp_tool(
+            client, session_id, "test-mcp-bearer-key", "refresh_market_prices", {}, req_id=202
+        )
+        assert first["status"] == "success"
+        assert second["status"] == "skipped"
+        assert refresh_calls == [True]
+
+
+def test_mcp_system_logs_uses_domain_service_directly(tmp_path, monkeypatch):
+    """/mcp get_system_logs가 system_router가 아닌 system_inspection_service를 직접 호출하는지 검증합니다."""
+    from src.backend.services import system_inspection_service
+
+    log_dir = tmp_path / "domain_logs"
+    log_dir.mkdir()
+    (log_dir / "pm2-err.log").write_text("2026-12-28 [ERROR] Direct domain log\n", encoding="utf-8")
+    monkeypatch.setattr(system_inspection_service, "LOGS_DIR", log_dir)
+    monkeypatch.setattr(system_inspection_service, "ALLOWED_LOG_DIRS", [log_dir.resolve()])
+
+    with _mcp_client() as client:
+        session_id = _initialize_mcp_session(client, "test-mcp-bearer-key")
+        res = _call_mcp_tool(
+            client,
+            session_id,
+            "test-mcp-bearer-key",
+            "get_system_logs",
+            {"log_type": "error"},
+            req_id=203,
+        )
+        assert res["filename"] == "pm2-err.log"
+        assert res["lines"] == ["2026-12-28 [ERROR] Direct domain log"]
+
+
+def test_mcp_tools_and_telegram_do_not_depend_on_query_adapter_or_system_router():
+    """MCP 도구·텔레그램·어댑터가 역방향 system_router 임포트와 HTTPException 재변환에 의존하지 않는지 검증합니다."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    adapter_source = (root / "src" / "backend" / "adapters" / "asset_query.py").read_text(
+        encoding="utf-8"
+    )
+    assert "routers import system" not in adapter_source
+    assert "HTTPException" not in adapter_source
+
+    mcp_http_source = (root / "src" / "backend" / "mcp_http.py").read_text(encoding="utf-8")
+    assert "InProcessAssetQueryAdapter" not in mcp_http_source
+
+    for tool_path in sorted((root / "src" / "mcp" / "tools").glob("*.py")):
+        tool_src = tool_path.read_text(encoding="utf-8")
+        assert "get_query_adapter" not in tool_src, f"{tool_path.name} still calls get_query_adapter"
+
+    telegram_root = root / "src" / "backend" / "telegram"
+    for py_path in sorted(telegram_root.rglob("*.py")):
+        tg_src = py_path.read_text(encoding="utf-8")
+        assert "InProcessAssetQueryAdapter" not in tg_src, f"{py_path} still uses InProcessAssetQueryAdapter"
+        assert "AssetQueryPort" not in tg_src, f"{py_path} still uses AssetQueryPort"
+        assert "src.asset_query" not in tg_src, f"{py_path} still imports src.asset_query"
+
+    main_source = (root / "src" / "backend" / "main.py").read_text(encoding="utf-8")
+    assert "InProcessAssetQueryAdapter" not in main_source

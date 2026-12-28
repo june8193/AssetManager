@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""지출(Expense) 관련 MCP 도구 함수 ASGITransport 통합 테스트 모듈입니다."""
+"""지출(Expense) 관련 MCP 도구 함수 백엔드 도메인 직접 호출 통합 테스트 모듈입니다."""
 
 import datetime
-import httpx
 import pytest
 
 from src.backend.models import ExpenseCategory
+from src.backend.services import expense_service
 from src.mcp.tools.expenses import (
     get_expense_categories,
     get_expense_summary,
@@ -13,18 +13,12 @@ from src.mcp.tools.expenses import (
 )
 
 
-async def _with_mock_transport(query_adapter, handler):
-    """단위 에러 시뮬레이션을 위해 query_adapter에 임시 MockTransport를 연결합니다."""
-    await query_adapter.aclose()
-    query_adapter._transport = httpx.MockTransport(handler)
-
-
 # ==========================================
 # get_expense_categories 테스트
 # ==========================================
 
 @pytest.mark.asyncio
-async def test_get_expense_categories_success(asgi_mcp_client, db_session):
+async def test_get_expense_categories_success(mcp_backend_context, db_session):
     """지출 카테고리 목록 조회 성공 시 실제 백엔드 스키마 그대로 반환하는지 검증합니다."""
     db_session.add_all([
         ExpenseCategory(name="식비", color="#FF5733", is_default=True),
@@ -43,12 +37,12 @@ async def test_get_expense_categories_success(asgi_mcp_client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_get_expense_categories_api_error(asgi_mcp_client):
-    """지출 카테고리 조회 시 백엔드 HTTP 500 에러 응답 처리 테스트."""
-    await _with_mock_transport(
-        asgi_mcp_client,
-        lambda req: httpx.Response(500, json={"detail": "Internal Server Error"}),
-    )
+async def test_get_expense_categories_api_error(mcp_backend_context, monkeypatch):
+    """지출 카테고리 조회 시 도메인 예외 발생 에러 응답 처리 테스트."""
+    def _raise(_db):
+        raise RuntimeError("Internal Server Error (500)")
+
+    monkeypatch.setattr(expense_service, "list_expense_categories", _raise)
 
     res = await get_expense_categories()
 
@@ -57,17 +51,17 @@ async def test_get_expense_categories_api_error(asgi_mcp_client):
 
 
 @pytest.mark.asyncio
-async def test_get_expense_categories_exception(asgi_mcp_client):
-    """지출 카테고리 조회 중 네트워크 예외 발생 시 에러 딕셔너리 반환 테스트."""
-    def _raise(_req):
-        raise httpx.ConnectError("서버 연결 실패")
+async def test_get_expense_categories_exception(mcp_backend_context, monkeypatch):
+    """지출 카테고리 조회 중 예기치 않은 예외 발생 시 에러 딕셔너리 반환 테스트."""
+    def _raise(_db):
+        raise RuntimeError("DB 조회 실패")
 
-    await _with_mock_transport(asgi_mcp_client, _raise)
+    monkeypatch.setattr(expense_service, "list_expense_categories", _raise)
 
     res = await get_expense_categories()
 
     assert "error" in res
-    assert "서버 연결 실패" in res["error"] or "오류" in res["error"]
+    assert "DB 조회 실패" in res["error"] or "오류" in res["error"]
 
 
 # ==========================================
@@ -75,7 +69,7 @@ async def test_get_expense_categories_exception(asgi_mcp_client):
 # ==========================================
 
 @pytest.mark.asyncio
-async def test_get_expense_summary_default(asgi_mcp_client, db_session, expense_builder):
+async def test_get_expense_summary_default(mcp_backend_context, db_session, expense_builder):
     """매개변수 없이 get_expense_summary 호출 시 실제 stats 엔드포인트 스키마를 반환하는지 검증합니다."""
     cat = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
     db_session.add(cat)
@@ -104,7 +98,7 @@ async def test_get_expense_summary_default(asgi_mcp_client, db_session, expense_
 
 
 @pytest.mark.asyncio
-async def test_get_expense_summary_with_params(asgi_mcp_client, db_session, expense_builder):
+async def test_get_expense_summary_with_params(mcp_backend_context, db_session, expense_builder):
     """기간 및 소유자 필터 전달 시 실제 백엔드 통계가 필터링되어 반환되는지 검증합니다."""
     cat = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
     db_session.add(cat)
@@ -139,12 +133,12 @@ async def test_get_expense_summary_with_params(asgi_mcp_client, db_session, expe
 
 
 @pytest.mark.asyncio
-async def test_get_expense_summary_api_error(asgi_mcp_client):
-    """지출 종합 통계 조회 시 백엔드 HTTP 404 에러 응답 처리 테스트."""
-    await _with_mock_transport(
-        asgi_mcp_client,
-        lambda req: httpx.Response(404, json={"detail": "Not Found"}),
-    )
+async def test_get_expense_summary_api_error(mcp_backend_context, monkeypatch):
+    """지출 종합 통계 조회 시 도메인 예외 발생 에러 응답 처리 테스트."""
+    def _raise(_db, **_kwargs):
+        raise ValueError("Not Found (404)")
+
+    monkeypatch.setattr(expense_service, "get_expense_stats", _raise)
 
     res = await get_expense_summary(year_month="2026-99")
 
@@ -153,17 +147,17 @@ async def test_get_expense_summary_api_error(asgi_mcp_client):
 
 
 @pytest.mark.asyncio
-async def test_get_expense_summary_exception(asgi_mcp_client):
-    """지출 종합 통계 조회 중 네트워크 예외 발생 시 에러 딕셔너리 반환 테스트."""
-    def _raise(_req):
-        raise httpx.ConnectError("연결 끊김")
+async def test_get_expense_summary_exception(mcp_backend_context, monkeypatch):
+    """지출 종합 통계 조회 중 예기치 않은 예외 발생 시 에러 딕셔너리 반환 테스트."""
+    def _raise(_db, **_kwargs):
+        raise RuntimeError("통계 집계 실패")
 
-    await _with_mock_transport(asgi_mcp_client, _raise)
+    monkeypatch.setattr(expense_service, "get_expense_stats", _raise)
 
     res = await get_expense_summary()
 
     assert "error" in res
-    assert "연결 끊김" in res["error"] or "오류" in res["error"]
+    assert "통계 집계 실패" in res["error"] or "오류" in res["error"]
 
 
 # ==========================================
@@ -171,7 +165,7 @@ async def test_get_expense_summary_exception(asgi_mcp_client):
 # ==========================================
 
 @pytest.mark.asyncio
-async def test_get_expenses_default(asgi_mcp_client, db_session, expense_builder):
+async def test_get_expenses_default(mcp_backend_context, db_session, expense_builder):
     """기본 인자로 호출 시 실제 /api/expenses 응답(total_count, expenses)을 반환하는지 검증합니다."""
     cat = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
     db_session.add(cat)
@@ -202,7 +196,7 @@ async def test_get_expenses_default(asgi_mcp_client, db_session, expense_builder
 
 
 @pytest.mark.asyncio
-async def test_get_expenses_with_all_filters(asgi_mcp_client, db_session, expense_builder):
+async def test_get_expenses_with_all_filters(mcp_backend_context, db_session, expense_builder):
     """모든 필터 파라미터가 실제 백엔드 필터링과 일치하게 동작하는지 검증합니다."""
     cat_food = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
     cat_shop = ExpenseCategory(name="쇼핑", color="#4ECDC4", is_default=True)
@@ -242,7 +236,7 @@ async def test_get_expenses_with_all_filters(asgi_mcp_client, db_session, expens
 
 
 @pytest.mark.asyncio
-async def test_get_expenses_category_name_direct_param(asgi_mcp_client, db_session, expense_builder):
+async def test_get_expenses_category_name_direct_param(mcp_backend_context, db_session, expense_builder):
     """category_name 전달 시 백엔드 /api/expenses가 카테고리명으로 필터링하여 반환하는지 검증합니다."""
     cat_food = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
     cat_trans = ExpenseCategory(name="교통", color="#33FF57", is_default=True)
@@ -273,7 +267,7 @@ async def test_get_expenses_category_name_direct_param(asgi_mcp_client, db_sessi
 
 
 @pytest.mark.asyncio
-async def test_get_expenses_category_id_overrides_category_name(asgi_mcp_client, db_session, expense_builder):
+async def test_get_expenses_category_id_overrides_category_name(mcp_backend_context, db_session, expense_builder):
     """category_id와 category_name이 둘 다 주어지면 category_id 기준으로 조회하는지 검증합니다."""
     cat_food = ExpenseCategory(name="식비", color="#FF5733", is_default=True)
     cat_trans = ExpenseCategory(name="교통", color="#33FF57", is_default=True)
@@ -296,12 +290,12 @@ async def test_get_expenses_category_id_overrides_category_name(asgi_mcp_client,
 
 
 @pytest.mark.asyncio
-async def test_get_expenses_api_error(asgi_mcp_client):
-    """지출 내역 조회 시 백엔드 HTTP 500 에러 응답 처리 테스트."""
-    await _with_mock_transport(
-        asgi_mcp_client,
-        lambda req: httpx.Response(500, json={"detail": "Internal Server Error"}),
-    )
+async def test_get_expenses_api_error(mcp_backend_context, monkeypatch):
+    """지출 내역 조회 시 도메인 예외 발생 에러 응답 처리 테스트."""
+    def _raise(_db, **_kwargs):
+        raise RuntimeError("Internal Server Error (500)")
+
+    monkeypatch.setattr(expense_service, "list_expenses", _raise)
 
     res = await get_expenses()
 
@@ -310,12 +304,12 @@ async def test_get_expenses_api_error(asgi_mcp_client):
 
 
 @pytest.mark.asyncio
-async def test_get_expenses_exception(asgi_mcp_client):
-    """지출 내역 조회 중 네트워크 예외 발생 시 에러 딕셔너리 반환 테스트."""
-    def _raise(_req):
-        raise httpx.ConnectError("네트워크 단절")
+async def test_get_expenses_exception(mcp_backend_context, monkeypatch):
+    """지출 내역 조회 중 예기치 않은 예외 발생 시 에러 딕셔너리 반환 테스트."""
+    def _raise(_db, **_kwargs):
+        raise RuntimeError("네트워크 단절")
 
-    await _with_mock_transport(asgi_mcp_client, _raise)
+    monkeypatch.setattr(expense_service, "list_expenses", _raise)
 
     res = await get_expenses()
 

@@ -1,21 +1,27 @@
 # -*- coding: utf-8 -*-
 """자산 현황 요약 및 비중/포트폴리오 조회를 위한 MCP 도구 함수 모음입니다.
-백엔드 API 서버를 호출하여 데이터를 가져옵니다.
+백엔드 도메인 모듈을 직접 호출하여 데이터를 제공합니다.
 """
 
 from typing import Optional
-from src.mcp.client import get_query_adapter
+
+from src.backend.services.dashboard_service import DashboardService, serialize_asset_summary
+from src.backend.services.portfolio_service import get_portfolio_status as domain_get_portfolio_status
+from src.backend.services.ratio_service import RatioService, serialize_asset_ratios
+from src.backend.services.risk_service import RiskService
+from src.mcp.client import open_market_session
 
 
 async def _append_volatility_metrics(target_dict: dict) -> dict:
     """응답 딕셔너리에 포트폴리오 내재 변동성 요약 지표를 병합하는 헬퍼 함수.
 
-    리스크 API 호출 실패 시에도 기존 자산·비중 응답을 그대로 반환합니다.
+    리스크 진단 호출 실패 시에도 기존 자산·비중 응답을 그대로 반환합니다.
     """
     if not isinstance(target_dict, dict) or "error" in target_dict:
         return target_dict
     try:
-        risk = await get_query_adapter().get_portfolio_volatility(period="1Y")
+        with open_market_session() as (db, provider):
+            risk = await RiskService(db=db, provider=provider).get_volatility_diagnosis(period="1Y")
     except Exception:
         return target_dict
 
@@ -34,8 +40,11 @@ async def get_asset_summary() -> dict:
         dict: 자산 요약 결과 데이터
     """
     try:
-        summary = await get_query_adapter().get_asset_summary(force_update=False)
-        return summary.model_dump()
+        with open_market_session() as (db, provider):
+            data = await DashboardService(db, provider=provider).get_dashboard_summary(
+                force_update=False
+            )
+            return serialize_asset_summary(data)
     except Exception as e:
         return {"error": f"자산 요약 조회 중 오류 발생: {str(e)}"}
 
@@ -47,8 +56,9 @@ async def get_asset_ratios() -> dict:
         dict: 자산 비중 비율, 투자 계산 가이드 및 포트폴리오 내재 변동성 요약 지표
     """
     try:
-        result = await get_query_adapter().get_asset_ratios(additional_cash=0.0)
-        return await _append_volatility_metrics(result.model_dump())
+        with open_market_session() as (db, provider):
+            result = await RatioService(db, provider=provider).calculate_rebalancing(0.0)
+        return await _append_volatility_metrics(serialize_asset_ratios(result))
     except Exception as e:
         return {"error": f"자산 비중 조회 중 오류 발생: {str(e)}"}
 
@@ -63,7 +73,8 @@ async def get_portfolio_status(date: Optional[str] = None) -> dict:
         dict: 포트폴리오 상태 보고서 데이터 및 포트폴리오 내재 변동성 요약 지표
     """
     try:
-        status = await get_query_adapter().get_portfolio_status(date=date)
-        return await _append_volatility_metrics(status.model_dump())
+        with open_market_session() as (db, provider):
+            status = await domain_get_portfolio_status(db, date_str=date, provider=provider)
+        return await _append_volatility_metrics(dict(status))
     except Exception as e:
         return {"error": f"포트폴리오 상태 조회 중 오류 발생: {str(e)}"}

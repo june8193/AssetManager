@@ -366,53 +366,67 @@ def test_render_daily_stats_empty():
 # 3. CLI 커맨드 핸들러 및 파라미터 파싱 (/tx, /yearly, /daily) 테스트
 # ============================================================================
 
+def _make_fake_tx(tx_id: int, day: int):
+    """테스트용 Transaction 유사 객체를 생성합니다."""
+    tx = MagicMock()
+    tx.id = tx_id
+    tx.account_id = 1
+    tx.asset_id = tx_id
+    tx.transaction_date = datetime.date(2026, 9, day)
+    tx.type = "BUY"
+    tx.quantity = 1.0
+    tx.price = 1000.0
+    tx.total_amount = 1000.0
+    tx.currency = "KRW"
+    tx.exchange_rate = None
+    tx.memo = None
+    tx.asset = MagicMock()
+    tx.asset.name = f"종목{tx_id}"
+    tx.asset.ticker = f"T{tx_id:03d}"
+    tx.account = None
+    return tx
+
+
 @pytest.mark.asyncio
-async def test_handle_tx_command_default_limit():
+async def test_handle_tx_command_default_limit(monkeypatch):
     """/tx 명령어 수신 시 기본 limit(5)으로 조회 및 전송하는지 검증합니다."""
+    from src.backend.services.transaction_service import TransactionService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=101)
 
-    tx_resp = TransactionsResponse(transactions=[])
+    called = 0
 
-    mock_port = MagicMock()
-    mock_port.get_transactions = AsyncMock(return_value=tx_resp)
-    await handle_transactions(mock_client, chat_id=12345, text="/tx", query_port=mock_port)
+    def _fake_get_txs(_self, start_date=None, end_date=None):
+        nonlocal called
+        called += 1
+        return []
+
+    monkeypatch.setattr(TransactionService, "get_transactions", _fake_get_txs)
+    await handle_transactions(
+        mock_client, chat_id=12345, text="/tx", session_factory=lambda: MagicMock()
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
-    mock_port.get_transactions.assert_awaited_once()
+    assert called == 1
     mock_client.send_message.assert_awaited_once_with(12345, "📝 최근 거래 내역이 없습니다.")
 
 
 @pytest.mark.asyncio
-async def test_handle_tx_command_custom_limit_and_alias():
+async def test_handle_tx_command_custom_limit_and_alias(monkeypatch):
     """/transactions 10 등 커스텀 인자 파싱 및 별칭 명령어가 정상 작동하는지 검증합니다."""
+    from src.backend.services.transaction_service import TransactionService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=102)
 
-    # 15건의 더미 거래내역
-    items = [
-        TransactionItem(
-            id=i,
-            account_id=1,
-            asset_id=i,
-            transaction_date=f"2026-09-{i:02d}",
-            type="BUY",
-            quantity=1.0,
-            price=1000.0,
-            total_amount=1000.0,
-            currency="KRW",
-            asset_name=f"종목{i}",
-        )
-        for i in range(1, 16)
-    ]
-    tx_resp = TransactionsResponse(transactions=items)
-
-    mock_port = MagicMock()
-    mock_port.get_transactions = AsyncMock(return_value=tx_resp)
-    # /transactions 10 호출
-    await handle_transactions(mock_client, chat_id=12345, text="/transactions 10", query_port=mock_port)
+    items = [_make_fake_tx(i, i) for i in range(1, 16)]
+    monkeypatch.setattr(TransactionService, "get_transactions", lambda _self, **_kw: items)
+    await handle_transactions(
+        mock_client, chat_id=12345, text="/transactions 10", session_factory=lambda: MagicMock()
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
     sent_msg = mock_client.send_message.await_args[0][1]
@@ -420,61 +434,50 @@ async def test_handle_tx_command_custom_limit_and_alias():
 
 
 @pytest.mark.asyncio
-async def test_handle_tx_command_invalid_param_fallback():
+async def test_handle_tx_command_invalid_param_fallback(monkeypatch):
     """/tx abc 등 숫자가 아닌 인자 전달 시 기본값(5)으로 안전하게 대체되는지 검증합니다."""
+    from src.backend.services.transaction_service import TransactionService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=103)
 
-    items = [
-        TransactionItem(
-            id=i,
-            account_id=1,
-            asset_id=i,
-            transaction_date=f"2026-09-{i:02d}",
-            type="BUY",
-            quantity=1.0,
-            price=1000.0,
-            total_amount=1000.0,
-            currency="KRW",
-            asset_name=f"종목{i}",
-        )
-        for i in range(1, 10)
-    ]
-    tx_resp = TransactionsResponse(transactions=items)
-
-    mock_port = MagicMock()
-    mock_port.get_transactions = AsyncMock(return_value=tx_resp)
-    # 음수 및 문자열 인자 테스트
-    await handle_transactions(mock_client, chat_id=12345, text="/tx invalid_arg", query_port=mock_port)
+    items = [_make_fake_tx(i, i) for i in range(1, 10)]
+    monkeypatch.setattr(TransactionService, "get_transactions", lambda _self, **_kw: items)
+    await handle_transactions(
+        mock_client, chat_id=12345, text="/tx invalid_arg", session_factory=lambda: MagicMock()
+    )
 
     sent_msg = mock_client.send_message.await_args[0][1]
     assert "최근 5건" in sent_msg
 
 
 @pytest.mark.asyncio
-async def test_handle_yearly_command_success():
+async def test_handle_yearly_command_success(monkeypatch):
     """/yearly 명령어 수신 시 Typing 액션 후 연도별 통계를 전송하는지 검증합니다."""
+    from src.backend.services.dashboard_service import DashboardService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=104)
 
-    yearly_resp = YearlyStatsResponse(
-        stats=[
-            YearlyStatItem(
-                year=2026,
-                contribution=5000000.0,
-                profit=10000000.0,
-                roi=10.0,
-                assets=100000000.0,
-                increase=15000000.0,
-            )
-        ]
+    monkeypatch.setattr(
+        DashboardService,
+        "get_yearly_stats",
+        lambda _self: [
+            {
+                "year": 2026,
+                "contribution": 5000000.0,
+                "profit": 10000000.0,
+                "roi": 10.0,
+                "assets": 100000000.0,
+                "increase": 15000000.0,
+            }
+        ],
     )
-
-    mock_port = MagicMock()
-    mock_port.get_yearly_stats = AsyncMock(return_value=yearly_resp)
-    await handle_yearly(mock_client, chat_id=12345, text="/yearly", query_port=mock_port)
+    await handle_yearly(
+        mock_client, chat_id=12345, text="/yearly", session_factory=lambda: MagicMock()
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
     sent_msg = mock_client.send_message.await_args[0][1]
@@ -483,28 +486,33 @@ async def test_handle_yearly_command_success():
 
 
 @pytest.mark.asyncio
-async def test_handle_daily_command_custom_days():
+async def test_handle_daily_command_custom_days(monkeypatch):
     """/daily 3 명령어 수신 시 지정된 일수(3일)로 포맷팅하여 전송하는지 검증합니다."""
+    from src.backend.services.dashboard_service import DashboardService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=105)
 
     stats = [
-        DailyStatItem(
-            date=f"2026-09-{i:02d}",
-            contribution=0.0,
-            profit=100000.0,
-            roi=0.1,
-            assets=100000000.0,
-            increase=100000.0,
-        )
+        {
+            "date": f"2026-09-{i:02d}",
+            "contribution": 0.0,
+            "profit": 100000.0,
+            "roi": 0.1,
+            "assets": 100000000.0,
+            "increase": 100000.0,
+        }
         for i in range(1, 10)
     ]
-    daily_resp = DailyStatsResponse(stats=stats)
-
-    mock_port = MagicMock()
-    mock_port.get_daily_stats = AsyncMock(return_value=daily_resp)
-    await handle_daily(mock_client, chat_id=12345, text="/daily 3", query_port=mock_port)
+    monkeypatch.setattr(
+        DashboardService,
+        "get_daily_stats",
+        lambda _self, **_kw: stats,
+    )
+    await handle_daily(
+        mock_client, chat_id=12345, text="/daily 3", session_factory=lambda: MagicMock()
+    )
 
     mock_client.send_chat_action.assert_awaited_once_with(12345, "typing")
     sent_msg = mock_client.send_message.await_args[0][1]
@@ -512,28 +520,45 @@ async def test_handle_daily_command_custom_days():
 
 
 @pytest.mark.asyncio
-async def test_command_handlers_error_handling():
-    """API 호출 실패 시 사용자 친화적인 에러 메시지를 응답하는지 검증합니다."""
+async def test_command_handlers_error_handling(monkeypatch):
+    """도메인 호출 실패 시 사용자 친화적인 에러 메시지를 응답하는지 검증합니다."""
+    from src.backend.services.dashboard_service import DashboardService
+    from src.backend.services.transaction_service import TransactionService
+
     mock_client = MagicMock(spec=TelegramClient)
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=106)
 
-    mock_port = MagicMock()
+    def _raise_tx(_self, **_kw):
+        raise RuntimeError("DB 조회 실패")
+
+    def _raise_yearly(_self):
+        raise RuntimeError("통계 연산 오류")
+
+    def _raise_daily(_self, **_kw):
+        raise RuntimeError("스냅샷 서버 응답 없음")
+
     # 1. tx 에러
-    mock_port.get_transactions = AsyncMock(side_effect=AssetClientError("DB 조회 실패"))
-    await handle_transactions(mock_client, chat_id=12345, text="/tx", query_port=mock_port)
+    monkeypatch.setattr(TransactionService, "get_transactions", _raise_tx)
+    await handle_transactions(
+        mock_client, chat_id=12345, text="/tx", session_factory=lambda: MagicMock()
+    )
     assert "⚠️ 최근 거래내역을 가져오는데 실패했습니다: DB 조회 실패" in mock_client.send_message.await_args[0][1]
 
     # 2. yearly 에러
     mock_client.send_message.reset_mock()
-    mock_port.get_yearly_stats = AsyncMock(side_effect=AssetClientError("통계 연산 오류"))
-    await handle_yearly(mock_client, chat_id=12345, text="/yearly", query_port=mock_port)
+    monkeypatch.setattr(DashboardService, "get_yearly_stats", _raise_yearly)
+    await handle_yearly(
+        mock_client, chat_id=12345, text="/yearly", session_factory=lambda: MagicMock()
+    )
     assert "⚠️ 연간 수익률 정보를 가져오는데 실패했습니다: 통계 연산 오류" in mock_client.send_message.await_args[0][1]
 
     # 3. daily 에러
     mock_client.send_message.reset_mock()
-    mock_port.get_daily_stats = AsyncMock(side_effect=AssetClientError("스냅샷 서버 응답 없음"))
-    await handle_daily(mock_client, chat_id=12345, text="/daily", query_port=mock_port)
+    monkeypatch.setattr(DashboardService, "get_daily_stats", _raise_daily)
+    await handle_daily(
+        mock_client, chat_id=12345, text="/daily", session_factory=lambda: MagicMock()
+    )
     assert "⚠️ 일별 수익률 정보를 가져오는데 실패했습니다: 스냅샷 서버 응답 없음" in mock_client.send_message.await_args[0][1]
 
 
@@ -542,8 +567,11 @@ async def test_command_handlers_error_handling():
 # ============================================================================
 
 @pytest.mark.asyncio
-async def test_bot_routes_tx_yearly_daily_commands():
+async def test_bot_routes_tx_yearly_daily_commands(monkeypatch):
     """TelegramBot이 /tx, /yearly, /daily 명령어를 수신하여 각각 적절한 핸들러로 라우팅하는지 검증합니다."""
+    from src.backend.services.dashboard_service import DashboardService
+    from src.backend.services.transaction_service import TransactionService
+
     tg_config = TelegramConfig(
         bot_token="test_token",
         allowed_user_ids=[12345],
@@ -553,7 +581,6 @@ async def test_bot_routes_tx_yearly_daily_commands():
     mock_client.send_chat_action = AsyncMock(return_value=True)
     mock_client.send_message = AsyncMock(return_value=200)
 
-    # 3개 명령어에 대한 순차 updates 모킹
     updates = [
         {
             "update_id": 701,
@@ -585,12 +612,15 @@ async def test_bot_routes_tx_yearly_daily_commands():
     ]
     mock_client.get_updates = AsyncMock(return_value=updates)
 
-    mock_port = MagicMock()
-    mock_port.get_transactions = AsyncMock(return_value=TransactionsResponse(transactions=[]))
-    mock_port.get_yearly_stats = AsyncMock(return_value=YearlyStatsResponse(stats=[]))
-    mock_port.get_daily_stats = AsyncMock(return_value=DailyStatsResponse(stats=[]))
+    monkeypatch.setattr(TransactionService, "get_transactions", lambda _self, **_kw: [])
+    monkeypatch.setattr(DashboardService, "get_yearly_stats", lambda _self: [])
+    monkeypatch.setattr(DashboardService, "get_daily_stats", lambda _self, **_kw: [])
 
-    bot = TelegramBot(config=tg_config, client=mock_client, query_port=mock_port)
+    bot = TelegramBot(
+        config=tg_config,
+        client=mock_client,
+        session_factory=lambda: MagicMock(),
+    )
     next_offset = await bot.poll_once(offset=700)
 
     assert next_offset == 704

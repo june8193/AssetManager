@@ -87,7 +87,7 @@ def _seed_attribution_scenario(db_session, portfolio_builder, as_of: datetime.da
 
 
 @pytest.mark.asyncio
-async def test_get_benchmark_attribution_default(asgi_mcp_client, db_session, portfolio_builder):
+async def test_get_benchmark_attribution_default(mcp_backend_context, db_session, portfolio_builder):
     """기준일(as_of_date) 생략 시 실제 /api/benchmark/attribution 응답 스키마 정합성을 검증합니다."""
     today = datetime.date.today()
     _seed_attribution_scenario(db_session, portfolio_builder, today)
@@ -114,7 +114,7 @@ async def test_get_benchmark_attribution_default(asgi_mcp_client, db_session, po
 
 
 @pytest.mark.asyncio
-async def test_get_benchmark_attribution_with_as_of_date(asgi_mcp_client, db_session, portfolio_builder):
+async def test_get_benchmark_attribution_with_as_of_date(mcp_backend_context, db_session, portfolio_builder):
     """기준일(as_of_date) 지정 시 실제 백엔드 쿼리 파라미터 전달 및 해당 기준일 응답을 검증합니다."""
     target_date = datetime.date(2026, 6, 30)
     _seed_attribution_scenario(db_session, portfolio_builder, target_date)
@@ -128,18 +128,19 @@ async def test_get_benchmark_attribution_with_as_of_date(asgi_mcp_client, db_ses
 
 
 @pytest.mark.asyncio
-async def test_get_benchmark_attribution_exception(asgi_mcp_client):
-    """API 호출 중 네트워크 예외 발생 시 에러 딕셔너리 반환을 테스트합니다."""
-    def _raise(_req):
-        raise httpx.ConnectError("연결 실패")
+async def test_get_benchmark_attribution_exception(mcp_backend_context, monkeypatch):
+    """벤치마크 기여도 도메인 호출 중 예외 발생 시 에러 딕셔너리 반환을 테스트합니다."""
+    from src.backend.services.benchmark_service import BenchmarkService
 
-    await asgi_mcp_client.aclose()
-    asgi_mcp_client._transport = httpx.MockTransport(_raise)
+    async def _fail(_self, **_kwargs):
+        raise RuntimeError("기여도 산출 실패")
+
+    monkeypatch.setattr(BenchmarkService, "get_attribution_summary", _fail)
 
     result = await get_benchmark_attribution()
 
     assert "error" in result
-    assert "연결 실패" in result["error"] or "오류" in result["error"]
+    assert "기여도 산출 실패" in result["error"] or "오류" in result["error"]
 
 
 @pytest.mark.asyncio

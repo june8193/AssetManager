@@ -124,7 +124,7 @@ def _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
 
 @pytest.mark.asyncio
-async def test_get_asset_summary_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_asset_summary_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """총자산 요약 정보 MCP 도구가 실제 백엔드 /api/dashboard/summary를 통과하는지 검증합니다."""
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -138,7 +138,7 @@ async def test_get_asset_summary_mcp(asgi_mcp_client, db_session, portfolio_buil
 
 
 @pytest.mark.asyncio
-async def test_get_asset_ratios_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_asset_ratios_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """자산 비중 조회 MCP 도구가 리밸런싱·변동성 엔드포인트를 관통해 정상 응답을 반환하는지 검증합니다."""
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -147,12 +147,15 @@ async def test_get_asset_ratios_mcp(asgi_mcp_client, db_session, portfolio_build
     assert "error" not in result
     assert "major_results" in result
     assert len(result["major_results"]) > 0
+    for item in result["major_results"]:
+        assert "parent_category" in item
+        assert item["parent_category"] is None
     for legacy_key in ("sharpe_ratio", "sortino_ratio", "mdd", "max_mdd"):
         assert legacy_key not in result
 
 
 @pytest.mark.asyncio
-async def test_get_portfolio_status_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_portfolio_status_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """포트폴리오 상태 조회 MCP 도구가 실제 /api/portfolio/status를 통과하는지 검증합니다."""
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -170,20 +173,17 @@ async def test_get_portfolio_status_mcp(asgi_mcp_client, db_session, portfolio_b
 
 @pytest.mark.asyncio
 async def test_mcp_risk_volatility_api_error_fallback(
-    asgi_mcp_client, asgi_app, db_session, portfolio_builder, fake_market_adapter
+    mcp_backend_context, db_session, portfolio_builder, fake_market_adapter, monkeypatch
 ):
-    """리스크 변동성 API 호출만 500 실패해도 기존 자산·비중 응답을 정상 반환하는지 검증합니다."""
+    """리스크 변동성 진단 호출만 실패해도 기존 자산·비중 응답을 정상 반환하는지 검증합니다."""
+    from src.backend.services.risk_service import RiskService
+
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
-    real_transport = httpx.ASGITransport(app=asgi_app)
+    async def _fail_diagnosis(_self, **_kwargs):
+        raise RuntimeError("리스크 도메인 일시 장애")
 
-    async def _selective_error_handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/v1/risk/volatility":
-            return httpx.Response(500, json={"detail": "리스크 API 일시 장애"})
-        return await real_transport.handle_async_request(request)
-
-    await asgi_mcp_client.aclose()
-    asgi_mcp_client._transport = httpx.MockTransport(_selective_error_handler)
+    monkeypatch.setattr(RiskService, "get_volatility_diagnosis", _fail_diagnosis)
 
     ratios_res = await get_asset_ratios()
     assert "error" not in ratios_res
@@ -197,7 +197,7 @@ async def test_mcp_risk_volatility_api_error_fallback(
 
 
 @pytest.mark.asyncio
-async def test_get_yearly_stats_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_yearly_stats_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """연도별 통계 조회 MCP 도구가 실제 /api/dashboard/yearly를 통과하는지 검증합니다."""
     today = _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -210,7 +210,7 @@ async def test_get_yearly_stats_mcp(asgi_mcp_client, db_session, portfolio_build
 
 
 @pytest.mark.asyncio
-async def test_get_monthly_stats_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_monthly_stats_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """월별 통계 조회 MCP 도구가 실제 /api/dashboard/monthly를 통과하는지 검증합니다."""
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -223,7 +223,7 @@ async def test_get_monthly_stats_mcp(asgi_mcp_client, db_session, portfolio_buil
 
 
 @pytest.mark.asyncio
-async def test_get_daily_stats_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_daily_stats_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """일자별 통계 조회 MCP 도구가 실제 /api/dashboard/daily를 통과하는지 검증합니다."""
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -233,10 +233,11 @@ async def test_get_daily_stats_mcp(asgi_mcp_client, db_session, portfolio_builde
     assert "stats" in result
     assert len(result["stats"]) >= 1
     assert "date" in result["stats"][0]
+    assert isinstance(result["stats"][0]["date"], str)
 
 
 @pytest.mark.asyncio
-async def test_get_daily_stats_mcp_with_date_range(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_daily_stats_mcp_with_date_range(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """일자별 통계 조회 MCP 도구에 기간 필터를 적용해 실제 백엔드 응답을 검증합니다."""
     today = _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
     start_str = (today - datetime.timedelta(days=5)).isoformat()
@@ -250,7 +251,7 @@ async def test_get_daily_stats_mcp_with_date_range(asgi_mcp_client, db_session, 
 
 
 @pytest.mark.asyncio
-async def test_get_snapshots_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_snapshots_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """계좌 스냅샷 이력 조회 MCP 도구가 실제 /api/dashboard/snapshots를 통과하는지 검증합니다."""
     today = _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -263,7 +264,7 @@ async def test_get_snapshots_mcp(asgi_mcp_client, db_session, portfolio_builder,
 
 
 @pytest.mark.asyncio
-async def test_get_snapshots_mcp_with_date_range(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_snapshots_mcp_with_date_range(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """계좌 스냅샷 이력 조회 MCP 도구에 기간 필터를 적용해 실제 백엔드 응답을 검증합니다."""
     today = _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
     start_str = (today - datetime.timedelta(days=5)).isoformat()
@@ -278,7 +279,7 @@ async def test_get_snapshots_mcp_with_date_range(asgi_mcp_client, db_session, po
 
 
 @pytest.mark.asyncio
-async def test_get_watchlist_prices_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_watchlist_prices_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """관심종목 시세 조회 MCP 도구가 실제 /api/watchlist/prices를 통과해 종목명과 시세를 반환하는지 검증합니다."""
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -293,7 +294,7 @@ async def test_get_watchlist_prices_mcp(asgi_mcp_client, db_session, portfolio_b
 
 
 @pytest.mark.asyncio
-async def test_get_market_history_mcp(asgi_mcp_client, db_session):
+async def test_get_market_history_mcp(mcp_backend_context, db_session):
     """시장 지수 역사적 가격 조회 MCP 도구가 실제 /api/market/history를 통과하는지 검증합니다."""
     d1 = datetime.date(2026, 7, 17)
     db_session.add(HistoricalPrice(ticker="^KS11", price_date=d1, close_price=2500.0))
@@ -308,7 +309,7 @@ async def test_get_market_history_mcp(asgi_mcp_client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_get_market_history_mcp_multi_tickers_with_vix(asgi_mcp_client, db_session):
+async def test_get_market_history_mcp_multi_tickers_with_vix(mcp_backend_context, db_session):
     """시장 지수 역사적 가격 조회 MCP 도구에서 복수 지수 및 ^VIX 조회가 실제 백엔드를 통과하는지 검증합니다."""
     d1 = datetime.date(2026, 7, 16)
     d2 = datetime.date(2026, 7, 17)
@@ -335,7 +336,7 @@ async def test_get_market_history_mcp_multi_tickers_with_vix(asgi_mcp_client, db
 
 
 @pytest.mark.asyncio
-async def test_get_stock_history_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_stock_history_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """개별 주가 조회 MCP 도구가 실제 /api/stocks/prices를 통과하는지 검증합니다."""
     today = datetime.date.today()
     portfolio_builder.with_asset(ticker="005930", name="삼성전자", country="KR")
@@ -353,7 +354,7 @@ async def test_get_stock_history_mcp(asgi_mcp_client, db_session, portfolio_buil
 
 
 @pytest.mark.asyncio
-async def test_get_transactions_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_transactions_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """거래 내역 조회 MCP 도구가 실제 /api/db/transactions를 통과하는지 검증합니다."""
     _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -368,7 +369,7 @@ async def test_get_transactions_mcp(asgi_mcp_client, db_session, portfolio_build
 
 @pytest.mark.asyncio
 async def test_refresh_market_prices_mcp(
-    asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter, monkeypatch
+    mcp_backend_context, db_session, portfolio_builder, fake_market_adapter, monkeypatch
 ):
     """수동 시세 최신화 MCP 도구가 실제 POST /api/dashboard/refresh를 통과하는지 검증합니다."""
     from src.backend.services.market_query_service import manual_refresh_cooldown
@@ -383,7 +384,7 @@ async def test_refresh_market_prices_mcp(
 
 
 @pytest.mark.asyncio
-async def test_check_market_holiday_mcp(asgi_mcp_client):
+async def test_check_market_holiday_mcp(mcp_backend_context):
     """시장 휴장일 조회 MCP 도구가 실제 /api/market/holiday를 통과하는지 검증합니다."""
     result = await check_market_holiday(date="2026-07-18", country="KR")
 
@@ -410,7 +411,7 @@ async def test_get_market_indices_mcp_retired():
 
 
 @pytest.mark.asyncio
-async def test_get_portfolio_volatility_mcp(asgi_mcp_client, db_session, portfolio_builder, fake_market_adapter):
+async def test_get_portfolio_volatility_mcp(mcp_backend_context, db_session, portfolio_builder, fake_market_adapter):
     """포트폴리오 내재 변동성 및 위험 기여도 MCP 도구가 실제 /api/v1/risk/volatility를 통과하고 대용량 필드를 제거하는지 검증합니다."""
     today = _seed_portfolio_scenario(db_session, portfolio_builder, fake_market_adapter)
 
@@ -433,21 +434,22 @@ async def test_get_portfolio_volatility_mcp(asgi_mcp_client, db_session, portfol
 
 
 @pytest.mark.asyncio
-async def test_get_portfolio_volatility_mcp_invalid_period(asgi_mcp_client):
+async def test_get_portfolio_volatility_mcp_invalid_period(mcp_backend_context):
     """허용되지 않은 period 전달 시 API 호출 없이 오류를 반환하는지 검증합니다."""
     result = await get_portfolio_volatility(period="5Y")
     assert "error" in result
 
 
 @pytest.mark.asyncio
-async def test_get_portfolio_volatility_mcp_api_error(asgi_mcp_client):
-    """리스크 API 호출 실패 시 오류 딕셔너리를 반환하는지 검증합니다."""
-    def _raise(_req):
-        raise httpx.ConnectError("API 장애")
+async def test_get_portfolio_volatility_mcp_api_error(mcp_backend_context, monkeypatch):
+    """리스크 진단 도메인 호출 실패 시 오류 딕셔너리를 반환하는지 검증합니다."""
+    from src.backend.services.risk_service import RiskService
 
-    await asgi_mcp_client.aclose()
-    asgi_mcp_client._transport = httpx.MockTransport(_raise)
+    async def _fail_diagnosis(_self, **_kwargs):
+        raise RuntimeError("도메인 장애")
+
+    monkeypatch.setattr(RiskService, "get_volatility_diagnosis", _fail_diagnosis)
 
     result = await get_portfolio_volatility(period="1Y")
     assert "error" in result
-    assert "API 장애" in result["error"] or "오류" in result["error"]
+    assert "도메인 장애" in result["error"] or "오류" in result["error"]
