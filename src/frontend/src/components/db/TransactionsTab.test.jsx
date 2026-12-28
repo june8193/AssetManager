@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TransactionsTab from './TransactionsTab';
 import { MaskingProvider } from '../../contexts/MaskingContext';
@@ -1320,6 +1320,57 @@ describe('TransactionsTab', () => {
       expect(putBody.memo).toBe('메모 수정 완료');
     });
 
+    it('인라인 편집 중 IME 조합 상태(isComposing 또는 keyCode 229)의 Enter는 저장을 실행하지 않고, 조합 완료 후 Enter만 PUT 저장을 실행해야 한다', async () => {
+      const putRequests = [];
+
+      vi.stubGlobal('fetch', vi.fn((url, options) => {
+        if (url.includes('/transactions/1') && options?.method === 'PUT') {
+          putRequests.push(JSON.parse(options.body));
+          return Promise.resolve({ ok: true, json: () => Promise.resolve({ id: 1, ...JSON.parse(options.body) }) });
+        }
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(inlineMockTransactions) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(inlineMockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(inlineMockAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('적립식 매수')).toBeInTheDocument();
+      });
+
+      fireEvent.doubleClick(screen.getByTestId('tx-row-1'));
+      const memoInput = screen.getByDisplayValue('적립식 매수');
+      fireEvent.change(memoInput, { target: { value: '한글 메모' } });
+
+      // Chrome/Firefox: isComposing: true (조합 확정 방지를 위해 preventDefault도 호출되지 않아야 함)
+      const composingEvent = createEvent.keyDown(memoInput, { key: 'Enter', code: 'Enter', isComposing: true });
+      fireEvent(memoInput, composingEvent);
+      // Safari (WebKit #165004): compositionend 이후 keyCode === 229
+      const keyCode229Event = createEvent.keyDown(memoInput, { key: 'Enter', code: 'Enter', keyCode: 229 });
+      fireEvent(memoInput, keyCode229Event);
+
+      expect(composingEvent.defaultPrevented).toBe(false);
+      expect(keyCode229Event.defaultPrevented).toBe(false);
+      expect(putRequests).toHaveLength(0);
+      expect(screen.getByDisplayValue('한글 메모')).toBeInTheDocument();
+
+      // 조합 완료 후 일반 Enter
+      const normalEnterEvent = createEvent.keyDown(memoInput, { key: 'Enter', code: 'Enter' });
+      fireEvent(memoInput, normalEnterEvent);
+      expect(normalEnterEvent.defaultPrevented).toBe(true);
+
+      await waitFor(() => {
+        expect(putRequests).toHaveLength(1);
+      });
+      expect(putRequests[0].memo).toBe('한글 메모');
+    });
+
     it('인라인 편집 중 TRANSFER 선택 시 inline-subrow-transfer가 렌더링되고 도착 계좌를 선택할 수 있어야 한다', async () => {
       vi.stubGlobal('fetch', vi.fn((url) => {
         if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve(inlineMockTransactions) });
@@ -1561,6 +1612,49 @@ describe('TransactionsTab', () => {
       });
       expect(screen.getByTestId('draft-date-input-1')).toHaveValue('2026-06-20');
       expect(screen.getByTestId('draft-account-select-1')).toHaveValue('2');
+      expect(screen.getByTestId('draft-memo-input-1')).toHaveValue('');
+    });
+
+    it('신규 메모 입력 칸에서 IME 조합 상태(isComposing 또는 keyCode 229)의 Enter는 새 행을 추가하지 않고, 조합 완료 후 Enter만 행을 추가해야 한다', async () => {
+      vi.stubGlobal('fetch', vi.fn((url) => {
+        if (url.endsWith('/transactions')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+        if (url.endsWith('/accounts')) return Promise.resolve({ ok: true, json: () => Promise.resolve(sheetMockAccounts) });
+        if (url.endsWith('/assets')) return Promise.resolve({ ok: true, json: () => Promise.resolve(sheetMockAssets) });
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      }));
+
+      render(
+        <MaskingProvider>
+          <TransactionsTab />
+        </MaskingProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText('신규 거래 다중 입력')).toBeInTheDocument();
+      });
+
+      const memoInput0 = screen.getByTestId('draft-memo-input-0');
+      fireEvent.change(memoInput0, { target: { value: '한글 거래 메모' } });
+
+      // Chrome/Firefox: isComposing: true (조합 확정 방지를 위해 preventDefault도 호출되지 않아야 함)
+      const composingEvent = createEvent.keyDown(memoInput0, { key: 'Enter', code: 'Enter', isComposing: true });
+      fireEvent(memoInput0, composingEvent);
+      // Safari (WebKit #165004): compositionend 이후 keyCode === 229
+      const keyCode229Event = createEvent.keyDown(memoInput0, { key: 'Enter', code: 'Enter', keyCode: 229 });
+      fireEvent(memoInput0, keyCode229Event);
+
+      expect(composingEvent.defaultPrevented).toBe(false);
+      expect(keyCode229Event.defaultPrevented).toBe(false);
+      expect(screen.queryByTestId('draft-date-input-1')).not.toBeInTheDocument();
+
+      // 조합 완료 후 일반 Enter
+      const normalEnterEvent = createEvent.keyDown(memoInput0, { key: 'Enter', code: 'Enter' });
+      fireEvent(memoInput0, normalEnterEvent);
+      expect(normalEnterEvent.defaultPrevented).toBe(true);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('draft-date-input-1')).toBeInTheDocument();
+      });
       expect(screen.getByTestId('draft-memo-input-1')).toHaveValue('');
     });
 

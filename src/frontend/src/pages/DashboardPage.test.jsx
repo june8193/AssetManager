@@ -127,7 +127,11 @@ describe('DashboardPage', () => {
     expect(screen.getByText('60.0%')).toBeDefined();
   });
 
-  it('계좌 확장 후 자산 목록을 정렬할 수 있다', async () => {
+  it('계좌 확장 후 자산 목록을 정렬할 수 있고 원본 assets 배열을 변이하지 않는다', async () => {
+    const originalAssets = [
+      { ticker: 'B', name: '자산B', category: '주식', valuation_krw: 1000, quantity: 1, price: 1000, country: 'KR' },
+      { ticker: 'A', name: '자산A', category: '현금', valuation_krw: 2000, quantity: 1, price: 2000, country: 'KR' },
+    ];
     installDashboardRoutes({
       summary: {
         ...baseSummary,
@@ -137,10 +141,7 @@ describe('DashboardPage', () => {
             name: '테스트 계좌',
             provider: '테스트',
             total_valuation_krw: 3000,
-            assets: [
-              { ticker: 'B', name: '자산B', category: '주식', valuation_krw: 1000, quantity: 1, price: 1000, country: 'KR' },
-              { ticker: 'A', name: '자산A', category: '현금', valuation_krw: 2000, quantity: 1, price: 2000, country: 'KR' },
-            ],
+            assets: originalAssets,
           },
         ],
       },
@@ -153,6 +154,7 @@ describe('DashboardPage', () => {
     const assetNames = screen.getAllByText(/자산[AB]/).map((el) => el.textContent);
     expect(assetNames[0]).toBe('자산A');
     expect(assetNames[1]).toBe('자산B');
+    expect(originalAssets.map((a) => a.ticker)).toEqual(['B', 'A']);
 
     const sortSelect = screen.getByRole('combobox');
     fireEvent.change(sortSelect, { target: { value: 'category' } });
@@ -160,6 +162,7 @@ describe('DashboardPage', () => {
     const sortedAssetNames = screen.getAllByText(/자산[AB]/).map((el) => el.textContent);
     expect(sortedAssetNames[0]).toBe('자산B');
     expect(sortedAssetNames[1]).toBe('자산A');
+    expect(originalAssets.map((a) => a.ticker)).toEqual(['B', 'A']);
   });
 
   it('누적 투자 원금, 누적 투자 수익, 누적 수익률 및 프로그레스 바가 정상적으로 렌더링된다', async () => {

@@ -24,7 +24,7 @@ export default function MobileAccountCard({ account }) {
 
   // 보유 종목 정렬 (1차: valuation_krw 내림차순, 2차: name 오름차순)
   const sortedAssets = useMemo(() => {
-    return [...assets].sort((a, b) => {
+    return assets.toSorted((a, b) => {
       const valA = Number(a?.valuation_krw) || 0;
       const valB = Number(b?.valuation_krw) || 0;
       if (valB !== valA) {

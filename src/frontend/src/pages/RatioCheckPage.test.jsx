@@ -162,7 +162,11 @@ describe('RatioCheckPage', () => {
     expect(screen.queryByText('소액자산')).toBeNull();
   });
 
-  it('소분류 단계에서 계좌 정보가 평가액 내림차순으로 정렬된다', async () => {
+  it('소분류 단계에서 계좌 정보가 원본 배열을 변이하지 않고 평가액 내림차순으로 정렬된다', async () => {
+    const originalAccounts = [
+      { account_id: 3, account_name: '소액계좌', provider: '키움', alias: '연금', quantity: 10, valuation_krw: 10000000 },
+      { account_id: 4, account_name: '고액계좌', provider: '미래', alias: '개인', quantity: 40, valuation_krw: 40000000 },
+    ];
     installRatioRoutes({
       hierarchy: [
         {
@@ -179,10 +183,7 @@ describe('RatioCheckPage', () => {
                   name: '애플',
                   ticker: 'AAPL',
                   valuation_krw: 50000000,
-                  accounts: [
-                    { account_id: 3, account_name: '소액계좌', provider: '키움', alias: '연금', quantity: 10, valuation_krw: 10000000 },
-                    { account_id: 4, account_name: '고액계좌', provider: '미래', alias: '개인', quantity: 40, valuation_krw: 40000000 },
-                  ],
+                  accounts: originalAccounts,
                 },
               ],
             },
@@ -200,6 +201,7 @@ describe('RatioCheckPage', () => {
     const elementHigh = screen.getByText('고액계좌(개인)');
     const elementLow = screen.getByText('소액계좌(연금)');
     expect(elementHigh.compareDocumentPosition(elementLow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(originalAccounts.map((a) => a.account_id)).toEqual([3, 4]);
   });
 
   it('투자 계산기 탭에서 비중 계산, 자동채우기, 저장 요청이 정상 작동한다', async () => {

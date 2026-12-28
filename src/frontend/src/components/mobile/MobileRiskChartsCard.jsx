@@ -62,7 +62,7 @@ const MDD_SERIES = [
 ];
 
 // 내 포트폴리오 라인이 벤치마크 점선 위에 그려지도록 역순 렌더링
-const MDD_CHART_SERIES = [...MDD_SERIES].reverse();
+const MDD_CHART_SERIES = MDD_SERIES.toReversed();
 
 /**
  * 모바일 리스크 시각화 2종 차트 카드(변동성 vs 기여도, 벤치마크 대비 MDD 방어력) 컴포넌트입니다.

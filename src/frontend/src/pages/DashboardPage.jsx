@@ -81,7 +81,7 @@ const DashboardPage = () => {
     
     return data.accounts.map(acc => {
       const sortType = assetSortOptions[acc.id] || 'valuation';
-      const sortedAssets = [...(acc.assets || [])].sort((a, b) => {
+      const sortedAssets = (acc.assets || []).toSorted((a, b) => {
         if (sortType === 'category') {
           const catA = a.category || '미분류';
           const catB = b.category || '미분류';

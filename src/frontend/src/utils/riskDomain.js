@@ -411,7 +411,7 @@ export function buildVolatilityBarData(
   if (!assets?.length) return [];
   const filtered = assets.filter((a) => !a.is_cash && ((a.weight ?? 0) > 0 || a.is_added));
   const ordered = sortByShareDesc
-    ? [...filtered].sort((a, b) => (b.volatility_share ?? 0) - (a.volatility_share ?? 0))
+    ? filtered.toSorted((a, b) => (b.volatility_share ?? 0) - (a.volatility_share ?? 0))
     : filtered;
 
   return ordered.map((a) => ({

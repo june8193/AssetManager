@@ -455,6 +455,10 @@ const TransactionsTab = () => {
    */
   const handleInlineKeyDown = (e) => {
     if (e.key === 'Enter') {
+      // 한국어 IME 조합 중(Chrome/Firefox: isComposing, Safari WebKit #165004: keyCode 229) 조합 확정을 방해하지 않고 조기 저장만 차단
+      if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) {
+        return;
+      }
       e.preventDefault();
       handleInlineSave();
     } else if (e.key === 'Escape') {
@@ -698,6 +702,10 @@ const TransactionsTab = () => {
                           onChange={(e) => handleDraftRowChange(row.tempId, 'memo', e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
+                              // 한국어 IME 조합 중(Chrome/Firefox: isComposing, Safari WebKit #165004: keyCode 229) 조합 확정을 방해하지 않고 조기 행 추가만 차단
+                              if (e.isComposing || e.nativeEvent?.isComposing || e.keyCode === 229) {
+                                return;
+                              }
                               e.preventDefault();
                               handleAddDraftRow(row);
                             }

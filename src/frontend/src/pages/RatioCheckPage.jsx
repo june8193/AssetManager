@@ -190,7 +190,7 @@ const RatioCheckPage = () => {
         titleLabel: '포트폴리오 루트',
         chartData: data,
         targetChartData: targetData,
-        listData: [...data].sort((a, b) => b.value - a.value)
+        listData: data.toSorted((a, b) => b.value - a.value)
       };
     }
 
@@ -231,7 +231,7 @@ const RatioCheckPage = () => {
         titleLabel: '선택된 대분류',
         chartData: data,
         targetChartData: targetData,
-        listData: [...data].sort((a, b) => b.value - a.value)
+        listData: data.toSorted((a, b) => b.value - a.value)
       };
     }
 
@@ -276,7 +276,7 @@ const RatioCheckPage = () => {
         titleLabel: `대분류: ${majorNode.category_name}`,
         chartData: data,
         targetChartData: targetData,
-        listData: [...data].sort((a, b) => b.value - a.value)
+        listData: data.toSorted((a, b) => b.value - a.value)
       };
     }
 
@@ -801,7 +801,7 @@ const RatioCheckPage = () => {
                     {/* 아코디언 상세 계좌 정보 카드 */}
                     {level === 'sub' && expandedAssets[item.name] && item.raw && item.raw.accounts && item.raw.accounts.length > 0 && (
                       <div className="mt-2.5 pl-2 flex flex-col gap-2 w-full animate-fadeIn" onClick={(e) => e.stopPropagation()}>
-                        {[...item.raw.accounts].sort((a, b) => (b.valuation_krw || 0) - (a.valuation_krw || 0)).map((acc, accIdx) => {
+                        {item.raw.accounts.toSorted((a, b) => (b.valuation_krw || 0) - (a.valuation_krw || 0)).map((acc, accIdx) => {
                           const accountLabel = acc.alias ? `${acc.account_name}(${acc.alias})` : acc.account_name;
                           return (
                             <div key={accIdx} className="flex items-center justify-between bg-slate-50/70 border border-slate-100 rounded-xl p-2.5 shadow-sm hover:bg-white transition-colors">
