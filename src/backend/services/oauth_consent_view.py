@@ -49,9 +49,9 @@ def render_consent_html(
     )
 
     role_note = (
-        "관리자(Admin) 권한: 포트폴리오·지출·시장 데이터 및 시스템 DB/로그 도구 전체(22종) 접근"
+        "관리자(Admin) 권한: 포트폴리오·지출·시장 데이터 및 시스템 DB/로그 도구 전체(25종) 접근"
         if user_role == "admin"
-        else "뷰어(Viewer) 권한: 포트폴리오·지출·시세 갱신 등 조회 도구(18종) 접근 (시스템 DB/로그 제외)"
+        else "뷰어(Viewer) 권한: 포트폴리오·지출·시세 갱신 등 조회 도구(21종) 접근 (시스템 DB/로그 제외)"
     )
 
     return f"""<!DOCTYPE html>

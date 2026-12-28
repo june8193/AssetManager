@@ -5,6 +5,7 @@ import base64
 import hashlib
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from fastapi.testclient import TestClient
 
 from src.backend.config import AuthConfig
@@ -299,6 +300,33 @@ def test_google_login_blocks_open_redirect_in_next_param(
         assert cb_resp.headers["location"] == "/"
 
 
+def _request_authorize_consent(
+    client: TestClient,
+    db_session,
+    *,
+    client_name: str,
+):
+    """사전 등록 OAuth 클라이언트를 만들고 /oauth/authorize 동의 화면 응답을 반환합니다."""
+    redirect_uri = "http://localhost:8080/callback"
+    registered, _ = create_oauth_client(
+        db_session,
+        client_name=client_name,
+        redirect_uris=[redirect_uri],
+        is_dynamic=False,
+    )
+    return client.get(
+        "/oauth/authorize",
+        params={
+            "client_id": registered.client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "code_challenge": _make_s256_challenge(),
+            "code_challenge_method": "S256",
+        },
+        follow_redirects=False,
+    )
+
+
 def test_authorize_works_with_dev_auth_bypass(
     client: TestClient,
     db_session,
@@ -310,26 +338,55 @@ def test_authorize_works_with_dev_auth_bypass(
     monkeypatch.setattr(auth_service, "resolve_app_env", lambda: "development")
     app.dependency_overrides[get_auth_settings] = lambda: _build_auth_config(dev_auth_bypass=True)
 
-    registered, _ = create_oauth_client(
+    resp = _request_authorize_consent(
+        client,
         db_session,
         client_name="Local Dev Client",
-        redirect_uris=["http://localhost:8080/callback"],
-        is_dynamic=False,
-    )
-    resp = client.get(
-        "/oauth/authorize",
-        params={
-            "client_id": registered.client_id,
-            "redirect_uri": "http://localhost:8080/callback",
-            "response_type": "code",
-            "code_challenge": _make_s256_challenge(),
-            "code_challenge_method": "S256",
-        },
-        follow_redirects=False,
     )
     assert resp.status_code == 200
     assert "Local Dev Client" in resp.text
     assert "dev@local.test" in resp.text
+
+
+@pytest.mark.parametrize(
+    ("role_email", "expected_text", "unexpected_text"),
+    [
+        ("admin@example.com", "전체(25종)", "22종"),
+        ("viewer@example.com", "조회 도구(21종)", "18종"),
+    ],
+)
+def test_authorize_consent_screen_displays_current_mcp_tool_counts(
+    client: TestClient,
+    db_session,
+    monkeypatch,
+    role_email: str,
+    expected_text: str,
+    unexpected_text: str,
+):
+    """동의 화면 HTML은 역할별 최신 MCP 도구 수(admin 25종, viewer 21종)를 안내합니다."""
+    from src.backend.services import auth_service
+    from src.backend.services.auth_service import create_auth_session
+
+    monkeypatch.setattr(auth_service, "resolve_app_env", lambda: "production")
+    auth_cfg = _build_auth_config(public_base_url="https://asset.example.com")
+    app.dependency_overrides[get_auth_settings] = lambda: auth_cfg
+
+    raw_session_token, _ = create_auth_session(
+        db=db_session,
+        email=role_email,
+        name="Tester",
+        picture=None,
+    )
+    client.cookies.set(auth_cfg.session_cookie_name, raw_session_token)
+
+    resp = _request_authorize_consent(
+        client,
+        db_session,
+        client_name="Count Check Client",
+    )
+    assert resp.status_code == 200
+    assert expected_text in resp.text
+    assert unexpected_text not in resp.text
 
 
 def _extract_csrf_token(html_text: str) -> str:

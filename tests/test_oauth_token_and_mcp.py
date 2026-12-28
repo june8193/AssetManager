@@ -557,7 +557,7 @@ def test_mcp_dual_auth_www_authenticate_and_realtime_role_inheritance(
         assert invalid_resp.status_code == 401
         assert "resource_metadata=" in (invalid_resp.headers.get("www-authenticate") or "")
 
-        # 2. Admin OAuth Access Token -> 22개 전체 도구 허용 및 last_used_at 갱신
+        # 2. Admin OAuth Access Token -> 25개 전체 도구 허용 및 last_used_at 갱신
         admin_tokens = _issue_tokens_for_email(mcp_client, db_session, user_email="admin@example.com")
         admin_at = admin_tokens["access_token"]
         admin_conn = (
@@ -622,7 +622,7 @@ def test_mcp_dual_auth_www_authenticate_and_realtime_role_inheritance(
         assert removed_resp.status_code == 401
         assert "resource_metadata=" in (removed_resp.headers.get("www-authenticate") or "")
 
-        # 6. auth.mcp_api_key 병행 인증은 여전히 전체 22개 도구 허용
+        # 6. auth.mcp_api_key 병행 인증은 여전히 전체 25개 도구 허용
         key_sid = _init_mcp_session(mcp_client, "test-mcp-bearer-key")
         key_tables_resp = _call_mcp_raw(mcp_client, session_id=key_sid, token="test-mcp-bearer-key", tool_name="get_db_tables", req_id=32)
         assert not _parse_mcp_response(key_tables_resp)["result"].get("isError")
