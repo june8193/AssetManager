@@ -150,8 +150,8 @@ describe('App 적응형 레이아웃 분기', () => {
     window.history.pushState({}, '', '/');
     const { unmount } = render(<App />);
 
-    const changelogLink = await screen.findByRole('link', { name: '업데이트 내역' });
-    fireEvent.click(changelogLink);
+    const versionBadgeLink = await screen.findByRole('link', { name: /업데이트 내역 \(v/i });
+    fireEvent.click(versionBadgeLink);
 
     await waitFor(() => {
       expect(window.location.pathname).toBe('/changelog');
@@ -200,7 +200,107 @@ describe('App 적응형 레이아웃 분기', () => {
       expect(window.location.pathname).toBe('/');
     });
     expect(await screen.findByRole('navigation', { name: /메인 메뉴/i })).toBeInTheDocument();
-    expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '데이터 관리' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '시스템' })).not.toBeInTheDocument();
+  });
+
+  it('통합 그룹 경로 진입 시 상단 SubNavTabs와 사이드바 메뉴·탭 타이틀이 URL과 1:1로 동기화된다', async () => {
+    window.innerWidth = 1024;
+    const cases = [
+      {
+        path: '/performance',
+        navLabel: '포트폴리오 분석 하위 메뉴',
+        sidebarLabel: '포트폴리오 분석',
+        activeTab: '리스크 관리',
+        tabs: ['비중 점검', '리스크 관리', '배당 분석', '벤치마크 비교'],
+        title: 'AssetManager - 리스크 관리',
+      },
+      {
+        path: '/simulation/compound-interest',
+        navLabel: '시뮬레이션 하위 메뉴',
+        sidebarLabel: '시뮬레이션',
+        activeTab: '복리 계산기',
+        tabs: ['자산배분', '복리 계산기'],
+        title: 'AssetManager - 복리 계산기',
+      },
+      {
+        path: '/benchmark/compare-returns',
+        navLabel: '시장 분석 하위 메뉴',
+        sidebarLabel: '시장 분석',
+        activeTab: '섹터·수익률 비교',
+        tabs: ['지수', '환율', '종목', '섹터·수익률 비교'],
+        title: 'AssetManager - 섹터·수익률 비교',
+      },
+      {
+        path: '/db/watchlist-sector',
+        navLabel: '데이터 관리 하위 메뉴',
+        sidebarLabel: '데이터 관리',
+        activeTab: '관심종목·섹터',
+        tabs: ['마스터 관리', '스냅샷 생성', '관심종목·섹터'],
+        title: 'AssetManager - 관심종목·섹터',
+      },
+      {
+        path: '/connection',
+        navLabel: '시스템 하위 메뉴',
+        sidebarLabel: '시스템',
+        activeTab: 'API 연결',
+        tabs: ['환경 설정', 'API 연결', 'DB 탐색기', '시스템 로그'],
+        title: 'AssetManager - API 연결',
+      },
+    ];
+
+    for (const c of cases) {
+      window.history.pushState({}, '', c.path);
+      const { unmount } = render(<App />);
+
+      const subNav = await screen.findByRole('navigation', { name: c.navLabel });
+      const tabLinks = Array.from(subNav.querySelectorAll('a'));
+      expect(tabLinks.map((el) => el.textContent.trim()), `path=${c.path}`).toEqual(c.tabs);
+
+      const activeTab = tabLinks.find((el) => el.getAttribute('aria-current') === 'page');
+      expect(activeTab?.textContent.trim(), `path=${c.path}`).toBe(c.activeTab);
+
+      const mainNav = screen.getByRole('navigation', { name: /메인 메뉴/i });
+      const activeSidebarLinks = Array.from(mainNav.querySelectorAll('a')).filter(
+        (el) => el.getAttribute('aria-current') === 'page',
+      );
+      expect(activeSidebarLinks.map((el) => el.textContent.trim()), `path=${c.path}`).toEqual([
+        c.sidebarLabel,
+      ]);
+      expect(document.title, `path=${c.path}`).toBe(c.title);
+
+      unmount();
+    }
+  });
+
+  it('단일 페이지(/, /expenses, /changelog)에서는 상단 SubNavTabs가 표시되지 않는다', async () => {
+    window.innerWidth = 1024;
+    for (const path of ['/', '/expenses', '/changelog']) {
+      window.history.pushState({}, '', path);
+      const { unmount } = render(<App />);
+
+      await screen.findByRole('navigation', { name: /메인 메뉴/i });
+      expect(screen.queryByRole('navigation', { name: /하위 메뉴/i }), `path=${path}`).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('통합 그룹 SubNavTabs 클릭 시 URL과 활성 탭·타이틀이 전환된다', async () => {
+    window.innerWidth = 1024;
+    window.history.pushState({}, '', '/ratios/check');
+    render(<App />);
+
+    const subNav = await screen.findByRole('navigation', { name: '포트폴리오 분석 하위 메뉴' });
+    const dividendTab = Array.from(subNav.querySelectorAll('a')).find(
+      (el) => el.textContent.trim() === '배당 분석',
+    );
+    fireEvent.click(dividendTab);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/dividend');
+      expect(document.title).toBe('AssetManager - 배당 분석');
+    });
+    expect(dividendTab).toHaveAttribute('aria-current', 'page');
   });
 
   it('데스크톱 레이아웃에 단일 main 랜드마크와 본문 바로가기 스킵 링크가 존재한다', async () => {

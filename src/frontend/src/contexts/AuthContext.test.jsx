@@ -125,11 +125,11 @@ describe('AuthProvider 및 로그인 게이트 통합', () => {
     window.innerWidth = 1024;
     render(<App />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /로그아웃/i })).toBeInTheDocument();
-    });
+    const profileTrigger = await screen.findByRole('button', { name: /프로필 메뉴/i });
+    fireEvent.click(profileTrigger);
 
-    fireEvent.click(screen.getByRole('button', { name: /로그아웃/i }));
+    const logoutButton = await screen.findByRole('button', { name: /로그아웃/i });
+    fireEvent.click(logoutButton);
 
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /Google 계정으로 로그인/i })).toBeInTheDocument();
@@ -219,18 +219,20 @@ describe('AuthProvider 및 로그인 게이트 통합', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText('DB 관리')).toBeInTheDocument();
-      expect(screen.getByText('서버 점검')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '데이터 관리' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '시스템' })).toBeInTheDocument();
     });
 
-    const switcherBtn = screen.getByRole('button', { name: /Viewer로 전환/i });
+    fireEvent.click(screen.getByRole('button', { name: /프로필 메뉴/i }));
+    const switcherBtn = await screen.findByRole('button', { name: /Viewer로 전환/i });
     fireEvent.click(switcherBtn);
 
     await waitFor(() => {
-      expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
-      expect(screen.queryByText('서버 점검')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: '데이터 관리' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: '시스템' })).not.toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: /Admin으로 전환/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /프로필 메뉴/i }));
+    expect(await screen.findByRole('button', { name: /Admin으로 전환/i })).toBeInTheDocument();
   });
 
   it('dev_role_switcher_enabled=false일 때 역할 전환기를 표시하지 않는다', async () => {
@@ -247,9 +249,9 @@ describe('AuthProvider 및 로그인 게이트 통합', () => {
     window.history.pushState({}, '', '/');
     render(<App />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /로그아웃/i })).toBeInTheDocument();
-    });
+    const profileTrigger = await screen.findByRole('button', { name: /프로필 메뉴/i });
+    fireEvent.click(profileTrigger);
+    expect(await screen.findByRole('button', { name: /로그아웃/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Viewer로 전환/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Admin으로 전환/i })).not.toBeInTheDocument();
   });
@@ -271,8 +273,8 @@ describe('AuthProvider 및 로그인 게이트 통합', () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe('/');
     });
-    expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
-    expect(screen.queryByText('서버 점검')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '데이터 관리' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '시스템' })).not.toBeInTheDocument();
   });
 
   it('모바일 설정 화면에서 dev_role_switcher_enabled=true일 때 역할 전환기가 동작하고 Viewer는 /api/health로 헬스체크한다', async () => {

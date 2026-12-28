@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { MaskingProvider } from './contexts/MaskingContext';
 import { PwaUpdateProvider } from './contexts/PwaUpdateContext';
@@ -7,6 +7,8 @@ import { ToastProvider } from './contexts/ToastContext';
 import { ConfirmProvider } from './contexts/ConfirmContext';
 import useIsMobile from './hooks/useIsMobile';
 import Sidebar from './components/Sidebar';
+import SubNavTabs from './components/layout/SubNavTabs';
+import { findNavItemByPath } from './constants/navigation';
 import LoginPage from './components/auth/LoginPage';
 import MobileLayout from './components/mobile/MobileLayout';
 import MobileRouteGuard from './components/mobile/MobileRouteGuard';
@@ -91,6 +93,10 @@ function MobileAppRoutes() {
  */
 function DesktopAppRoutes() {
   const { isViewer } = useAuth();
+  const location = useLocation();
+  const activeNavItem = findNavItemByPath(location.pathname);
+  const showSubNavTabs =
+    Boolean(activeNavItem?.tabs?.length > 1) && !(isViewer && activeNavItem.adminOnly);
 
   return (
     <div className="flex h-dvh bg-slate-50 text-slate-900 font-sans overflow-hidden">
@@ -106,6 +112,15 @@ function DesktopAppRoutes() {
         tabIndex={-1}
         className="flex-1 min-w-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
       >
+        {showSubNavTabs && (
+          <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs">
+            <SubNavTabs
+              items={activeNavItem.tabs}
+              ariaLabel={`${activeNavItem.label} 하위 메뉴`}
+              className="px-6 md:px-8"
+            />
+          </div>
+        )}
         <Suspense fallback={<RouteLoadingFallback />}>
           <Routes>
             <Route path="/" element={<DashboardPage />} />

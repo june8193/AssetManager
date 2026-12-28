@@ -1,280 +1,369 @@
-import React, { useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, LayoutDashboard, Database, Menu, ChevronLeft, Link as LinkIcon, Eye, EyeOff, Calculator, ChevronDown, ChevronUp, TrendingUp, PieChart, DollarSign, Server, Receipt, ShieldCheck, LogOut, History } from 'lucide-react';
+import {
+  Activity,
+  Calculator,
+  ChevronLeft,
+  ChevronsUpDown,
+  Database,
+  Eye,
+  EyeOff,
+  History,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PieChart,
+  Receipt,
+  Server,
+  ShieldCheck,
+  TrendingUp,
+  User,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useMasking } from '../contexts/MaskingContext';
-import LegalLinks from './legal/LegalLinks';
+import { DESKTOP_NAV_SECTIONS, isNavItemActive } from '../constants/navigation';
+import { LEGAL_DOCUMENTS } from './legal/LegalLinks';
+
+const SIDEBAR_STORAGE_KEY = 'assetmanager.sidebar.collapsed';
+
+const NAV_ICONS = {
+  dashboard: LayoutDashboard,
+  expenses: Receipt,
+  'portfolio-analysis': PieChart,
+  simulation: Calculator,
+  'market-analysis': TrendingUp,
+  'data-management': Database,
+  system: Server,
+};
+
+function readInitialCollapsed() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeCollapsed(collapsed) {
+  try {
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
+  } catch {
+    // 저장소가 비활성화된 환경(시크릿 모드 등)에서는 메모리 상태만 유지
+  }
+}
+
+function getRoleBadgeClass(isViewer) {
+  return isViewer ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700';
+}
 
 /**
- * 메뉴 항목 정의
- */
-const MENU_ITEMS = [
-  { path: '/', label: '대시보드', icon: LayoutDashboard },
-  { path: '/expenses', label: '지출 관리', icon: Receipt },
-  { path: '/ratios/check', label: '비중 점검', icon: PieChart },
-  {
-    id: 'market',
-    label: '시장분석',
-    icon: TrendingUp,
-    subItems: [
-      { path: '/market/analysis', label: '지수분석' },
-      { path: '/market/exchange-rate', label: '환율분석' },
-      { path: '/market/stock-analysis', label: '종목분석' },
-      { path: '/benchmark', label: '벤치마크 비교' },
-      { path: '/benchmark/compare-returns', label: '수익률 비교 분석' }
-    ]
-  },
-  { path: '/performance', label: '리스크 관리', icon: ShieldCheck },
-  { path: '/dividend', label: '배당 분석', icon: DollarSign },
-  {
-    id: 'simulation',
-    label: '시뮬레이션',
-    icon: Calculator,
-    subItems: [
-      { path: '/simulation/asset-allocation', label: '자산배분 시뮬레이션' },
-      { path: '/simulation/compound-interest', label: '복리 계산기' }
-    ]
-  },
-  {
-    id: 'db',
-    label: 'DB 관리',
-    icon: Database,
-    adminOnly: true,
-    subItems: [
-      { path: '/db', label: '마스터 관리' },
-      { path: '/db/snapshots/new', label: '스냅샷 생성' },
-      { path: '/db/watchlist-sector', label: '관심종목/섹터 관리' }
-    ]
-  },
-  {
-    id: 'system',
-    label: '서버 점검',
-    icon: Server,
-    adminOnly: true,
-    subItems: [
-      { path: '/system/settings', label: '환경 설정 및 서버 관리' },
-      { path: '/system/db-explorer', label: 'DB 탐색기' },
-      { path: '/system/logs', label: '시스템 로그 보기' },
-      { path: '/connection', label: 'API 연결 관리' }
-    ]
-  },
-  { path: '/changelog', label: '업데이트 내역', icon: History },
-];
-
-/**
- * 좌측 사이드바 컴포넌트
+ * 슬림 좌측 사이드바 (A안: 4섹션 · 7메뉴, Viewer 5메뉴, 아코디언 제거)
  */
 const Sidebar = () => {
-  const [isOpen, setIsOpen] = useState(true);
-  const [openMenus, setOpenMenus] = useState({});
+  const [isCollapsed, setIsCollapsed] = useState(readInitialCollapsed);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const profilePopoverId = useId();
+  const profileContainerRef = useRef(null);
+  const profileTriggerRef = useRef(null);
+
   const location = useLocation();
   const { isMasked, toggleMasking } = useMasking();
   const { user, isViewer, devRoleSwitcherEnabled, switchDevRole, logout } = useAuth();
-  const visibleMenuItems = MENU_ITEMS.filter((item) => !(isViewer && item.adminOnly));
 
-  const isActive = (path) => {
-    if (!path) return false;
-    if (path === '/') {
-      return location.pathname === '/' || location.pathname === '/dashboard';
-    }
+  const isOpen = !isCollapsed;
+  const appVersion = import.meta.env.VITE_APP_VERSION || '0.0.0';
+  const visibleSections = DESKTOP_NAV_SECTIONS.filter(
+    (section) => !(isViewer && section.adminOnly)
+  );
+  const userInitial = user?.email ? user.email.trim().charAt(0).toUpperCase() : null;
 
-    if (path === '/benchmark') {
-      return location.pathname === '/benchmark';
-    }
-    return location.pathname === path;
+  useEffect(() => {
+    if (!isProfileOpen) return undefined;
+
+    const handlePointerDown = (event) => {
+      if (!profileContainerRef.current?.contains(event.target)) {
+        setIsProfileOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsProfileOpen(false);
+        profileTriggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isProfileOpen]);
+
+  const toggleSidebar = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      writeCollapsed(next);
+      return next;
+    });
   };
 
-  const isParentActive = (item) => {
-    if (item.path) return isActive(item.path);
-    if (item.subItems) {
-      return item.subItems.some(subItem => isActive(subItem.path));
-    }
-    return false;
+  const closeProfile = () => setIsProfileOpen(false);
+
+  const handleDevRoleSwitch = async () => {
+    closeProfile();
+    await switchDevRole(isViewer ? 'admin' : 'viewer');
   };
 
-  const toggleSidebar = () => setIsOpen(!isOpen);
-
-  const toggleMenu = (label) => {
-    if (!isOpen) {
-      setIsOpen(true);
-      setOpenMenus(prev => ({ ...prev, [label]: true }));
-      return;
-    }
-    setOpenMenus(prev => ({
-      ...prev,
-      [label]: !prev[label]
-    }));
+  const handleLogout = async () => {
+    closeProfile();
+    await logout();
   };
 
   return (
     <aside
       aria-label="사이드바"
-      className={`flex flex-col bg-white border-r border-slate-200 transition-all duration-300 ${isOpen ? 'w-64' : 'w-20'} relative z-50`}
+      className={`relative z-50 flex shrink-0 flex-col border-r border-slate-200/80 bg-white transition-all duration-200 ${
+        isOpen ? 'w-60' : 'w-16'
+      }`}
     >
-      {/* 토글 버튼 */}
-      <button 
+      {/* 사이드바 접기/펼치기 토글 */}
+      <button
+        type="button"
         onClick={toggleSidebar}
-        className="absolute -right-3 top-6 bg-white border border-slate-200 rounded-full p-1 text-slate-500 hover:text-blue-600 shadow-sm z-50 flex items-center justify-center transition-colors"
-        aria-label={isOpen ? "사이드바 접기" : "사이드바 펼치기"}
+        className="absolute -right-3 top-4 z-50 flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-xs transition-colors hover:border-slate-300 hover:text-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        aria-label={isOpen ? '사이드바 접기' : '사이드바 펼치기'}
+        title={isOpen ? '사이드바 접기' : '사이드바 펼치기'}
       >
-        {isOpen ? <ChevronLeft size={16} /> : <Menu size={16} />}
+        {isOpen ? <ChevronLeft size={14} /> : <Menu size={14} />}
       </button>
 
-      {/* 로고 영역 */}
-      <div className="h-16 flex items-center px-4 border-b border-slate-200 overflow-hidden">
-        <Link to="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity whitespace-nowrap">
-          <Activity className="text-blue-600 flex-shrink-0" size={24} />
+      {/* 로고 및 버전 배지 */}
+      <div
+        className={`flex h-14 shrink-0 items-center border-b border-slate-200/80 overflow-hidden ${
+          isOpen ? 'gap-2 px-4' : 'justify-center px-2'
+        }`}
+      >
+        <Link
+          to="/"
+          aria-label="AssetManager"
+          title={!isOpen ? 'AssetManager' : undefined}
+          className="flex min-w-0 items-center gap-2 whitespace-nowrap rounded-md transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+        >
+          <Activity className="shrink-0 text-blue-600" size={22} />
           {isOpen && (
-            <div className="flex items-center gap-1.5">
-              <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-700 to-indigo-700 font-headline tracking-tight">
-                AssetManager
-              </span>
-              <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 border border-slate-200/60 px-1.5 py-0.5 rounded-md font-mono self-center">
-                v{import.meta.env.VITE_APP_VERSION || '0.0.0'}
-              </span>
-            </div>
+            <span className="font-headline text-lg font-bold tracking-tight text-slate-900">
+              AssetManager
+            </span>
           )}
         </Link>
+        {isOpen && (
+          <Link
+            to="/changelog"
+            aria-label={`업데이트 내역 (v${appVersion})`}
+            title="업데이트 내역"
+            className="shrink-0 rounded-md border border-slate-200/80 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          >
+            v{appVersion}
+          </Link>
+        )}
       </div>
 
-      {/* 메뉴 항목 */}
-      <nav aria-label="메인 메뉴" className="flex-1 overflow-y-auto py-4 px-3 flex flex-col gap-2">
-        {visibleMenuItems.map((item) => {
-          const Icon = item.icon;
-          const hasSubItems = item.subItems && item.subItems.length > 0;
-          const active = isParentActive(item);
-          const isExpanded = openMenus[item.label];
-          const isSubmenuVisible = Boolean(isOpen && isExpanded);
-          const submenuId = hasSubItems ? `sidebar-submenu-${item.id}` : undefined;
-          
-          return (
-            <React.Fragment key={item.label}>
-              {hasSubItems ? (
-                <button
-                  type="button"
-                  onClick={() => toggleMenu(item.label)}
-                  aria-expanded={isSubmenuVisible}
-                  aria-controls={isSubmenuVisible ? submenuId : undefined}
-                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all w-full text-left ${
-                    active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'
-                  } ${!isOpen && 'justify-center'}`}
-                  title={!isOpen ? item.label : ''}
-                >
-                  <Icon size={20} className="flex-shrink-0" />
-                  {isOpen && (
-                    <>
-                      <span className="whitespace-nowrap overflow-hidden text-ellipsis flex-1">{item.label}</span>
-                      {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                    </>
-                  )}
-                </button>
-              ) : (
+      {/* 메인 네비게이션 (4섹션 · 7메뉴, 아코디언 없음) */}
+      <nav
+        aria-label="메인 메뉴"
+        className={`flex flex-1 flex-col gap-4 overflow-y-auto py-3 ${isOpen ? 'px-3' : 'px-2'}`}
+      >
+        {visibleSections.map((section, sectionIndex) => (
+          <div key={section.id} className="flex flex-col gap-0.5">
+            {isOpen ? (
+              <div
+                data-sidebar-section-label=""
+                className="px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-slate-400"
+              >
+                {section.label}
+              </div>
+            ) : (
+              sectionIndex > 0 && (
+                <div aria-hidden="true" className="mx-2 my-1 border-t border-slate-100" />
+              )
+            )}
+
+            {section.items.map((item) => {
+              const Icon = NAV_ICONS[item.id] || LayoutDashboard;
+              const active = isNavItemActive(item, location.pathname);
+
+              return (
                 <Link
+                  key={item.id}
                   to={item.path}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
-                    active ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50'
-                  } ${!isOpen && 'justify-center'}`}
-                  title={!isOpen ? item.label : ''}
+                  title={!isOpen ? item.label : undefined}
+                  className={`flex items-center gap-2.5 rounded-lg py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${
+                    isOpen ? 'px-2.5' : 'justify-center px-0'
+                  } ${
+                    active
+                      ? 'bg-blue-50 text-blue-700'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
                 >
-                  <Icon size={20} className="flex-shrink-0" />
-                  {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">{item.label}</span>}
+                  <Icon size={18} className="shrink-0" />
+                  {isOpen && <span className="truncate whitespace-nowrap">{item.label}</span>}
                 </Link>
-              )}
-
-              {/* 하위 메뉴 */}
-              {hasSubItems && isSubmenuVisible && (
-                <div id={submenuId} className="flex flex-col gap-1 ml-4 border-l border-slate-100 pl-2">
-                  {item.subItems.map((subItem) => (
-                    <Link
-                      key={subItem.path}
-                      to={subItem.path}
-                      aria-current={isActive(subItem.path) ? 'page' : undefined}
-                      className={`flex items-center gap-3 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                        isActive(subItem.path) ? 'text-blue-700 bg-blue-50/50' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className="whitespace-nowrap overflow-hidden text-ellipsis">{subItem.label}</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </React.Fragment>
-          );
-        })}
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
-      {/* 하단 설정 영역 */}
-      <div className="p-4 border-t border-slate-200 flex flex-col gap-2">
-        {/* 모자이크 모드 토글 */}
+      {/* 하단 액션 영역: 모자이크 1클릭 토글 + 1줄 프로필 팝오버 */}
+      <div
+        className={`flex shrink-0 flex-col gap-1.5 border-t border-slate-200/80 ${
+          isOpen ? 'p-3' : 'p-2'
+        }`}
+      >
         <button
           type="button"
           onClick={toggleMasking}
           aria-pressed={isMasked}
           aria-label="모자이크 모드"
-          className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
-            isMasked ? 'bg-amber-50 text-amber-700' : 'text-slate-600 hover:bg-slate-50'
-          } ${!isOpen && 'justify-center'}`}
-          title={!isOpen ? '모자이크 모드' : ''}
+          title={!isOpen ? '모자이크 모드' : undefined}
+          className={`flex items-center rounded-lg py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${
+            isOpen ? 'justify-between gap-2.5 px-2.5' : 'justify-center px-0'
+          } ${
+            isMasked
+              ? 'bg-amber-50 text-amber-700'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
         >
-          {isMasked ? <EyeOff size={20} className="flex-shrink-0" /> : <Eye size={20} className="flex-shrink-0" />}
-          {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">모자이크 모드</span>}
+          <span className="flex min-w-0 items-center gap-2.5">
+            {isMasked ? <EyeOff size={18} className="shrink-0" /> : <Eye size={18} className="shrink-0" />}
+            {isOpen && <span className="truncate whitespace-nowrap">모자이크 모드</span>}
+          </span>
+          {isOpen && (
+            <span
+              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                isMasked ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {isMasked ? 'ON' : 'OFF'}
+            </span>
+          )}
         </button>
 
-        {user?.email && isOpen && (
-          <div className="px-3 py-1.5 text-xs text-slate-500 truncate flex items-center justify-between gap-2" title={user.email}>
-            <span className="truncate">{user.email}</span>
-            {user?.role && (
-              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase flex-shrink-0 ${
-                isViewer ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'
-              }`}>
-                {user.role}
-              </span>
-            )}
-          </div>
-        )}
-
-        {devRoleSwitcherEnabled && (
+        {/* 1줄 프로필 팝오버 */}
+        <div ref={profileContainerRef} className="relative">
           <button
+            ref={profileTriggerRef}
             type="button"
-            onClick={() => switchDevRole(isViewer ? 'admin' : 'viewer')}
-            className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all border ${
-              isViewer
-                ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
-                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-            } ${!isOpen && 'justify-center'}`}
-            title={!isOpen ? (isViewer ? 'Admin으로 전환' : 'Viewer로 전환') : ''}
-            aria-label={isViewer ? 'Admin으로 전환' : 'Viewer로 전환'}
+            onClick={() => setIsProfileOpen((prev) => !prev)}
+            aria-label="프로필 메뉴"
+            aria-expanded={isProfileOpen}
+            aria-controls={isProfileOpen ? profilePopoverId : undefined}
+            title={!isOpen ? user?.email || '프로필 메뉴' : undefined}
+            className={`flex w-full items-center rounded-lg py-1.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${
+              isOpen ? 'gap-2 px-2' : 'justify-center px-0'
+            } ${
+              isProfileOpen
+                ? 'bg-slate-100 text-slate-900'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
           >
-            <ShieldCheck size={18} className="flex-shrink-0" />
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-600 ring-1 ring-slate-200/80">
+              {userInitial || <User size={15} />}
+            </span>
             {isOpen && (
-              <span className="whitespace-nowrap overflow-hidden text-ellipsis">
-                {isViewer ? 'Admin으로 전환' : 'Viewer로 전환'}
-              </span>
+              <>
+                <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-700">
+                  {user?.email || '계정'}
+                </span>
+                {user?.role && (
+                  <span
+                    className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${getRoleBadgeClass(
+                      isViewer
+                    )}`}
+                  >
+                    {user.role}
+                  </span>
+                )}
+                <ChevronsUpDown size={14} className="shrink-0 text-slate-400" />
+              </>
             )}
           </button>
-        )}
 
-        <button
-          type="button"
-          onClick={logout}
-          className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-600 transition-all ${
-            !isOpen && 'justify-center'
-          }`}
-          title={!isOpen ? '로그아웃' : ''}
-          aria-label="로그아웃"
-        >
-          <LogOut size={20} className="flex-shrink-0" />
-          {isOpen && <span className="whitespace-nowrap overflow-hidden text-ellipsis">로그아웃</span>}
-        </button>
+          {isProfileOpen && (
+            <div
+              id={profilePopoverId}
+              role="region"
+              aria-label="프로필 메뉴"
+              className={`absolute z-50 w-56 rounded-xl border border-slate-200/80 bg-white p-1.5 shadow-sm ${
+                isOpen ? 'bottom-full left-0 mb-2' : 'bottom-0 left-full ml-2'
+              }`}
+            >
+              {(user?.email || user?.role) && (
+                <div className="mb-1 border-b border-slate-100 px-2.5 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-medium text-slate-800" title={user?.email}>
+                      {user?.email || '계정'}
+                    </span>
+                    {user?.role && (
+                      <span
+                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${getRoleBadgeClass(
+                          isViewer
+                        )}`}
+                      >
+                        {user.role}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
 
-        {isOpen && (
-          <LegalLinks
-            className="pt-1 px-3 flex items-center gap-2 text-[11px] text-slate-400"
-            linkClassName="hover:text-slate-600 hover:underline underline-offset-2"
-          />
-        )}
+              {devRoleSwitcherEnabled && (
+                <button
+                  type="button"
+                  onClick={handleDevRoleSwitch}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
+                >
+                  <ShieldCheck size={15} className="shrink-0 text-slate-500" />
+                  <span>{isViewer ? 'Admin으로 전환' : 'Viewer로 전환'}</span>
+                </button>
+              )}
 
+              <Link
+                to="/changelog"
+                onClick={closeProfile}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
+              >
+                <History size={15} className="shrink-0 text-slate-500" />
+                <span>업데이트 내역</span>
+              </Link>
+
+              {LEGAL_DOCUMENTS.map((doc) => (
+                <Link
+                  key={doc.path}
+                  to={doc.path}
+                  onClick={closeProfile}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
+                >
+                  <span>{doc.label}</span>
+                </Link>
+              ))}
+
+              <div aria-hidden="true" className="my-1 border-t border-slate-100" />
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-rose-600"
+              >
+                <LogOut size={15} className="shrink-0" />
+                <span>로그아웃</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </aside>
   );

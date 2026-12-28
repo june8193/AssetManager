@@ -35,7 +35,7 @@ describe('TitleManager', () => {
     expect(document.title).toBe('AssetManager - 벤치마크 비교');
   });
 
-  it('API 연결 관리 경로(/connection)에서 타이틀을 "AssetManager - API 연결 관리"로 변경한다', () => {
+  it('API 연결 경로(/connection)에서 타이틀을 "AssetManager - API 연결"로 변경한다', () => {
     render(
       <MemoryRouter initialEntries={['/connection']}>
         <TitleManager />
@@ -45,7 +45,7 @@ describe('TitleManager', () => {
       </MemoryRouter>
     );
 
-    expect(document.title).toBe('AssetManager - API 연결 관리');
+    expect(document.title).toBe('AssetManager - API 연결');
   });
 
   it('리스크 관리 경로(/performance)에서 타이틀을 "AssetManager - 리스크 관리"로 변경한다', () => {
@@ -111,6 +111,45 @@ describe('TitleManager', () => {
     );
 
     expect(document.title).toBe('AssetManager - 업데이트 내역');
+  });
+
+  it('모든 PC 라우트(기존 누락 10개 포함)의 타이틀을 통일된 메뉴 명칭으로 변경한다', () => {
+    const cases = [
+      ['/dashboard', 'AssetManager - 대시보드'],
+      ['/expenses', 'AssetManager - 지출 관리'],
+      ['/ratios/check', 'AssetManager - 비중 점검'],
+      ['/performance', 'AssetManager - 리스크 관리'],
+      ['/dividend', 'AssetManager - 배당 분석'],
+      ['/benchmark', 'AssetManager - 벤치마크 비교'],
+      ['/simulation/asset-allocation', 'AssetManager - 자산배분'],
+      ['/simulation/compound-interest', 'AssetManager - 복리 계산기'],
+      ['/market/analysis', 'AssetManager - 지수'],
+      ['/market/exchange-rate', 'AssetManager - 환율'],
+      ['/market/stock-analysis', 'AssetManager - 종목'],
+      ['/benchmark/compare-returns', 'AssetManager - 섹터·수익률 비교'],
+      ['/db', 'AssetManager - 마스터 관리'],
+      ['/db/snapshots/new', 'AssetManager - 스냅샷 생성'],
+      ['/db/watchlist-sector', 'AssetManager - 관심종목·섹터'],
+      ['/system/settings', 'AssetManager - 환경 설정'],
+      ['/connection', 'AssetManager - API 연결'],
+      ['/system/db-explorer', 'AssetManager - DB 탐색기'],
+      ['/system/logs', 'AssetManager - 시스템 로그'],
+      ['/changelog', 'AssetManager - 업데이트 내역'],
+    ];
+
+    for (const [path, expectedTitle] of cases) {
+      document.title = 'Default Title';
+      const { unmount } = render(
+        <MemoryRouter initialEntries={[path]}>
+          <TitleManager />
+          <Routes>
+            <Route path="*" element={<div>Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      );
+      expect(document.title, `path=${path}`).toBe(expectedTitle);
+      unmount();
+    }
   });
 
   it('매핑되지 않은 알 수 없는 경로에서는 기본 타이틀인 "AssetManager"로 변경한다', () => {
