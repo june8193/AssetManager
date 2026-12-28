@@ -113,8 +113,17 @@ function CopyDescriptionButton({ copied, onClick, fullWidth = false }) {
   );
 }
 
+function isPopoverOpen(element) {
+  return Boolean(
+    element && typeof element.matches === 'function' && element.matches(':popover-open')
+  );
+}
+
 /**
  * PC용 지표 설명 `ⓘ` 호버/클릭 팝오버 트리거 컴포넌트입니다.
+ *
+ * 네이티브 Popover API(`popover="auto"`, `popovertarget`)로 top-layer, `Esc`·바깥 클릭
+ * light-dismiss를 브라우저에 위임하고, CSS Anchor Positioning으로 경계 자동 플립을 처리합니다.
  *
  * @param {object} props
  * @param {string} props.metricKey - RISK_METRIC_DESCRIPTIONS 키
@@ -123,114 +132,136 @@ function CopyDescriptionButton({ copied, onClick, fullWidth = false }) {
  */
 export function RiskMetricPopoverTrigger({ metricKey, align = 'left', className = '' }) {
   const meta = getMetricMeta(metricKey);
+  const popoverId = useId();
+  const anchorName = `--risk-anchor-${popoverId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [isOpen, setIsOpen] = useState(false);
-  const [isPinned, setIsPinned] = useState(false);
+  const isPinnedRef = useRef(false);
   const wrapperRef = useRef(null);
+  const triggerRef = useRef(null);
+  const popoverRef = useRef(null);
   const { copied, handleCopy } = useCopyRiskMetric(metricKey);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    const popover = popoverRef.current;
+    if (!popover) return undefined;
 
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setIsOpen(false);
-        setIsPinned(false);
+    const handleToggle = (event) => {
+      const nextOpen = event.newState === 'open' || isPopoverOpen(popover);
+      setIsOpen(nextOpen);
+      if (!nextOpen) {
+        isPinnedRef.current = false;
       }
     };
 
-    const handlePointerOutside = (event) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
-        setIsOpen(false);
-        setIsPinned(false);
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handlePointerOutside);
+    popover.addEventListener('toggle', handleToggle);
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handlePointerOutside);
+      popover.removeEventListener('toggle', handleToggle);
     };
-  }, [isOpen]);
+  }, [metricKey]);
 
   if (!meta) return null;
 
-  const handleToggleClick = (event) => {
+  const handleTriggerClick = (event) => {
     event.stopPropagation();
-    if (!isOpen) {
-      setIsOpen(true);
-      setIsPinned(true);
-    } else if (!isPinned) {
-      setIsPinned(true);
-    } else {
-      setIsOpen(false);
-      setIsPinned(false);
+    const currentlyOpen = isPopoverOpen(popoverRef.current);
+    if (currentlyOpen && !isPinnedRef.current) {
+      // 호버로 열린 상태에서 클릭 시 네이티브 토글(닫힘)을 막고 고정 상태로 전환합니다.
+      event.preventDefault();
+      isPinnedRef.current = true;
+      return;
     }
+    isPinnedRef.current = !currentlyOpen;
+  };
+
+  const handleMouseEnter = () => {
+    const popover = popoverRef.current;
+    if (!popover || isPopoverOpen(popover) || typeof popover.showPopover !== 'function') return;
+    popover.showPopover({ source: triggerRef.current });
+  };
+
+  const handleMouseLeave = () => {
+    const popover = popoverRef.current;
+    if (!popover || isPinnedRef.current || !isPopoverOpen(popover)) return;
+    if (typeof popover.hidePopover === 'function') {
+      popover.hidePopover();
+    }
+  };
+
+  const handleBlur = (event) => {
+    const popover = popoverRef.current;
+    if (
+      isPopoverOpen(popover) &&
+      event.relatedTarget &&
+      wrapperRef.current &&
+      !wrapperRef.current.contains(event.relatedTarget) &&
+      typeof popover.hidePopover === 'function'
+    ) {
+      popover.hidePopover();
+    }
+  };
+
+  const handleCloseClick = (event) => {
+    event.stopPropagation();
+    isPinnedRef.current = false;
+    // 팝오버 내부 닫기 버튼이 숨겨지며 포커스를 잃지 않도록 트리거로 포커스를 복원합니다.
+    triggerRef.current?.focus();
   };
 
   return (
     <span
       ref={wrapperRef}
       className={`relative inline-flex items-center ${className}`}
-      onMouseEnter={() => setIsOpen(true)}
-      onMouseLeave={() => {
-        if (!isPinned) setIsOpen(false);
-      }}
-      onBlur={(event) => {
-        if (
-          isOpen &&
-          event.relatedTarget &&
-          wrapperRef.current &&
-          !wrapperRef.current.contains(event.relatedTarget)
-        ) {
-          setIsOpen(false);
-          setIsPinned(false);
-        }
-      }}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onBlur={handleBlur}
     >
       <button
+        ref={triggerRef}
         type="button"
         data-metric-key={metricKey}
+        popoverTarget={popoverId}
+        style={{ anchorName }}
         aria-label={`${meta.title} 설명 보기`}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        onClick={handleToggleClick}
+        onClick={handleTriggerClick}
         className="inline-flex items-center justify-center w-4 h-4 rounded-full text-slate-400 hover:text-blue-600 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-colors"
       >
         <Info className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
 
-      {isOpen && (
-        <div
-          role="dialog"
-          aria-label={meta.title}
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute top-full mt-2 z-40 w-72 sm:w-80 rounded-2xl bg-white border border-slate-200 shadow-xl p-4 text-left normal-case tracking-normal font-normal ${
-            align === 'right' ? 'right-0' : 'left-0'
-          }`}
-        >
-          <div className="flex items-start justify-between gap-2 mb-2.5">
-            <h4 className="text-xs font-bold text-slate-900 leading-snug">{meta.title}</h4>
-            <button
-              type="button"
-              aria-label="닫기"
-              onClick={() => {
-                setIsOpen(false);
-                setIsPinned(false);
-              }}
-              className="text-slate-400 hover:text-slate-600 p-0.5 rounded-lg"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <MetricDescriptionBody meta={meta} compact />
-
-          <div className="mt-3 pt-2.5 border-t border-slate-100 flex justify-end">
-            <CopyDescriptionButton copied={copied} onClick={handleCopy} />
-          </div>
+      <div
+        ref={popoverRef}
+        id={popoverId}
+        popover="auto"
+        role="dialog"
+        aria-label={meta.title}
+        style={{ positionAnchor: anchorName }}
+        onClick={(e) => e.stopPropagation()}
+        className={`risk-metric-popover ${
+          align === 'right' ? 'risk-metric-popover--align-end' : ''
+        } rounded-2xl bg-white border border-slate-200 shadow-xl p-4 text-left normal-case tracking-normal font-normal`}
+      >
+        <div className="flex items-start justify-between gap-2 mb-2.5">
+          <h4 className="text-xs font-bold text-slate-900 leading-snug">{meta.title}</h4>
+          <button
+            type="button"
+            aria-label="닫기"
+            popoverTarget={popoverId}
+            popoverTargetAction="hide"
+            onClick={handleCloseClick}
+            className="text-slate-400 hover:text-slate-600 p-0.5 rounded-lg"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
-      )}
+
+        <MetricDescriptionBody meta={meta} compact />
+
+        <div className="mt-3 pt-2.5 border-t border-slate-100 flex justify-end">
+          <CopyDescriptionButton copied={copied} onClick={handleCopy} />
+        </div>
+      </div>
     </span>
   );
 }

@@ -456,8 +456,9 @@ describe('PerformanceAnalysisPage - 포트폴리오 내재 변동성 진단 UI',
     expect(copiedText).not.toContain('930,000');
     expect(screen.getByRole('button', { name: /복사됨/i })).toBeInTheDocument();
 
-    // 외부 클릭으로 닫힘
-    fireEvent.mouseDown(document.body);
+    // 외부 클릭(네이티브 popover light-dismiss)으로 닫힘
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerUp(document.body);
     expect(screen.queryByRole('dialog', { name: 'MDD 방어력' })).not.toBeInTheDocument();
   });
 

@@ -22,6 +22,38 @@ describe('RiskMetricInfo', () => {
   });
 
   describe('RiskMetricPopoverTrigger (PC 팝오버)', () => {
+    it('네이티브 popover="auto"와 useId() 고유 ID·popovertarget으로 연결되고 전역 document keydown/mousedown 리스너를 등록하지 않는다', () => {
+      const addListenerSpy = vi.spyOn(document, 'addEventListener');
+      render(
+        <div>
+          <RiskMetricPopoverTrigger metricKey="portfolio_vol" />
+          <RiskMetricPopoverTrigger metricKey="daily_vol" align="right" />
+        </div>
+      );
+
+      const trigger1 = screen.getByRole('button', { name: /포트폴리오 내재 변동성 설명 보기/i });
+      const trigger2 = screen.getByRole('button', { name: /평소 하루 평균 출렁임 설명 보기/i });
+
+      const targetId1 = trigger1.getAttribute('popovertarget');
+      const targetId2 = trigger2.getAttribute('popovertarget');
+      expect(targetId1).toBeTruthy();
+      expect(targetId2).toBeTruthy();
+      expect(targetId1).not.toBe(targetId2);
+
+      const popover1 = document.getElementById(targetId1);
+      const popover2 = document.getElementById(targetId2);
+      expect(popover1).toHaveAttribute('popover', 'auto');
+      expect(popover2).toHaveAttribute('popover', 'auto');
+      expect(popover2).toHaveClass('risk-metric-popover--align-end');
+
+      // 전역 keydown/mousedown 수동 리스너가 등록되지 않았는지 확인
+      fireEvent.click(trigger1);
+      const globalKeyOrMouseCalls = addListenerSpy.mock.calls.filter(
+        ([type]) => type === 'keydown' || type === 'mousedown'
+      );
+      expect(globalKeyOrMouseCalls).toHaveLength(0);
+    });
+
     it('트리거 클릭 시 팝오버가 열리고 개념·계산식과 복사 버튼을 표시하며 다시 클릭하면 닫힌다', () => {
       render(<RiskMetricPopoverTrigger metricKey="portfolio_vol" />);
 
@@ -39,6 +71,7 @@ describe('RiskMetricInfo', () => {
       expect(screen.getByRole('button', { name: /설명 복사/i })).toBeInTheDocument();
 
       fireEvent.click(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
@@ -61,7 +94,7 @@ describe('RiskMetricInfo', () => {
       expect(screen.getByRole('dialog', { name: '평소 하루 평균 출렁임' })).toBeInTheDocument();
     });
 
-    it('ESC 키와 외부 클릭으로 열린 팝오버를 닫을 수 있다', () => {
+    it('ESC 키, 외부 클릭(light-dismiss), 닫기 버튼(포커스 복원), 포커스 아웃으로 팝오버를 닫을 수 있다', () => {
       render(
         <div>
           <RiskMetricPopoverTrigger metricKey="market_ratio" />
@@ -70,22 +103,33 @@ describe('RiskMetricInfo', () => {
       );
 
       const trigger = screen.getByRole('button', { name: /시장 대비 변동성 배수 설명 보기/i });
+      const outsideBtn = screen.getByRole('button', { name: '외부 버튼' });
+
       fireEvent.click(trigger);
       expect(screen.getByRole('dialog')).toBeInTheDocument();
 
       fireEvent.keyDown(document, { key: 'Escape' });
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
+      // 외부 포인터 클릭(light-dismiss)으로 닫힘
       fireEvent.click(trigger);
       expect(screen.getByRole('dialog')).toBeInTheDocument();
-
-      fireEvent.mouseDown(screen.getByRole('button', { name: '외부 버튼' }));
+      fireEvent.pointerDown(outsideBtn);
+      fireEvent.pointerUp(outsideBtn);
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      // 내부 닫기 버튼 클릭 시 닫히고 트리거로 포커스 복원
+      fireEvent.click(trigger);
+      const closeBtn = screen.getByRole('button', { name: '닫기' });
+      expect(closeBtn).toHaveAttribute('popovertarget', trigger.getAttribute('popovertarget'));
+      expect(closeBtn).toHaveAttribute('popovertargetaction', 'hide');
+      fireEvent.click(closeBtn);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
 
       // 포커스가 팝오버 외부로 이동하면 닫힘
       fireEvent.click(trigger);
       expect(screen.getByRole('dialog')).toBeInTheDocument();
-      const outsideBtn = screen.getByRole('button', { name: '외부 버튼' });
       fireEvent.blur(trigger, { relatedTarget: outsideBtn });
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });

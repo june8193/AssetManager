@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import { afterEach, vi } from 'vitest';
 import { MockResponsiveContainer } from './rechartsStub';
+import { installHappyDomPopoverStub } from './popoverStub';
 import { clientLogger } from '../services/clientLogger';
 
 // happy-dom + motion-dom 애니메이션 취소 AbortError Unhandled Rejection 방지
@@ -52,6 +53,8 @@ if (typeof window !== 'undefined') {
       height: 0,
     });
   }
+
+  installHappyDomPopoverStub(window, afterEach);
 }
 
 // Recharts ResponsiveContainer 전역 모킹 (크기 계산 경고 방지 및 고속 렌더링)

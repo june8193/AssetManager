@@ -27,6 +27,42 @@
   }
 }
 
+@layer components {
+  /* PC 리스크 지표 설명 네이티브 팝오버: 외부 폴리필 없이 @supports로 Anchor Positioning 격리 */
+  .risk-metric-popover {
+    width: min(20rem, calc(100vw - 1.5rem));
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
+  }
+
+  .risk-metric-popover::backdrop {
+    background: transparent;
+  }
+
+  @supports (position-area: block-end) {
+    .risk-metric-popover {
+      inset: auto;
+      margin: 0;
+      margin-block-start: 0.5rem;
+      position-area: block-end span-inline-end;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+
+    .risk-metric-popover--align-end {
+      position-area: block-end span-inline-start;
+    }
+  }
+
+  @supports not (position-area: block-end) {
+    .risk-metric-popover {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      height: fit-content;
+    }
+  }
+}
+
 @layer utilities {
   .animate-highlight {
     animation: highlight 1s ease-out;
