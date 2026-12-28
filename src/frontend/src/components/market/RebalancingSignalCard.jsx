@@ -10,6 +10,10 @@ import {
 } from 'lucide-react';
 import { marketService } from '../../services/marketService';
 import { getApiErrorMessage } from '../../services/apiClient';
+import { formatPercent } from '../../utils/formatters';
+
+const DEFAULT_ERROR_MESSAGE = '동적 리밸런싱 신호를 불러오는데 실패했습니다.';
+const RECOVERY_PROGRESS_PHASES = new Set(['RECOVERY_WATCH', 'RECOVERY_READY', 'FEAR_HOLD']);
 
 const PHASE_STYLES = {
   NO_DATA: 'bg-slate-100 text-slate-600 border-slate-200',
@@ -21,8 +25,11 @@ const PHASE_STYLES = {
   RECOVERY_READY: 'bg-indigo-50 text-indigo-700 border-indigo-200',
 };
 
+const isValidNumber = (value) =>
+  value !== null && value !== undefined && value !== '' && !Number.isNaN(Number(value));
+
 const formatNumber = (value, digits = 2) => {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+  if (!isValidNumber(value)) {
     return '-';
   }
   return Number(value).toLocaleString('en-US', {
@@ -31,11 +38,12 @@ const formatNumber = (value, digits = 2) => {
   });
 };
 
-const formatPercent = (value, digits = 2) => {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+const formatRatioPercent = (value) => {
+  if (!isValidNumber(value)) {
     return '-';
   }
-  return `${Number(value).toFixed(digits)}%`;
+  const numeric = Number(value);
+  return `${Number.isInteger(numeric) ? numeric : Number(numeric.toFixed(2))}%`;
 };
 
 const resolveProgress = (signal) => {
@@ -43,7 +51,7 @@ const resolveProgress = (signal) => {
   const confirmDays = thresholds.confirm_days ?? 3;
   const recoveryConfirmDays = thresholds.recovery_confirm_days ?? 20;
 
-  if (signal.phase === 'RECOVERY_WATCH' || signal.phase === 'RECOVERY_READY') {
+  if (RECOVERY_PROGRESS_PHASES.has(signal.phase)) {
     return {
       label: '환원 안착 연속',
       current: signal.recovery_consecutive_days ?? 0,
@@ -71,44 +79,38 @@ export default function RebalancingSignalCard() {
   const [error, setError] = useState(null);
   const tableTitleId = useId();
 
-  useEffect(() => {
-    let active = true;
-
-    marketService
+  const loadSignalIntoState = useCallback((isActive) => {
+    return marketService
       .getRebalancingSignal()
       .then((data) => {
-        if (!active) return;
+        if (!isActive()) return;
         setSignal(data);
         setError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!isActive()) return;
         setSignal(null);
-        setError(getApiErrorMessage(err, '동적 리밸런싱 신호를 불러오는데 실패했습니다.'));
+        setError(getApiErrorMessage(err, DEFAULT_ERROR_MESSAGE));
       })
       .finally(() => {
-        if (!active) return;
+        if (!isActive()) return;
         setLoading(false);
       });
+  }, []);
 
+  useEffect(() => {
+    let active = true;
+    loadSignalIntoState(() => active);
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadSignalIntoState]);
 
-  const handleRetry = useCallback(async () => {
+  const handleRetry = useCallback(() => {
     setLoading(true);
     setError(null);
-    try {
-      const data = await marketService.getRebalancingSignal();
-      setSignal(data);
-    } catch (err) {
-      setSignal(null);
-      setError(getApiErrorMessage(err, '동적 리밸런싱 신호를 불러오는데 실패했습니다.'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    loadSignalIntoState(() => true);
+  }, [loadSignalIntoState]);
 
   const progress = signal ? resolveProgress(signal) : null;
   const phaseBadgeClass = signal
@@ -116,10 +118,7 @@ export default function RebalancingSignalCard() {
     : PHASE_STYLES.NO_DATA;
   const thresholds = signal?.thresholds || null;
   const stages = Array.isArray(thresholds?.stages) ? thresholds.stages : [];
-  const hasPortfolioRatio =
-    signal?.portfolio_stock_ratio !== null &&
-    signal?.portfolio_stock_ratio !== undefined &&
-    !Number.isNaN(Number(signal.portfolio_stock_ratio));
+  const hasPortfolioRatio = isValidNumber(signal?.portfolio_stock_ratio);
 
   return (
     <article
@@ -223,7 +222,7 @@ export default function RebalancingSignalCard() {
             <div className="p-3 rounded-xl bg-slate-50/70 border border-slate-200/60">
               <p className="text-xs font-medium text-slate-500">ATH 대비 MDD</p>
               <p className="mt-1 text-lg font-bold text-rose-600 tabular-nums">
-                {formatPercent(signal.mdd_pct)}
+                {formatPercent(signal.mdd_pct, { showSign: false })}
               </p>
             </div>
 
@@ -256,10 +255,10 @@ export default function RebalancingSignalCard() {
                 data-testid="signal-portfolio-ratio"
                 className="mt-1 text-lg font-bold text-slate-900 tabular-nums"
               >
-                {formatPercent(signal.portfolio_stock_ratio)}
+                {formatPercent(signal.portfolio_stock_ratio, { showSign: false })}
               </p>
               <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
-                목표 {formatNumber(signal.target_stock_ratio, 0)}% ·{' '}
+                목표 {formatRatioPercent(signal.target_stock_ratio)} ·{' '}
                 {hasPortfolioRatio ? '참고용' : '조회 불가'}
               </p>
             </div>
@@ -334,7 +333,7 @@ export default function RebalancingSignalCard() {
                             ≥ {Number(stage.vix_threshold).toFixed(1)}
                           </td>
                           <td className="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap tabular-nums">
-                            {Number(stage.target_stock_ratio).toFixed(0)}%
+                            {formatRatioPercent(stage.target_stock_ratio)}
                           </td>
                           <td className="px-3 py-2 text-slate-700 whitespace-nowrap tabular-nums">
                             {stageDays} / {thresholds.confirm_days}거래일

@@ -870,6 +870,71 @@ describe('MarketAnalysisPage', () => {
       expect(within(card).getByTestId('signal-portfolio-ratio').textContent).toBe('-');
       expect(within(card).getByText(/조회 불가/)).toBeDefined();
     });
+
+    it('소수 목표 주식 비중(82.5%)을 반올림 없이 보존하고 FEAR_HOLD 국면에서는 환원 안착 진행으로 표시한다', async () => {
+      mockFetch.mockImplementation((url) => {
+        if (url.includes('/api/market/analysis/historical')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockHistoricalData) });
+        }
+        if (url.includes('/api/market/analysis/stats')) {
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(mockStatsData) });
+        }
+        if (url.includes('/api/market/rebalancing-signal')) {
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve(
+                makeRebalancingSignal({
+                  phase: 'FEAR_HOLD',
+                  phase_label: '공포 1단계 유지 중 (조정장)',
+                  raw_stage: 0,
+                  confirmed_stage: 1,
+                  target_stock_ratio: 82.5,
+                  recovery_consecutive_days: 0,
+                  consecutive_days: { '1': 0, '2': 0, '3': 0 },
+                  thresholds: {
+                    enabled: true,
+                    check_time: '07:30',
+                    vix_lookback_days: 20,
+                    confirm_days: 3,
+                    initial_alert_cooldown_days: 5,
+                    recovery_mdd_threshold: -2.0,
+                    recovery_vix_threshold: 20.0,
+                    recovery_confirm_days: 20,
+                    stages: [
+                      { stage: 1, name: '조정장', mdd_threshold: -9.5, vix_threshold: 20.0, target_stock_ratio: 82.5 },
+                      { stage: 2, name: '약세장', mdd_threshold: -19.0, vix_threshold: 30.0, target_stock_ratio: 90.0 },
+                      { stage: 3, name: '패닉/위기', mdd_threshold: -29.0, vix_threshold: 40.0, target_stock_ratio: 95.0 },
+                    ],
+                  },
+                })
+              ),
+          });
+        }
+        return Promise.reject(new Error('Unknown API endpoint'));
+      });
+
+      render(
+        <MaskingProvider>
+          <MarketAnalysisPage />
+        </MaskingProvider>
+      );
+
+      const card = await screen.findByTestId('rebalancing-signal-card');
+      await waitFor(() => {
+        expect(within(card).getByTestId('signal-phase-badge').textContent).toBe(
+          '공포 1단계 유지 중 (조정장)'
+        );
+      });
+
+      // FEAR_HOLD에서는 확정 유지 중인 사이클을 미확정 0/3으로 오인하지 않도록 환원 안착 기준으로 표시
+      expect(within(card).getByText('환원 안착 연속')).toBeDefined();
+      expect(within(card).getByTestId('signal-progress-value').textContent).toBe('0 / 20거래일');
+      // 소수 목표 주식 비중(82.5%) 보존 확인
+      expect(within(card).getByText(/목표 82\.5%/)).toBeDefined();
+      const table = within(card).getByRole('table', { name: /공포 1~3단계 기준표/ });
+      expect(within(table).getByText('82.5%')).toBeDefined();
+    });
   });
 });
 
