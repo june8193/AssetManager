@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-slim-sidebar-and-subnav-ia
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 대시보드 최상단이 거대 다크 그라데이션 배너 대신 흰색 4열 컴팩트 KPI 카드 스트립으로 렌더링되며, 모든 금액·수익률·환율에 `tabular-nums`와 모자이크 마스킹이 적용된다.
 - [ ] 대시보드 전체에 `<h1>`이 정확히 1개만 존재한다.

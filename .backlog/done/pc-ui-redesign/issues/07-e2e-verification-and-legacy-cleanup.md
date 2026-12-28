@@ -6,7 +6,7 @@
 
 **Blocked by:** 05-unify-analysis-and-simulation-pages, 06-unify-expenses-and-admin-pages
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 데스크톱 뷰포트(1280×800 및 1440×900)에서 Admin 계정 사이드바의 세로 스크롤이 발생하지 않음(`scrollHeight <= clientHeight`)을 Playwright E2E로 실측 검증한다.
 - [ ] 사이드바→상단 Sub-Nav 탭 전환, URL 직접 진입·새로고침 시 활성 상태 유지, 버전 배지→업데이트 내역 진입, 프로필 팝오버 및 `localStorage` 접힘 상태 영속화를 E2E로 검증한다.

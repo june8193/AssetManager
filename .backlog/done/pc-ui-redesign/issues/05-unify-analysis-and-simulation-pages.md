@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-slim-sidebar-and-subnav-ia, 03-dashboard-clean-light-and-bugfixes
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 10개 분석·시뮬레이션 페이지가 모두 `PageShell`과 통일된 `PageHeader`(단일 `<h1>`, 통일 타이틀/설명/액션 슬롯)를 사용하며 상단 `SubNavTabs`와 어색한 이중 헤더 없이 자연스럽게 연결된다.
 - [ ] 구세대 `rounded-[2.5rem]` · `shadow-2xl` · 과장된 그라데이션 장식이 `rounded-xl`/`rounded-2xl` + `1px` 보더 + 절제된 `shadow-xs`/`shadow-sm` 토큰으로 통일된다.

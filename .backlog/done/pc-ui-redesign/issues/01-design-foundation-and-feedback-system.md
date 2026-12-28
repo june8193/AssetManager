@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 제목(`h1`~`h3`, 헤드라인 클래스) 폰트 스택이 `Pretendard`를 한글 fallback으로 포함하여 본문과 동일한 한글 폰트로 렌더링된다.
 - [ ] 공통 레이아웃 프리미티브 `PageShell`(기본 `max-w-7xl`, 중앙 정렬, 통일 패딩), `PageHeader`(단일 `<h1>`, 보조 설명, 우측 액션 슬롯, 하단 `1px` 보더), `SubNavTabs`(밑줄 탭, 가로 스크롤 대응, `aria-current="page"`)가 구현되고 렌더링·접근성 테스트를 통과한다.

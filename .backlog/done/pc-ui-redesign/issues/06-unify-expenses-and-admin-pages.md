@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-slim-sidebar-and-subnav-ia, 04-migrate-native-alerts-to-toast-and-confirm
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 9개 페이지가 모두 `PageShell`과 통일된 `PageHeader`(단일 `<h1>`, 통일 타이틀/설명/액션 슬롯)를 사용하며, 상단 `SubNavTabs`와 이중 보더·불필요한 여백 없이 정돈된다.
 - [ ] API 연결 관리 페이지의 과장된 그라데이션 대형 배너와 과도한 `rounded-3xl`/`text-4xl` 스타일이 클린 라이트 업무용 스타일로 통일된다.

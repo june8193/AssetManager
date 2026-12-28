@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-design-foundation-and-feedback-system
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Admin 계정에서 사이드바가 4개 섹션(`자산 · 가계`, `포트폴리오`, `시장`, `관리`) · 7개 메뉴(`대시보드`, `지출 관리`, `포트폴리오 분석`, `시뮬레이션`, `시장 분석`, `데이터 관리`, `시스템`)로 렌더링되며, Viewer 계정에서는 `[관리]` 섹션이 숨겨져 5개 메뉴만 표시된다.
 - [ ] 로고 옆 버전 배지(`vX.Y.Z`)가 `/changelog` 링크로 동작하고, 사이드바 하단에는 모자이크 모드 1클릭 토글 버튼(`aria-pressed` 유지)과 1줄 프로필 팝오버 트리거만 남는다.

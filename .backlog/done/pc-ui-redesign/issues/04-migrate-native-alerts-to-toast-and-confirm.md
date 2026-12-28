@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-design-foundation-and-feedback-system
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 지출 관리 페이지 및 관련 모달(카테고리·결제수단·규칙)의 `alert`/`confirm` 호출이 전역 Toast 및 공통 Confirm 모달로 교체된다.
 - [ ] 스냅샷 위저드, DB 관리 하위 탭(계좌·자산·거래·스냅샷·재계산 모달·환율 폼), 관심종목/섹터 관리의 `alert`/`confirm` 호출이 전역 Toast 및 공통 Confirm 모달로 교체된다.
