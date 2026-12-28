@@ -6,7 +6,7 @@
 
 **Blocked by:** `01-extract-backend-read-and-system-modules`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 전체 25개 MCP 도구와 텔레그램 봇·장마감 스케줄러가 모두 동일한 백엔드 도메인 모듈을 직접 호출하며, 시스템 라우터 역방향 임포트와 `HTTPException` 재변환이 완전히 제거된다.
 - [ ] 지출 조회의 ISO 문자열 직렬화, 자산 비중·포트폴리오 현황의 변동성 지표 병합, 시세 갱신 쿨다운 정책 등 기존 MCP·텔레그램 계약이 100% 유지된다.

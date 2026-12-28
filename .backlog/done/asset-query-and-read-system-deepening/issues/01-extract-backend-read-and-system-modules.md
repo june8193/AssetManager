@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] DB 테이블·스키마·Read-Only SQL 검증·시스템 로그 조회와 시장 시계열+당일 실시간가 병합·국가별 타임존 휴장일·관심종목 시세·시세 갱신 쿨다운이 FastAPI `HTTPException`에 의존하지 않는 백엔드 도메인 모듈로 분리된다.
 - [ ] 기존 웹 라우터의 응답 스키마와 HTTP 오류 코드 계약이 그대로 유지된다.
