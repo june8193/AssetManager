@@ -678,6 +678,34 @@ class OAuthToken(Base):
     connection = relationship("OAuthConnection", back_populates="tokens")
 
 
+class RebalancingAlertState(Base):
+    """동적 리밸런싱 신호 감시 및 중복 알림 방지를 위한 사이클 상태 영속 모델입니다.
+
+    Attributes:
+        id (int): 상태 레코드 고유 ID (단일 전역 사이클, 기본 1)
+        active_confirmed_stage (int): 현재 사이클에서 확정된 최고 공포 단계 (0~3)
+        notified_initial_stage (int): 현재 사이클에서 최초 도달 알림이 발송된 최고 단계 (0~3)
+        notified_confirmed_stage (int): 현재 사이클에서 확정 알림이 발송된 최고 단계 (0~3)
+        last_initial_alert_date (date | None): 마지막 미확정 1차 알림 기준 미국 거래일 (쿨다운 판정용)
+        last_checked_market_date (date | None): 마지막으로 평가 완료된 미국 거래일
+        last_event_type (str | None): 마지막으로 발생한 알림 이벤트 유형
+        last_event_at (datetime | None): 마지막 알림 이벤트 발생 시각 (UTC naive)
+        updated_at (datetime): 마지막 상태 갱신 시각 (UTC naive)
+    """
+    __tablename__ = "rebalancing_alert_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    active_confirmed_stage = Column(Integer, default=0, nullable=False)
+    notified_initial_stage = Column(Integer, default=0, nullable=False)
+    notified_confirmed_stage = Column(Integer, default=0, nullable=False)
+    last_initial_alert_date = Column(Date, nullable=True)
+    last_checked_market_date = Column(Date, nullable=True)
+    last_event_type = Column(String(32), nullable=True)
+    last_event_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=utc_now_naive, onupdate=utc_now_naive, nullable=False)
+
+
+
 
 
 

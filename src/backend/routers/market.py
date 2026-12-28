@@ -14,9 +14,15 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..market import MarketCalendar, MarketDataProvider, get_market_provider
+from ..schemas.settings import RebalancingAlertSettingSection
 from ..services import market_query_service
 from ..services.market_analysis_service import MarketAnalysisService
 from ..services.market_query_service import MarketQueryError
+from ..services.rebalancing_signal_service import (
+    SignalEventType,
+    SignalPhase,
+    get_rebalancing_signal_status,
+)
 
 router = APIRouter(prefix="/api/market", tags=["market"])
 
@@ -61,6 +67,40 @@ class MarketHolidayResponse(BaseModel):
     country: str = Field(..., description="국가 코드 (KR 또는 US)")
     is_holiday: bool = Field(..., description="휴장일 여부")
     description: str = Field(..., description="휴장 사유 또는 영업일")
+
+
+class RebalancingCycleStateResponse(BaseModel):
+    """영속화된 동적 리밸런싱 알림 사이클 상태를 나타내는 Pydantic 모델입니다."""
+
+    active_confirmed_stage: int = Field(..., description="현재 사이클 확정 최고 단계 (0~3)")
+    notified_initial_stage: int = Field(..., description="최초 도달 알림 발송 최고 단계 (0~3)")
+    notified_confirmed_stage: int = Field(..., description="확정 알림 발송 최고 단계 (0~3)")
+    last_initial_alert_date: Optional[str] = Field(None, description="직전 1차 알림 기준 미국 거래일")
+    last_checked_market_date: Optional[str] = Field(None, description="마지막 평가 완료 미국 거래일")
+    last_event_type: Optional[SignalEventType] = Field(None, description="마지막 발생 이벤트 유형")
+    last_event_at: Optional[str] = Field(None, description="마지막 발생 이벤트 시각 (ISO)")
+
+
+class RebalancingSignalResponse(BaseModel):
+    """동적 리밸런싱 현재 신호 현황 조회 응답 스키마입니다."""
+
+    latest_market_date: Optional[str] = Field(None, description="최신 평가 기준 미국 거래일")
+    sp500_close: Optional[float] = Field(None, description="S&P 500 최신 종가")
+    sp500_ath: Optional[float] = Field(None, description="S&P 500 누적 사상 최고가(ATH)")
+    mdd_pct: Optional[float] = Field(None, description="ATH 대비 낙폭 (%)")
+    vix: Optional[float] = Field(None, description="최신 VIX 지수")
+    recent_max_vix: Optional[float] = Field(None, description="최근 N거래일 최고 VIX 지수")
+    vix_lookback_days: int = Field(..., description="VIX 터치 판정 기간 (거래일)")
+    phase: SignalPhase = Field(..., description="현재 판정 국면 코드")
+    phase_label: str = Field(..., description="현재 판정 국면 표시명")
+    raw_stage: int = Field(..., description="당일 원시 공포 단계 (0~3)")
+    confirmed_stage: int = Field(..., description="현재 확정 공포 단계 (0~3)")
+    target_stock_ratio: float = Field(..., description="현재 국면 목표 주식 비중 (%)")
+    consecutive_days: Dict[str, int] = Field(..., description="단계별 연속 유지 거래일수")
+    recovery_consecutive_days: int = Field(..., description="환원 조건 연속 안착 거래일수")
+    portfolio_stock_ratio: Optional[float] = Field(None, description="현재 포트폴리오 참고 주식 비중 (%)")
+    cycle_state: RebalancingCycleStateResponse = Field(..., description="영속 사이클 상태")
+    thresholds: RebalancingAlertSettingSection = Field(..., description="현재 적용 중인 알림 기준표")
 
 
 # 국가별 시장 기준 시간대 및 공휴일 매핑 (MarketCalendar 참조)
@@ -206,3 +246,12 @@ async def get_market_history(
         }
     except MarketQueryError as err:
         raise HTTPException(status_code=400, detail=str(err)) from err
+
+
+@router.get("/rebalancing-signal", response_model=RebalancingSignalResponse)
+async def get_rebalancing_signal(
+    db: Session = Depends(get_db),
+    provider: MarketDataProvider = Depends(get_market_provider),
+):
+    """동적 리밸런싱 현재 시장 신호, 사이클 상태, 기준표 및 포트폴리오 참고 주식 비중을 조회합니다."""
+    return await get_rebalancing_signal_status(db=db, provider=provider)
