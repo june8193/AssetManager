@@ -289,16 +289,16 @@ const DbExplorerPage = () => {
                         <th className="px-3 py-2 border-b border-slate-200">기본값</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 font-mono">
+                    <tbody className="font-mono">
                       {tableSchemaInfo.columns.map((columnSchema) => (
                         <tr key={columnSchema.name} className="hover:bg-slate-50">
-                          <td className="px-3 py-2 font-semibold text-slate-800">{columnSchema.name}</td>
-                          <td className="px-3 py-2 text-blue-600">{columnSchema.type}</td>
-                          <td className="px-3 py-2">
+                          <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-800">{columnSchema.name}</td>
+                          <td className="border-b border-slate-100 px-3 py-2 text-blue-600">{columnSchema.type}</td>
+                          <td className="border-b border-slate-100 px-3 py-2">
                             {columnSchema.primary_key ? <span className="bg-amber-100 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-bold">PK</span> : '-'}
                           </td>
-                          <td className="px-3 py-2">{columnSchema.nullable ? 'YES' : 'NO'}</td>
-                          <td className="px-3 py-2 text-slate-400">{columnSchema.default || '-'}</td>
+                          <td className="border-b border-slate-100 px-3 py-2">{columnSchema.nullable ? 'YES' : 'NO'}</td>
+                          <td className="border-b border-slate-100 px-3 py-2 text-slate-400">{columnSchema.default || '-'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -332,13 +332,13 @@ const DbExplorerPage = () => {
                           <th className="px-3 py-2 border-b border-slate-200">참조 컬럼</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 font-mono">
+                      <tbody className="font-mono">
                         {tableSchemaInfo.foreign_keys.map((fk, idx) => (
                           <tr key={idx} className="hover:bg-slate-50">
-                            <td className="px-3 py-2 text-slate-500">{fk.name || `fk_${idx + 1}`}</td>
-                            <td className="px-3 py-2 font-semibold text-slate-800">{(fk.constrained_columns || []).join(', ')}</td>
-                            <td className="px-3 py-2 text-indigo-600 font-semibold">{fk.referred_table}</td>
-                            <td className="px-3 py-2 text-slate-700">{(fk.referred_columns || []).join(', ')}</td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-slate-500">{fk.name || `fk_${idx + 1}`}</td>
+                            <td className="border-b border-slate-100 px-3 py-2 font-semibold text-slate-800">{(fk.constrained_columns || []).join(', ')}</td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-indigo-600 font-semibold">{fk.referred_table}</td>
+                            <td className="border-b border-slate-100 px-3 py-2 text-slate-700">{(fk.referred_columns || []).join(', ')}</td>
                           </tr>
                         ))}
                       </tbody>

@@ -837,7 +837,7 @@ const TransactionsTab = () => {
             headerRowClassName="bg-slate-50"
             headerCellClassName="border-b border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 uppercase tracking-wider"
           />
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {filteredTransactions.map((tx) => {
               const isEditing = isSameId(editingId, tx.id);
 
@@ -848,9 +848,9 @@ const TransactionsTab = () => {
                   <React.Fragment key={tx.id}>
                     <tr
                       data-testid={`inline-edit-row-${tx.id}`}
-                      className="bg-blue-50/40 border-y-2 border-blue-300"
+                      className="bg-blue-50/40"
                     >
-                      <td className="px-2 py-2">
+                      <td className="border-y-2 border-blue-300 px-2 py-2">
                         <input
                           type="date"
                           name="transaction_date"
@@ -861,7 +861,7 @@ const TransactionsTab = () => {
                           className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
                         />
                       </td>
-                      <td className="px-2 py-2">
+                      <td className="border-y-2 border-blue-300 px-2 py-2">
                         <select
                           name="account_id"
                           data-testid="inline-account-select"
@@ -877,7 +877,7 @@ const TransactionsTab = () => {
                           ))}
                         </select>
                       </td>
-                      <td className="px-2 py-2">
+                      <td className="border-y-2 border-blue-300 px-2 py-2">
                         <select
                           name="type"
                           data-testid="inline-type-select"
@@ -896,7 +896,7 @@ const TransactionsTab = () => {
                           ))}
                         </select>
                       </td>
-                      <td className="px-2 py-2">
+                      <td className="border-y-2 border-blue-300 px-2 py-2">
                         <select
                           name="asset_id"
                           data-testid="inline-asset-select"
@@ -912,7 +912,7 @@ const TransactionsTab = () => {
                           ))}
                         </select>
                       </td>
-                      <td className="px-2 py-2 text-right">
+                      <td className="border-y-2 border-blue-300 px-2 py-2 text-right">
                         {isInlineAmountOnly ? (
                           <AmountDashCell testId="inline-quantity-dash" />
                         ) : (
@@ -925,11 +925,11 @@ const TransactionsTab = () => {
                             value={formatWithCommas(editFormData.quantity)}
                             onChange={(e) => handleInlineInputChange('quantity', e.target.value.replace(/,/g, ''))}
                             onKeyDown={handleInlineKeyDown}
-                            className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono outline-none focus:ring-1 focus:ring-blue-500"
+                            className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono tabular-nums outline-none focus:ring-1 focus:ring-blue-500"
                           />
                         )}
                       </td>
-                      <td className="px-2 py-2 text-right">
+                      <td className="border-y-2 border-blue-300 px-2 py-2 text-right">
                         {isInlineAmountOnly ? (
                           <AmountDashCell testId="inline-price-dash" />
                         ) : (
@@ -942,11 +942,11 @@ const TransactionsTab = () => {
                             value={formatWithCommas(editFormData.price)}
                             onChange={(e) => handleInlineInputChange('price', e.target.value.replace(/,/g, ''))}
                             onKeyDown={handleInlineKeyDown}
-                            className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono outline-none focus:ring-1 focus:ring-blue-500"
+                            className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white text-right font-mono tabular-nums outline-none focus:ring-1 focus:ring-blue-500"
                           />
                         )}
                       </td>
-                      <td className="px-2 py-2 text-right">
+                      <td className="border-y-2 border-blue-300 px-2 py-2 text-right">
                         <input
                           type="text"
                           name="total_amount"
@@ -957,7 +957,7 @@ const TransactionsTab = () => {
                           readOnly={editFormData.type === 'EXCHANGE'}
                           onChange={(e) => handleInlineInputChange('total_amount', e.target.value.replace(/,/g, ''))}
                           onKeyDown={handleInlineKeyDown}
-                          className={`w-full px-2 py-1 text-xs border rounded text-right font-mono font-bold outline-none ${getTotalAmountInputClassName(editFormData.type)}`}
+                          className={`w-full px-2 py-1 text-xs border rounded text-right font-mono tabular-nums font-bold outline-none ${getTotalAmountInputClassName(editFormData.type)}`}
                         />
                         <KoreanAmountSubtitle
                           amount={editFormData.total_amount}
@@ -966,7 +966,7 @@ const TransactionsTab = () => {
                           testId="inline-total-korean"
                         />
                       </td>
-                      <td className="px-2 py-2">
+                      <td className="border-y-2 border-blue-300 px-2 py-2">
                         <input
                           type="text"
                           name="memo"
@@ -978,7 +978,7 @@ const TransactionsTab = () => {
                           className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white outline-none focus:ring-1 focus:ring-blue-500"
                         />
                       </td>
-                      <td className="px-2 py-2 text-right">
+                      <td className="border-y-2 border-blue-300 px-2 py-2 text-right">
                         <div className="flex justify-end gap-1.5">
                           <button
                             type="button"
@@ -1004,9 +1004,9 @@ const TransactionsTab = () => {
                     {editFormData.type === 'TRANSFER' && (
                       <tr
                         data-testid="inline-subrow-transfer"
-                        className="bg-purple-50/70 border-b-2 border-purple-300"
+                        className="bg-purple-50/70"
                       >
-                        <td colSpan={9} className="px-4 py-2">
+                        <td colSpan={9} className="border-b-2 border-purple-300 px-4 py-2">
                           <div className="flex items-center gap-3 text-xs text-purple-900 font-medium flex-wrap">
                             <span>↳ [이체 상세 설정] 도착 계좌:</span>
                             <select
@@ -1033,9 +1033,9 @@ const TransactionsTab = () => {
                     {editFormData.type === 'EXCHANGE' && (
                       <tr
                         data-testid="inline-subrow-exchange"
-                        className="bg-emerald-50/70 border-b-2 border-emerald-300"
+                        className="bg-emerald-50/70"
                       >
-                        <td colSpan={9} className="px-4 py-2">
+                        <td colSpan={9} className="border-b-2 border-emerald-300 px-4 py-2">
                           <div className="flex items-center gap-3 text-xs text-emerald-900 font-medium flex-wrap">
                             <span>↳ [환전 상세 설정] 도착 통화:</span>
                             <select

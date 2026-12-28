@@ -30,39 +30,41 @@ const QueryResultTable = ({ columns = [], rows = [], sortColumn, sortDirection, 
       <table className="w-full text-xs text-left border-separate border-spacing-0">
         <thead className="bg-slate-50 sticky top-0 z-10 text-slate-700 font-semibold select-none">
           <tr>
-            {columns.map((colName) => (
-              <th
-                key={colName}
-                onClick={() => onSort && onSort(colName)}
-                onKeyDown={(e) => {
-                  if (onSort && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
-                    onSort(colName);
-                  }
-                }}
-                tabIndex={onSort ? 0 : undefined}
-                role={onSort ? 'button' : undefined}
-                aria-sort={
-                  onSort && sortColumn === colName
-                    ? sortDirection === 'DESC'
-                      ? 'descending'
-                      : 'ascending'
-                    : undefined
-                }
-                className={`border-b border-slate-200 px-3 py-2 font-mono whitespace-nowrap ${onSort ? 'cursor-pointer hover:bg-slate-100 transition-colors' : ''}`}
-                aria-label={`${colName} 컬럼 정렬`}
-              >
-                <div className="flex items-center gap-1">
-                  <span>{colName}</span>
-                  {onSort && (
-                    <ArrowUpDown
-                      size={12}
-                      className={sortColumn === colName ? 'text-blue-600 font-bold' : 'text-slate-300'}
-                    />
+            {columns.map((colName) => {
+              const ariaSort =
+                onSort && sortColumn === colName
+                  ? sortDirection === 'DESC'
+                    ? 'descending'
+                    : 'ascending'
+                  : undefined;
+
+              return (
+                <th
+                  key={colName}
+                  aria-sort={ariaSort}
+                  className="border-b border-slate-200 p-0 font-mono whitespace-nowrap"
+                >
+                  {onSort ? (
+                    <button
+                      type="button"
+                      onClick={() => onSort(colName)}
+                      aria-label={`${colName} 컬럼 정렬`}
+                      className="flex w-full items-center gap-1 px-3 py-2 text-left font-semibold transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
+                    >
+                      <span>{colName}</span>
+                      <ArrowUpDown
+                        size={12}
+                        className={sortColumn === colName ? 'text-blue-600 font-bold' : 'text-slate-300'}
+                      />
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1 px-3 py-2">
+                      <span>{colName}</span>
+                    </div>
                   )}
-                </div>
-              </th>
-            ))}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody className="font-mono tabular-nums">
