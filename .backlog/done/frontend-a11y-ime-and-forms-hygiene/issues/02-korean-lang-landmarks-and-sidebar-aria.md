@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] HTML 문서 루트가 `lang="ko"`로 선언된다.
 - [ ] 데스크톱 레이아웃에 단일 `<main>` 랜드마크와 키보드 포커스 시 노출되는 본문 바로가기(스킵 링크)가 동작한다.

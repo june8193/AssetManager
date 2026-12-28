@@ -6,7 +6,7 @@
 
 **Blocked by:** `02-korean-lang-landmarks-and-sidebar-aria`
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 앱 쉘·모바일 레이아웃·로그인·에러 화면이 정적 `h-screen`/`min-h-screen` 대신 동적 뷰포트 단위(`h-dvh`/`min-h-dvh`)를 사용한다.
 - [ ] 거래내역 및 증권 스냅샷 숫자 입력 필드(`type="text"`)에 적절한 `inputMode`(`decimal`/`numeric`)와 `enterKeyHint`가 설정된다.

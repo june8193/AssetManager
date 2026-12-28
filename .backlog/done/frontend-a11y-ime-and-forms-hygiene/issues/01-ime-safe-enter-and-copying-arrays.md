@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `isComposing: true` 또는 `keyCode: 229` 상태에서 `Enter` 입력 시 인라인 저장·행 추가가 실행되지 않으며, 조합 완료 후 일반 `Enter`는 기존과 동일하게 동작한다.
 - [ ] 검증된 8곳의 배열 정렬·역순이 원본 배열 불변성과 기존 정렬 결과를 유지하면서 `.toSorted()`/`.toReversed()`로 치환된다.
