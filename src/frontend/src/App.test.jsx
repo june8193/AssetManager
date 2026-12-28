@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import App from './App';
 
 describe('App 적응형 레이아웃 분기', () => {
@@ -101,17 +101,19 @@ describe('App 적응형 레이아웃 분기', () => {
     expect(screen.getByRole('link', { name: '서비스 약관' })).toHaveAttribute('href', '/terms');
   });
 
-  it('인증 로딩 중이거나 미인증 상태여도 /privacy 경로는 즉시 개인정보처리방침을 렌더링해야 한다', () => {
+  it('인증 로딩 중이거나 미인증 상태여도 /privacy 경로는 인증 화면 없이 개인정보처리방침을 렌더링해야 한다', async () => {
     globalThis.fetch = vi.fn().mockImplementation(() => new Promise(() => {}));
     window.history.pushState({}, '', '/privacy');
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { level: 1, name: '개인정보처리방침' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '개인정보처리방침' }),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/인증 상태 확인 중/i)).not.toBeInTheDocument();
   });
 
-  it('미인증 상태에서 /terms 경로는 즉시 서비스 약관을 렌더링해야 한다', async () => {
+  it('미인증 상태에서 /terms 경로는 로그인 화면 없이 서비스 약관을 렌더링해야 한다', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -122,7 +124,9 @@ describe('App 적응형 레이아웃 분기', () => {
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { level: 1, name: '서비스 약관' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: '서비스 약관' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Google 계정으로 로그인' })).not.toBeInTheDocument();
   });
 
@@ -139,6 +143,64 @@ describe('App 적응형 레이아웃 분기', () => {
     expect(screen.getByRole('heading', { name: '업데이트 내역' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /뒤로 가기/i })).toBeInTheDocument();
     expect(document.title).toBe('AssetManager - 업데이트 내역');
+  });
+
+  it('데스크톱 사이드바 및 모바일 하단 탭에서 지연 로딩 라우트로 정상 전환된다', async () => {
+    window.innerWidth = 1024;
+    window.history.pushState({}, '', '/');
+    const { unmount } = render(<App />);
+
+    const changelogLink = await screen.findByRole('link', { name: '업데이트 내역' });
+    fireEvent.click(changelogLink);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/changelog');
+      expect(document.title).toBe('AssetManager - 업데이트 내역');
+    });
+    expect(await screen.findByRole('heading', { name: /업데이트 내역/i })).toBeInTheDocument();
+    unmount();
+
+    window.innerWidth = 500;
+    window.history.pushState({}, '', '/');
+    render(<App />);
+
+    const assetsTab = await screen.findByRole('link', { name: /^자산$/i });
+    fireEvent.click(assetsTab);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/m/assets');
+    });
+    expect(await screen.findByRole('heading', { name: '보유 자산' })).toBeInTheDocument();
+    expect(await screen.findByText(/자산 데이터를 불러오는 중/i)).toBeInTheDocument();
+  });
+
+  it('Viewer 역할로 관리자 전용 경로(/db) 직접 진입 시 데스크톱 대시보드(/)로 리다이렉트된다', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (url) => {
+      if (String(url).includes('/api/auth/me')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify({
+            authenticated: true,
+            email: 'viewer@example.com',
+            role: 'viewer',
+            auth_method: 'session',
+          }),
+        };
+      }
+      return new Promise(() => {});
+    });
+
+    window.innerWidth = 1024;
+    window.history.pushState({}, '', '/db');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/');
+    });
+    expect(await screen.findByRole('navigation', { name: /메인 메뉴/i })).toBeInTheDocument();
+    expect(screen.queryByText('DB 관리')).not.toBeInTheDocument();
   });
 });
 

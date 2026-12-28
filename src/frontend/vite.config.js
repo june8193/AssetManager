@@ -62,6 +62,28 @@ export const navigateFallbackDenylist = [
   /^\/(?:api|oauth|mcp|\.well-known)(?:\/|\?|$)/,
 ];
 
+/**
+ * 핵심 벤더 라이브러리를 별도 청크로 분리하여 초기 엔트리 번들 크기와 캐시 효율을 개선합니다.
+ * Rolldown codeSplitting 그룹 우선순위를 명시해 React 코어가 다른 벤더 청크로 끌려가지 않도록 보호합니다.
+ */
+const vendorChunkGroups = [
+  {
+    name: 'vendor-react',
+    test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|react-router|react-router-dom)[\\/]/,
+    priority: 30,
+  },
+  {
+    name: 'vendor-recharts',
+    test: /[\\/]node_modules[\\/](?:recharts|d3-[^\\/]+|victory-vendor)[\\/]/,
+    priority: 20,
+  },
+  {
+    name: 'vendor-motion',
+    test: /[\\/]node_modules[\\/](?:framer-motion|motion-dom|motion-utils)[\\/]/,
+    priority: 10,
+  },
+];
+
 export default defineConfig(() => {
   const buildMetadata = {
     version: resolveAppVersion(),
@@ -163,6 +185,15 @@ export default defineConfig(() => {
       },
     }),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: vendorChunkGroups,
+        },
+      },
+    },
+  },
   server: {
     port: parseInt(frontendPort),
     allowedHosts: sharedAllowedHosts,
