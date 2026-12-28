@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] HTML 엔트리에서 미사용 `Material+Symbols+Outlined` 링크가 제거되고, `fonts.googleapis.com` 및 `fonts.gstatic.com`(`crossorigin`) `preconnect`가 추가된다.
 - [ ] Pretendard v1.3.9 CDN 링크에 검증된 `sha384-` `integrity`, `crossorigin="anonymous"`, `referrerpolicy="no-referrer"`와 문서 기본 `<meta name="referrer" content="strict-origin-when-cross-origin">`가 적용되어 `legacy-scan`의 `secure-external-subresources` 이슈가 0건이 된다.
