@@ -161,6 +161,7 @@ describe('PWA Workbox 보안 설정', () => {
 
     expect(urls.length).toBeGreaterThan(0);
     expect(urls.some((url) => url === 'guide/index.html' || url?.startsWith('guide/'))).toBe(false);
+    expect(urls.some((url) => url?.startsWith('guide-shots/'))).toBe(false);
     expect(urls.some((url) => url === 'og-guide.png')).toBe(false);
     expect(urls.some((url) => /^assets\/guide-.*\.(js|css)$/.test(url ?? ''))).toBe(false);
   });

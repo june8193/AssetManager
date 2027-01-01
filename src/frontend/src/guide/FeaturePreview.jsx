@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
+import { Monitor, ShieldCheck, Smartphone } from 'lucide-react';
 
 const FRAME_ICONS = {
   mobile: Smartphone,
@@ -6,12 +6,78 @@ const FRAME_ICONS = {
   mcp: ShieldCheck,
 };
 
+function ScreenshotFrame({ shot, isInitialTab }) {
+  const isMobile = shot.frame === 'mobile';
+  // 첫 활성 탭은 즉시 로딩하고, 숨겨진 비활성 탭은 지연 로딩·낮은 우선순위로 초기 대역폭 경합을 줄입니다.
+  const imgPriorityProps = isInitialTab
+    ? { loading: 'eager' }
+    : { loading: 'lazy', fetchPriority: 'low' };
+
+  if (isMobile) {
+    return (
+      <figure className="flex flex-col items-center rounded-2xl border border-[#e5e8eb] bg-[#f2f4f6] px-4 py-5">
+        <div className="w-full max-w-[260px] rounded-[2rem] border-[6px] border-[#191f28] bg-[#191f28] shadow-md">
+          <div className="mx-auto my-1.5 h-1.5 w-14 rounded-full bg-[#333d4b]" aria-hidden="true" />
+          <div className="overflow-hidden rounded-[1.5rem] bg-white">
+            <img
+              src={shot.src}
+              alt={shot.alt}
+              width={shot.width}
+              height={shot.height}
+              decoding="async"
+              {...imgPriorityProps}
+              className="block h-auto w-full"
+            />
+          </div>
+        </div>
+        {shot.caption && (
+          <figcaption className="mt-3 text-center text-xs font-medium text-[#6b7684]">
+            {shot.caption}
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+
+  return (
+    <figure className="rounded-2xl border border-[#e5e8eb] bg-[#f2f4f6] p-2.5 sm:p-3">
+      <div className="overflow-hidden rounded-xl border border-[#e5e8eb] bg-white shadow-xs">
+        <div
+          className="flex items-center gap-1.5 border-b border-[#e5e8eb] bg-[#f9fafb] px-3 py-2"
+          aria-hidden="true"
+        >
+          <span className="h-2.5 w-2.5 rounded-full bg-[#e5e8eb]" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#e5e8eb]" />
+          <span className="h-2.5 w-2.5 rounded-full bg-[#e5e8eb]" />
+          <span className="ml-2 truncate rounded-md bg-white px-2.5 py-0.5 text-[10px] font-medium text-[#8b95a1] ring-1 ring-[#e5e8eb]">
+            AssetManager · 가상 샘플 화면
+          </span>
+        </div>
+        <img
+          src={shot.src}
+          alt={shot.alt}
+          width={shot.width}
+          height={shot.height}
+          decoding="async"
+          {...imgPriorityProps}
+          className="block h-auto w-full"
+        />
+      </div>
+      {shot.caption && (
+        <figcaption className="mt-2.5 text-center text-xs font-medium text-[#6b7684]">
+          {shot.caption}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 /**
  * 기능 쇼케이스 미리보기 영역입니다.
- * screenshots 배열이 비어 있는 동안 임시 목업을 렌더링하며,
- * Ticket 03에서 WebP 스크린샷 데이터를 채우면 자동으로 실제 이미지를 표시합니다.
+ * 실제 앱 WebP 스크린샷이 지정된 탭은 디바이스/브라우저 프레임으로 렌더링하며,
+ * AI 비서 연동(MCP) 탭처럼 스크린샷이 없는 경우 요약 흐름 카드를 표시합니다.
  */
-export default function FeaturePreview({ feature }) {
+export default function FeaturePreview({ feature, isInitialTab = false }) {
   if (feature.screenshots && feature.screenshots.length > 0) {
     return (
       <div
@@ -20,20 +86,7 @@ export default function FeaturePreview({ feature }) {
         }`}
       >
         {feature.screenshots.map((shot) => (
-          <figure
-            key={shot.src}
-            className="overflow-hidden rounded-2xl border border-[#e5e8eb] bg-[#f2f4f6]"
-          >
-            <img
-              src={shot.src}
-              alt={shot.alt}
-              width={shot.width}
-              height={shot.height}
-              loading="lazy"
-              decoding="async"
-              className="h-auto w-full object-cover"
-            />
-          </figure>
+          <ScreenshotFrame key={shot.src} shot={shot} isInitialTab={isInitialTab} />
         ))}
       </div>
     );
@@ -49,10 +102,6 @@ export default function FeaturePreview({ feature }) {
           <FrameIcon className="h-4 w-4 text-[#3182f6]" aria-hidden="true" />
           {previewMeta.label}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] text-[#6b7684]">
-          <ImageIcon className="h-3 w-3" aria-hidden="true" />
-          가상 미리보기
-        </span>
       </div>
 
       <div className="mt-3 rounded-xl border border-[#e5e8eb] bg-white p-4">
@@ -67,7 +116,7 @@ export default function FeaturePreview({ feature }) {
           ))}
         </div>
 
-        {previewMeta.frame === 'mcp' && previewMeta.steps ? (
+        {previewMeta.steps && (
           <ol className="mt-4 space-y-2 text-xs text-[#4e5968]">
             {previewMeta.steps.map((stepText, idx) => {
               const isLast = idx === previewMeta.steps.length - 1;
@@ -85,22 +134,7 @@ export default function FeaturePreview({ feature }) {
               );
             })}
           </ol>
-        ) : previewMeta.bars?.length > 0 ? (
-          <div
-            className="mt-4 flex h-24 items-end gap-2 rounded-xl bg-[#f2f4f6] p-3"
-            aria-hidden="true"
-          >
-            {previewMeta.bars.map((heightPct, idx) => (
-              <div
-                key={`${feature.id}-bar-${idx}`}
-                style={{ height: `${heightPct}%` }}
-                className={`flex-1 rounded-t-md ${
-                  idx === previewMeta.bars.length - 1 ? 'bg-[#3182f6]' : 'bg-[#b3c5ff]'
-                }`}
-              />
-            ))}
-          </div>
-        ) : null}
+        )}
       </div>
     </div>
   );

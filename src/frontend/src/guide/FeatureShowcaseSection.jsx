@@ -64,7 +64,7 @@ export default function FeatureShowcaseSection({ onNotify }) {
           className="px-3 sm:px-5"
         />
 
-        {FEATURE_SHOWCASES.map((feature) => (
+        {FEATURE_SHOWCASES.map((feature, idx) => (
           <GuideTabPanel
             key={feature.id}
             idPrefix="feature"
@@ -72,7 +72,7 @@ export default function FeatureShowcaseSection({ onNotify }) {
             isActive={feature.id === activeFeatureId}
           >
             <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-12 lg:items-start">
-                <div className="lg:col-span-6">
+                <div className={feature.screenshots?.length > 0 && feature.screenshots[0].frame === 'desktop' ? 'lg:col-span-5' : 'lg:col-span-6'}>
                   <span className="inline-flex rounded-full bg-[#e8f3ff] px-3 py-1 text-xs font-semibold text-[#1b64da]">
                     {feature.viewportLabel}
                   </span>
@@ -95,8 +95,8 @@ export default function FeatureShowcaseSection({ onNotify }) {
                   </ul>
                 </div>
 
-                <div className="lg:col-span-6">
-                  <FeaturePreview feature={feature} />
+                <div className={feature.screenshots?.length > 0 && feature.screenshots[0].frame === 'desktop' ? 'lg:col-span-7' : 'lg:col-span-6'}>
+                  <FeaturePreview feature={feature} isInitialTab={idx === 0} />
                 </div>
 
                 {feature.aiPrompts && (

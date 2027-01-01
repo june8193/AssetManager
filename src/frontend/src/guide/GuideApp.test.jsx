@@ -97,21 +97,55 @@ describe('GuideApp 공식 사용 매뉴얼', () => {
       expect(within(section).getByRole('tab', { name: label })).toBeInTheDocument();
     }
 
-    // 기본 탭: 대시보드·자산
+    // 기본 탭: 대시보드·자산 (실제 WebP 스크린샷 즉시 로딩 및 명시적 크기/alt 검증)
     expect(within(section).getByRole('tab', { name: '대시보드·자산' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
+    const dashboardPanel = within(section).getByRole('tabpanel', { name: '대시보드·자산' });
+    const dashboardImg = within(dashboardPanel).getByRole('img');
+    expect(dashboardImg).toHaveAttribute('src', '/guide-shots/dashboard-mobile.webp');
+    expect(dashboardImg.getAttribute('alt')).toMatch(/[가-힣]/);
+    expect((dashboardImg.getAttribute('alt') || '').length).toBeGreaterThanOrEqual(10);
+    expect(Number(dashboardImg.getAttribute('width'))).toBeGreaterThan(0);
+    expect(Number(dashboardImg.getAttribute('height'))).toBeGreaterThan(0);
+    expect(dashboardImg).toHaveAttribute('loading', 'eager');
+    expect(dashboardImg).not.toHaveAttribute('fetchpriority', 'low');
 
-    // PC 전용 관리 화면 탭 전환
+    // 나머지 4개 앱 기능 탭: 실제 WebP 스크린샷 + loading="lazy" + fetchpriority="low" 검증
+    const lazyTabs = [
+      { tab: '가계부·지출', src: '/guide-shots/expenses-desktop.webp' },
+      { tab: '포트폴리오·리밸런싱·시뮬레이션', src: '/guide-shots/portfolio-desktop.webp' },
+      { tab: '시장·환율·종목 분석', src: '/guide-shots/market-desktop.webp' },
+      { tab: '스냅샷·자산 기록 관리', src: '/guide-shots/snapshots-desktop.webp' },
+    ];
+    for (const item of lazyTabs) {
+      await user.click(within(section).getByRole('tab', { name: item.tab }));
+      const panel = within(section).getByRole('tabpanel', { name: item.tab });
+      const img = within(panel).getByRole('img');
+      expect(img).toHaveAttribute('src', item.src);
+      expect(img.getAttribute('alt')).toMatch(/[가-힣]/);
+      expect((img.getAttribute('alt') || '').length).toBeGreaterThanOrEqual(10);
+      expect(Number(img.getAttribute('width'))).toBeGreaterThan(0);
+      expect(Number(img.getAttribute('height'))).toBeGreaterThan(0);
+      expect(img).toHaveAttribute('loading', 'lazy');
+      expect(img).toHaveAttribute('fetchpriority', 'low');
+    }
+
+    // 임시 목업 안내 텍스트가 더 이상 노출되지 않아야 함
+    expect(within(section).queryByText(/임시 목업/)).not.toBeInTheDocument();
+    expect(within(section).queryByText(/가상 미리보기/)).not.toBeInTheDocument();
+
+    // PC 전용 관리 화면 탭 헤딩 확인
     await user.click(within(section).getByRole('tab', { name: '스냅샷·자산 기록 관리' }));
     const snapshotsPanel = within(section).getByRole('tabpanel', { name: '스냅샷·자산 기록 관리' });
     expect(
       within(snapshotsPanel).getByRole('heading', { name: /월말 스냅샷 마법사/ }),
     ).toBeInTheDocument();
 
-    // AI 비서 연동(MCP) 탭 전환 및 클립보드 성공 시나리오
+    // AI 비서 연동(MCP) 탭 전환 및 클립보드 성공 시나리오 (요약 카드 + 질문 복사 카드 유지)
     await user.click(within(section).getByRole('tab', { name: 'AI 비서 연동 (MCP)' }));
+    expect(within(section).getByText(/MCP OAuth 연결 흐름/)).toBeInTheDocument();
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: writeTextMock },

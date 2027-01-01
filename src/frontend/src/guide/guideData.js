@@ -84,8 +84,8 @@ export const PWA_INSTALL_TABS = [
   },
 ];
 
-// Ticket 03에서 screenshots 배열에 실제 WebP 캡처 경로(/guide-assets/*.webp)를 채워 넣으면
-// FeaturePreview가 자동으로 임시 목업 대신 실제 스크린샷을 렌더링합니다.
+// 핵심 기능 6종 데이터입니다. 5개 앱 화면은 격리된 가상 샘플 DB에서 캡처한 경량 WebP 스크린샷을 사용하며,
+// AI 비서 연동(MCP) 탭은 OAuth 연결 흐름 요약 카드와 예시 질문 복사 카드를 제공합니다.
 export const FEATURE_SHOWCASES = [
   {
     id: 'dashboard',
@@ -99,16 +99,16 @@ export const FEATURE_SHOWCASES = [
       '상단 모자이크 토글로 외부에서도 민감한 금액을 즉시 가릴 수 있어요.',
       '모바일에서는 실수 변경을 막기 위해 안전한 읽기 전용으로 동작해요.',
     ],
-    screenshots: [],
-    previewMeta: {
-      frame: 'mobile',
-      label: '대시보드 · 자산 요약 (임시 목업)',
-      metrics: [
-        { label: '총 자산 (가상)', value: '1억 2,400만원' },
-        { label: '누적 수익률', value: '+17.4%' },
-      ],
-      bars: [68, 74, 71, 82, 88, 94],
-    },
+    screenshots: [
+      {
+        src: '/guide-shots/dashboard-mobile.webp',
+        alt: 'AssetManager 모바일 대시보드 화면 — 가상 샘플 총 평가 자산 1억 3,580만원과 자산 추이 그래프',
+        width: 780,
+        height: 1688,
+        frame: 'mobile',
+        caption: '가상 샘플 데이터로 캡처한 모바일 자산 현황 화면',
+      },
+    ],
   },
   {
     id: 'expenses',
@@ -122,16 +122,16 @@ export const FEATURE_SHOWCASES = [
       '중복 결제와 자동 분류 규칙을 관리자 화면에서 유연하게 관리해요.',
       '모바일에서는 최근 지출 내역과 월간 합계를 빠르게 조회해요.',
     ],
-    screenshots: [],
-    previewMeta: {
-      frame: 'desktop',
-      label: '가계부 · 월별 지출 분석 (임시 목업)',
-      metrics: [
-        { label: '이번 달 지출 (가상)', value: '284만원' },
-        { label: '전월 대비', value: '-6.2%' },
-      ],
-      bars: [55, 62, 58, 70, 64, 52],
-    },
+    screenshots: [
+      {
+        src: '/guide-shots/expenses-desktop.webp',
+        alt: 'AssetManager PC 지출 관리 화면 — 가상 샘플 월별 지출 추이 막대 차트와 카테고리별 비중 도넛 차트',
+        width: 1280,
+        height: 786,
+        frame: 'desktop',
+        caption: '가상 샘플 데이터로 캡처한 PC 지출 관리 화면',
+      },
+    ],
   },
   {
     id: 'portfolio',
@@ -145,16 +145,16 @@ export const FEATURE_SHOWCASES = [
       '낙폭(MDD)과 VIX 지수를 결합한 공포 1~3단계 신호로 동적 비중 조절을 점검해요.',
       '과거 스냅샷 기록을 바탕으로 복리 시뮬레이션 기본 파라미터를 자동 제안해요.',
     ],
-    screenshots: [],
-    previewMeta: {
-      frame: 'desktop',
-      label: '포트폴리오 · 리스크 & 백테스트 (임시 목업)',
-      metrics: [
-        { label: '연율화 변동성 (가상)', value: '11.8%' },
-        { label: 'S&P 500 대비', value: '0.79x 안정적' },
-      ],
-      bars: [42, 48, 56, 51, 63, 72],
-    },
+    screenshots: [
+      {
+        src: '/guide-shots/portfolio-desktop.webp',
+        alt: 'AssetManager PC 자산 비중 점검 화면 — 가상 샘플 주식·현금·채권 비중 도넛 차트와 구성 비중 카드',
+        width: 1280,
+        height: 786,
+        frame: 'desktop',
+        caption: '가상 샘플 데이터로 캡처한 PC 자산 비중 점검 화면',
+      },
+    ],
   },
   {
     id: 'market',
@@ -168,16 +168,16 @@ export const FEATURE_SHOWCASES = [
       '3년 초과 장기 조회 시 주간 종가로 다운샘플링해 차트를 쾌적하게 표시해요.',
       '키움 API 환율 수집 구간과 이전 백필 구간을 투명하게 구분해요.',
     ],
-    screenshots: [],
-    previewMeta: {
-      frame: 'desktop',
-      label: '시장 지수 · 환율 분석 (임시 목업)',
-      metrics: [
-        { label: 'USD/KRW (가상)', value: '1,342원' },
-        { label: 'VIX 지수 (가상)', value: '16.4' },
-      ],
-      bars: [60, 64, 61, 69, 66, 73],
-    },
+    screenshots: [
+      {
+        src: '/guide-shots/market-desktop.webp',
+        alt: 'AssetManager PC 시장 지수 분석 화면 — 가상 샘플 동적 리밸런싱 신호, 공포 1~3단계 기준표 및 S&P 500 지수 선택 영역',
+        width: 1280,
+        height: 818,
+        frame: 'desktop',
+        caption: '가상 샘플 데이터로 캡처한 PC 지수·리밸런싱 신호 화면',
+      },
+    ],
   },
   {
     id: 'snapshots',
@@ -191,16 +191,16 @@ export const FEATURE_SHOWCASES = [
       '자산별 잔고와 총 평가액 합계가 일치하는지 저장 전 한 번 더 확인해요.',
       '변경 작업은 관리자(Admin) 권한의 PC 화면에서만 허용해 실수를 방지해요.',
     ],
-    screenshots: [],
-    previewMeta: {
-      frame: 'desktop',
-      label: '월말 스냅샷 마법사 · 관리 (임시 목업)',
-      metrics: [
-        { label: '최근 스냅샷 (가상)', value: '2027-01' },
-        { label: '정합성 상태', value: '정상 일치' },
-      ],
-      bars: [50, 54, 60, 68, 75, 81],
-    },
+    screenshots: [
+      {
+        src: '/guide-shots/snapshots-desktop.webp',
+        alt: 'AssetManager PC 스냅샷 생성 마법사 화면 — 가상 샘플 기준 일자, 기준 환율 및 은행 계좌 선택 단계',
+        width: 1280,
+        height: 786,
+        frame: 'desktop',
+        caption: '가상 샘플 데이터로 캡처한 PC 스냅샷 생성 마법사 화면',
+      },
+    ],
   },
   {
     id: 'ai-mcp',

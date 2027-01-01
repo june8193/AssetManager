@@ -152,6 +152,70 @@ def _read_png_dimensions(data: bytes) -> tuple[int, int]:
     return width, height
 
 
+def _read_webp_dimensions(data: bytes) -> tuple[int, int]:
+    """WebP 바이너리 시그니처와 VP8/VP8L/VP8X 헤더를 검증하고 (width, height)를 반환합니다."""
+    assert len(data) >= 30, "WebP 파일 길이가 너무 짧습니다."
+    assert data[:4] == b"RIFF" and data[8:12] == b"WEBP", "유효한 WebP 시그니처가 아닙니다."
+    chunk_type = data[12:16]
+    if chunk_type == b"VP8X":
+        width = int.from_bytes(data[24:27], "little") + 1
+        height = int.from_bytes(data[27:30], "little") + 1
+        return width, height
+    if chunk_type == b"VP8L":
+        bits = int.from_bytes(data[21:25], "little")
+        width = (bits & 0x3FFF) + 1
+        height = ((bits >> 14) & 0x3FFF) + 1
+        return width, height
+    if chunk_type == b"VP8 ":
+        assert data[23:26] == b"\x9d\x01\x2a", "VP8 프레임 시작 코드가 유효하지 않습니다."
+        width = int.from_bytes(data[26:28], "little") & 0x3FFF
+        height = int.from_bytes(data[28:30], "little") & 0x3FFF
+        return width, height
+    raise AssertionError(f"지원하지 않는 WebP 청크 타입입니다: {chunk_type!r}")
+
+
+EXPECTED_GUIDE_SHOTS: tuple[tuple[str, tuple[int, int]], ...] = (
+    ("dashboard-mobile.webp", (780, 1688)),
+    ("expenses-desktop.webp", (1280, 786)),
+    ("portfolio-desktop.webp", (1280, 786)),
+    ("market-desktop.webp", (1280, 818)),
+    ("snapshots-desktop.webp", (1280, 786)),
+)
+
+
+def test_guide_screenshot_webp_assets_and_serving(client: TestClient, monkeypatch) -> None:
+    """/guide 쇼케이스 WebP 스크린샷 에셋의 유효성, 용량, 해상도 및 정적 서빙 계약을 검증합니다."""
+    frontend_dir = Path(__file__).resolve().parents[1] / "src" / "frontend"
+    shots_dir = frontend_dir / "public" / "guide-shots"
+    dist_dir = frontend_dir / "dist"
+    built_shots_dir = dist_dir / "guide-shots"
+    guide_data_path = frontend_dir / "src" / "guide" / "guideData.js"
+
+    guide_data_text = guide_data_path.read_text(encoding="utf-8")
+
+    for filename, expected_size in EXPECTED_GUIDE_SHOTS:
+        shot_path = shots_dir / filename
+        assert shot_path.is_file(), f"WebP 스크린샷 파일이 없습니다: {shot_path}"
+        raw = shot_path.read_bytes()
+        # 경량 최적화 확인: 최소 5KB 이상(빈 파일 방지), 최대 200KB 미만
+        assert 5 * 1024 <= len(raw) <= 200 * 1024, f"{filename} 용량 범위 초과: {len(raw)} bytes"
+        assert _read_webp_dimensions(raw) == expected_size, f"{filename} 해상도 불일치"
+        assert f"/guide-shots/{filename}" in guide_data_text, f"{filename}이 guideData.js에 연결되지 않았습니다."
+
+        if built_shots_dir.is_dir():
+            built_shot = built_shots_dir / filename
+            assert built_shot.is_file(), f"빌드 산출물에 {filename}이 누락되었습니다."
+            assert _read_webp_dimensions(built_shot.read_bytes()) == expected_size
+
+    if built_shots_dir.is_dir() and (dist_dir / "guide" / "index.html").is_file():
+        monkeypatch.setenv("ASSET_MANAGER_FRONTEND_DIST", str(dist_dir))
+        for filename, _ in EXPECTED_GUIDE_SHOTS:
+            resp = client.get(f"/guide-shots/{filename}")
+            assert resp.status_code == 200, f"/guide-shots/{filename} 서빙 실패"
+            assert resp.headers.get("content-type", "").startswith("image/webp")
+            assert resp.content[:4] == b"RIFF" and resp.content[8:12] == b"WEBP"
+
+
 def test_real_guide_public_assets_and_meta_tags(client: TestClient, monkeypatch) -> None:
     """실제 프론트엔드 /guide 엔트리 HTML, /og-guide.png(1200x630), /robots.txt 계약을 검증합니다."""
     frontend_dir = Path(__file__).resolve().parents[1] / "src" / "frontend"
