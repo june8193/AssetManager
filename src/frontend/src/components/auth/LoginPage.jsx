@@ -1,4 +1,4 @@
-import { Activity, AlertCircle } from 'lucide-react';
+import { Activity, AlertCircle, HelpCircle } from 'lucide-react';
 import { API_BASE_URL } from '../../config';
 import { useAuth } from '../../contexts/AuthContext';
 import LegalLinks from '../legal/LegalLinks';
@@ -56,10 +56,21 @@ export default function LoginPage() {
           화이트리스트에 등록된 계정만 접근할 수 있습니다.
         </p>
 
-        <LegalLinks
-          className="pt-2 border-t border-slate-100 flex items-center justify-center gap-3 text-[11px] text-slate-400"
-          linkClassName="hover:text-slate-600 underline-offset-2 hover:underline transition-colors"
-        />
+        <div className="pt-2 border-t border-slate-100 space-y-2">
+          <div className="flex items-center justify-center">
+            <a
+              href="/guide"
+              className="inline-flex items-center gap-1.5 rounded text-xs font-medium text-slate-600 underline-offset-2 transition-colors hover:text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              <HelpCircle size={14} className="shrink-0" aria-hidden="true" />
+              <span>사용법 안내</span>
+            </a>
+          </div>
+          <LegalLinks
+            className="flex items-center justify-center gap-3 text-[11px] text-slate-400"
+            linkClassName="hover:text-slate-600 underline-offset-2 hover:underline transition-colors"
+          />
+        </div>
       </div>
     </div>
   );

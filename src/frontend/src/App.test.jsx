@@ -101,6 +101,25 @@ describe('App 적응형 레이아웃 분기', () => {
     expect(screen.getByRole('link', { name: '서비스 약관' })).toHaveAttribute('href', '/terms');
   });
 
+  it('미인증 상태에서 / 진입 시 LoginPage 하단에 정적 매뉴얼 링크(사용법 안내, href="/guide")가 노출되어야 한다', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ authenticated: false }),
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Google 계정으로 로그인' })).toBeInTheDocument();
+    });
+
+    const guideLink = screen.getByRole('link', { name: '사용법 안내' });
+    expect(guideLink).toHaveAttribute('href', '/guide');
+    expect(guideLink.tagName).toBe('A');
+  });
+
   it('인증 로딩 중이거나 미인증 상태여도 /privacy 경로는 인증 화면 없이 개인정보처리방침을 렌더링해야 한다', async () => {
     globalThis.fetch = vi.fn().mockImplementation(() => new Promise(() => {}));
     window.history.pushState({}, '', '/privacy');

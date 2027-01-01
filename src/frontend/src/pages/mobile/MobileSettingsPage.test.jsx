@@ -135,6 +135,45 @@ describe('MobileSettingsPage', () => {
     }
   );
 
+  it.each(['admin', 'viewer'])(
+    '%s 역할 모두 앱 정보 카드의 업데이트 내역 바로 아래에 사용법 안내(/guide) 정적 링크 행이 노출된다',
+    async (role) => {
+      fakeHttp = installFakeFetch({
+        'GET /api/auth/me': {
+          authenticated: true,
+          email: `${role}@example.com`,
+          role,
+        },
+        'GET /api/v1/system/tasks/status': makeTaskStatus(),
+        'GET /api/health': { status: 'ok' },
+        'GET /api/oauth/connections': [],
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/m/settings']}>
+          <AuthProvider>
+            <MaskingProvider>
+              <MobileHeaderProvider>
+                <PwaUpdateProvider>
+                  <Routes>
+                    <Route path="/m/settings" element={<MobileSettingsPage />} />
+                  </Routes>
+                </PwaUpdateProvider>
+              </MobileHeaderProvider>
+            </MaskingProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      );
+
+      const changelogLink = await screen.findByRole('link', { name: /업데이트 내역/i });
+      const guideLink = screen.getByRole('link', { name: /사용법 안내/i });
+      expect(guideLink).toHaveAttribute('href', '/guide');
+      expect(guideLink).not.toHaveAttribute('data-discover');
+      expect(changelogLink.nextElementSibling).toBe(guideLink);
+      await screen.findByText('연결된 OAuth 앱이 없습니다.');
+    }
+  );
+
   it('앱 정보 섹션에 현재 앱 버전과 함께 업데이트 확인 버튼이 제공되어야 한다', async () => {
     fakeHttp = installFakeFetch({
       'GET /api/v1/system/tasks/status': makeTaskStatus(),

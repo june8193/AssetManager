@@ -256,6 +256,16 @@ export default function MobileSettingsPage() {
               <ChevronRight className="w-3.5 h-3.5 text-[#8B95A1]" />
             </span>
           </Link>
+          <a
+            href="/guide"
+            className="flex items-center justify-between py-2.5 rounded text-[#191F28] hover:text-[#3182F6] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3182F6]"
+          >
+            <span className="text-[#8B95A1]">사용법 안내</span>
+            <span className="flex items-center gap-1 font-semibold text-[#4E5968]">
+              <span>매뉴얼 보기</span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#8B95A1]" aria-hidden="true" />
+            </span>
+          </a>
         </div>
 
         {updateStatusMeta && (

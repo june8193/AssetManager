@@ -8,6 +8,7 @@ import {
   Database,
   Eye,
   EyeOff,
+  HelpCircle,
   History,
   LayoutDashboard,
   LogOut,
@@ -223,12 +224,24 @@ const Sidebar = () => {
         ))}
       </nav>
 
-      {/* 하단 액션 영역: 모자이크 1클릭 토글 + 1줄 프로필 팝오버 */}
+      {/* 하단 액션 영역: 사용법 안내 + 모자이크 1클릭 토글 + 1줄 프로필 팝오버 */}
       <div
         className={`flex shrink-0 flex-col gap-1.5 border-t border-slate-200/80 ${
           isOpen ? 'p-3' : 'p-2'
         }`}
       >
+        <a
+          href="/guide"
+          aria-label={!isOpen ? '사용법 안내' : undefined}
+          title={!isOpen ? '사용법 안내' : undefined}
+          className={`flex items-center gap-2.5 rounded-lg py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 ${
+            isOpen ? 'px-2.5' : 'justify-center px-0'
+          }`}
+        >
+          <HelpCircle size={18} className="shrink-0" aria-hidden="true" />
+          {isOpen && <span className="truncate whitespace-nowrap">사용법 안내</span>}
+        </a>
+
         <button
           type="button"
           onClick={toggleMasking}

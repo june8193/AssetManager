@@ -231,6 +231,44 @@ describe('Sidebar Component', () => {
     expect(screen.getByText('대시보드')).toBeInTheDocument();
   });
 
+  it.each(['admin', 'viewer'])(
+    '%s 계정에서 사이드바 하단 모자이크 모드 버튼 바로 위에 사용법 안내(/guide) 정적 링크가 펼침/접힘 모두 정상 노출된다',
+    async (role) => {
+      fakeHttp = installFakeFetch({
+        'GET /api/auth/me': {
+          authenticated: true,
+          email: `${role}@example.com`,
+          role,
+          auth_method: 'session',
+        },
+      });
+
+      renderSidebar({ auth: true });
+      await screen.findByText(`${role}@example.com`);
+
+      // 펼침 상태 검증
+      const expandedGuideLink = screen.getByRole('link', { name: '사용법 안내' });
+      const expandedMaskingBtn = screen.getByRole('button', { name: '모자이크 모드' });
+      expect(expandedGuideLink).toHaveAttribute('href', '/guide');
+      expect(expandedGuideLink).not.toHaveAttribute('data-discover');
+      expect(expandedGuideLink.nextElementSibling).toBe(expandedMaskingBtn);
+      expect(expandedGuideLink.querySelector('svg')).toBeInTheDocument();
+      expect(expandedGuideLink.className).toContain('focus-visible:outline-2');
+      expect(expandedGuideLink).not.toHaveAttribute('title');
+
+      // 접힘 상태 검증
+      fireEvent.click(screen.getByLabelText('사이드바 접기'));
+
+      const collapsedGuideLink = screen.getByRole('link', { name: '사용법 안내' });
+      const collapsedMaskingBtn = screen.getByRole('button', { name: '모자이크 모드' });
+      expect(collapsedGuideLink).toHaveAttribute('href', '/guide');
+      expect(collapsedGuideLink).toHaveAttribute('title', '사용법 안내');
+      expect(collapsedGuideLink.nextElementSibling).toBe(collapsedMaskingBtn);
+      expect(collapsedGuideLink.querySelector('svg')).toBeInTheDocument();
+      expect(collapsedGuideLink.className).toContain('focus-visible:outline-2');
+    }
+  );
+
   it('통합 그룹 하위 URL 직접 진입 시 소속 사이드바 메뉴에만 aria-current="page"가 부여되어야 한다', () => {
     const cases = [
       ['/dashboard', '대시보드'],
