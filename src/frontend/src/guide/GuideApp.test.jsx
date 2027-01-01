@@ -244,4 +244,39 @@ describe('GuideApp 공식 사용 매뉴얼', () => {
     expect(bodyText).not.toMatch(/[a-zA-Z0-9._%+-]+@(?:gmail|naver|daum|kakao|hanmail)\.[a-z]{2,}/i);
     expect(bodyText).not.toMatch(/\b\d{3,4}-\d{2,4}-\d{4,6}\b/);
   });
+
+  it('스크롤 위치에 따라 상단 네비게이션의 활성 섹션(aria-current)이 자동 동기화된다', () => {
+    render(<GuideApp />);
+
+    const header = screen.getByRole('banner');
+    const desktopNav = within(header).getByRole('navigation', { name: '매뉴얼 주요 섹션' });
+    const sectionTops = {
+      'getting-started': -900,
+      features: -400,
+      formulas: 80,
+      admin: 700,
+      faq: 1300,
+    };
+    const restoreFns = Object.entries(sectionTops).map(([id, top]) => {
+      const el = document.getElementById(id);
+      const orig = el.getBoundingClientRect;
+      el.getBoundingClientRect = () => ({ top, bottom: top + 400, left: 0, right: 800, width: 800, height: 400 });
+      return () => {
+        el.getBoundingClientRect = orig;
+      };
+    });
+
+    try {
+      fireEvent.scroll(window);
+      expect(within(desktopNav).getByRole('link', { name: '계산 방식' })).toHaveAttribute(
+        'aria-current',
+        'location',
+      );
+      expect(within(desktopNav).getByRole('link', { name: '시작하기' })).not.toHaveAttribute(
+        'aria-current',
+      );
+    } finally {
+      for (const restore of restoreFns) restore();
+    }
+  });
 });

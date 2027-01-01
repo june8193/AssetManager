@@ -6,10 +6,12 @@ import GettingStartedSection from './GettingStartedSection.jsx';
 import FeatureShowcaseSection from './FeatureShowcaseSection.jsx';
 import FormulaDictionarySection from './FormulaDictionarySection.jsx';
 import AdminGuideSection from './AdminGuideSection.jsx';
-import ConvenienceAndFaqSection from './ConvenienceAndFaqSection.jsx';
+import ConvenienceSection from './ConvenienceSection.jsx';
+import FaqSection from './FaqSection.jsx';
 import { NAV_SECTIONS } from './guideData.js';
 
 const TOP_BUTTON_SCROLL_THRESHOLD = 280;
+const ACTIVE_SECTION_OFFSET_PX = 160;
 const TOAST_DURATION_MS = 2600;
 
 /**
@@ -49,26 +51,35 @@ export default function GuideApp() {
   }, []);
 
   useEffect(() => {
-    const handleScroll = () => {
+    const syncScrollState = () => {
       setShowTopButton(window.scrollY > TOP_BUTTON_SCROLL_THRESHOLD);
+
+      // 현재 뷰포트 상단 기준선에 가장 최근 도달한 섹션을 활성 내비 항목으로 동기화합니다.
+      let nextActiveId = NAV_SECTIONS[0].id;
+      for (const section of NAV_SECTIONS) {
+        const el = document.getElementById(section.id);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= ACTIVE_SECTION_OFFSET_PX) {
+          nextActiveId = section.id;
+        }
+      }
+      setActiveSectionId(nextActiveId);
     };
 
-    handleScroll();
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    syncScrollState();
+    window.addEventListener('scroll', syncScrollState, { passive: true });
+    return () => window.removeEventListener('scroll', syncScrollState);
   }, []);
 
   const handleToggleMask = useCallback(() => {
-    setIsMasked((prev) => {
-      const next = !prev;
-      showToast(
-        next
-          ? '모자이크 모드가 켜졌어요. 샘플 금액이 가려집니다.'
-          : '모자이크 모드가 해제됐어요. 샘플 금액이 다시 표시됩니다.',
-      );
-      return next;
-    });
-  }, [showToast]);
+    const next = !isMasked;
+    setIsMasked(next);
+    showToast(
+      next
+        ? '모자이크 모드가 켜졌어요. 샘플 금액이 가려집니다.'
+        : '모자이크 모드가 해제됐어요. 샘플 금액이 다시 표시됩니다.',
+    );
+  }, [isMasked, showToast]);
 
   const handleScrollTop = useCallback(() => {
     const prefersReduced =
@@ -77,12 +88,15 @@ export default function GuideApp() {
     window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
   }, []);
 
-  const handleTopButtonBlur = useCallback((event) => {
-    // 버튼이 스크롤로 숨겨지며 포커스가 body로 떨어지는 경우 본문 시작 영역으로 안전 이동합니다.
-    if (!showTopButton && !event.relatedTarget && mainRef.current) {
-      mainRef.current.focus({ preventScroll: true });
-    }
-  }, [showTopButton]);
+  const handleTopButtonBlur = useCallback(
+    (event) => {
+      // 버튼이 스크롤로 숨겨지며 포커스가 body로 떨어지는 경우 본문 시작 영역으로 안전 이동합니다.
+      if (!showTopButton && !event.relatedTarget && mainRef.current) {
+        mainRef.current.focus({ preventScroll: true });
+      }
+    },
+    [showTopButton],
+  );
 
   return (
     <div className="min-h-screen bg-[#f2f4f6] text-[#191f28]">
@@ -97,7 +111,8 @@ export default function GuideApp() {
         <FeatureShowcaseSection onNotify={showToast} />
         <FormulaDictionarySection />
         <AdminGuideSection />
-        <ConvenienceAndFaqSection />
+        <ConvenienceSection />
+        <FaqSection />
       </main>
 
       <footer className="border-t border-[#e5e8eb] bg-white">

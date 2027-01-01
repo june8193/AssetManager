@@ -1,5 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronsUpDown, Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ChevronsUpDown, Search, X } from 'lucide-react';
+import GuideAccordionItem from './GuideAccordionItem.jsx';
+import SectionHeader from './SectionHeader.jsx';
 import { FORMULA_CATEGORIES, FORMULA_ENTRIES } from './guideData.js';
 
 /**
@@ -10,7 +12,6 @@ export default function FormulaDictionarySection() {
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [openIds, setOpenIds] = useState(() => new Set());
-  const detailsContainerRef = useRef(null);
 
   const categoryCounts = useMemo(() => {
     const counts = { all: FORMULA_ENTRIES.length };
@@ -87,21 +88,12 @@ export default function FormulaDictionarySection() {
       aria-labelledby="formulas-heading"
       className="guide-section-anchor mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16"
     >
-      <div className="max-w-2xl">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#3182f6]">
-          Formula Dictionary
-        </p>
-        <h2
-          id="formulas-heading"
-          className="guide-balance mt-1.5 text-2xl font-extrabold tracking-tight text-[#191f28] sm:text-3xl"
-        >
-          계산 방식 &amp; 지표 사전
-        </h2>
-        <p className="mt-2 text-[15px] leading-relaxed text-[#4e5968]">
-          앱 화면의 수치가 어떻게 계산되는지 헷갈릴 때 찾아보세요. 실제 백엔드·프론트엔드 코드를
-          직접 대조해 10가지 핵심 수식과 상수를 정리했어요.
-        </p>
-      </div>
+      <SectionHeader
+        eyebrow="Formula Dictionary"
+        headingId="formulas-heading"
+        title="계산 방식 & 지표 사전"
+        description="앱 화면의 수치가 어떻게 계산되는지 헷갈릴 때 찾아보세요. 실제 백엔드·프론트엔드 코드를 직접 대조해 10가지 핵심 수식과 상수를 정리했어요."
+      />
 
       {/* 필터·검색 바 */}
       <div className="mt-6 rounded-3xl border border-[#e5e8eb] bg-white p-4 shadow-xs sm:p-6">
@@ -195,74 +187,63 @@ export default function FormulaDictionarySection() {
             </button>
           </div>
         ) : (
-          <div ref={detailsContainerRef} className="mt-4 space-y-2.5">
-            {filteredEntries.map((entry) => {
-              const isOpen = openIds.has(entry.id);
-              return (
-                <details
-                  key={entry.id}
-                  open={isOpen}
-                  onToggle={(event) => handleToggleItem(entry.id, event.currentTarget.open)}
-                  className="guide-details overflow-hidden rounded-2xl border border-[#e5e8eb] bg-[#f9fafb] open:border-[#b3c5ff] open:bg-white"
-                >
-                  <summary className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5 sm:py-4">
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <ChevronDown
-                        className="guide-chevron mt-1 h-4 w-4 shrink-0 text-[#4e5968]"
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex rounded-md bg-[#e8f3ff] px-2 py-0.5 text-[11px] font-semibold text-[#1b64da]">
-                            {entry.categoryLabel}
-                          </span>
-                          <span className="text-sm font-bold text-[#191f28] sm:text-[15px]">
-                            {entry.title}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs leading-relaxed text-[#4e5968] sm:text-[13px]">
-                          {entry.summary}
-                        </p>
-                      </div>
+          <div className="mt-4 space-y-2.5">
+            {filteredEntries.map((entry) => (
+              <GuideAccordionItem
+                key={entry.id}
+                open={openIds.has(entry.id)}
+                onToggle={(event) => handleToggleItem(entry.id, event.currentTarget.open)}
+                className="bg-[#f9fafb] open:bg-white"
+                bodyClassName="space-y-4 bg-white"
+                summary={
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex rounded-md bg-[#e8f3ff] px-2 py-0.5 text-[11px] font-semibold text-[#1b64da]">
+                        {entry.categoryLabel}
+                      </span>
+                      <span className="text-sm font-bold text-[#191f28] sm:text-[15px]">
+                        {entry.title}
+                      </span>
                     </div>
-                  </summary>
+                    <p className="mt-1 text-xs leading-relaxed text-[#4e5968] sm:text-[13px]">
+                      {entry.summary}
+                    </p>
+                  </>
+                }
+              >
+                <div>
+                  <p className="text-xs font-bold text-[#3182f6]">
+                    코드 기준 수식 · 판정식
+                  </p>
+                  <pre className="guide-scroll-x mt-1.5 rounded-xl bg-[#191f28] px-4 py-3 text-xs leading-relaxed text-[#f2f4f6] sm:text-[13px]">
+                    <code>{entry.formula}</code>
+                  </pre>
+                </div>
 
-                  <div className="space-y-4 border-t border-[#e5e8eb] px-4 py-4 sm:px-5">
-                    <div>
-                      <p className="text-xs font-bold text-[#3182f6]">
-                        코드 기준 수식 · 판정식
-                      </p>
-                      <pre className="guide-scroll-x mt-1.5 rounded-xl bg-[#191f28] px-4 py-3 text-xs leading-relaxed text-[#f2f4f6] sm:text-[13px]">
-                        <code>{entry.formula}</code>
-                      </pre>
-                    </div>
+                <div>
+                  <p className="text-xs font-bold text-[#191f28]">주요 파라미터 · 상수</p>
+                  <ul className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-[#4e5968] sm:text-[13px]">
+                    {entry.parameters.map((param) => (
+                      <li key={param} className="flex items-start gap-2">
+                        <span
+                          className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#3182f6]"
+                          aria-hidden="true"
+                        />
+                        <span>{param}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
-                    <div>
-                      <p className="text-xs font-bold text-[#191f28]">주요 파라미터 · 상수</p>
-                      <ul className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-[#4e5968] sm:text-[13px]">
-                        {entry.parameters.map((param) => (
-                          <li key={param} className="flex items-start gap-2">
-                            <span
-                              className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#3182f6]"
-                              aria-hidden="true"
-                            />
-                            <span>{param}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="rounded-xl bg-[#f2f4f6] p-3.5 text-xs leading-relaxed text-[#4e5968]">
-                      <p className="font-bold text-[#191f28]">해석 · 주의점</p>
-                      <p className="mt-1">{entry.caveats}</p>
-                      <p className="mt-2 text-[11px] font-medium text-[#6b7684]">
-                        참조 코드: <code>{entry.sourceRef}</code>
-                      </p>
-                    </div>
-                  </div>
-                </details>
-              );
-            })}
+                <div className="rounded-xl bg-[#f2f4f6] p-3.5 text-xs leading-relaxed text-[#4e5968]">
+                  <p className="font-bold text-[#191f28]">해석 · 주의점</p>
+                  <p className="mt-1">{entry.caveats}</p>
+                  <p className="mt-2 text-[11px] font-medium text-[#6b7684]">
+                    참조 코드: <code>{entry.sourceRef}</code>
+                  </p>
+                </div>
+              </GuideAccordionItem>
+            ))}
           </div>
         )}
       </div>

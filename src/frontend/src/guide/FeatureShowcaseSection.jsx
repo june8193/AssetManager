@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Sparkles } from 'lucide-react';
 import { copyTextToClipboard } from '../utils/clipboard.js';
 import FeaturePreview from './FeaturePreview.jsx';
 import GuideTablist from './GuideTablist.jsx';
+import SectionHeader from './SectionHeader.jsx';
 import { FEATURE_SHOWCASES } from './guideData.js';
+
+const COPIED_BADGE_DURATION_MS = 2000;
 
 /**
  * 6개 핵심 기능 쇼케이스 섹션입니다.
@@ -12,15 +15,27 @@ import { FEATURE_SHOWCASES } from './guideData.js';
 export default function FeatureShowcaseSection({ onNotify }) {
   const [activeFeatureId, setActiveFeatureId] = useState(FEATURE_SHOWCASES[0].id);
   const [copiedPromptId, setCopiedPromptId] = useState(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyPrompt = async (prompt) => {
     const ok = await copyTextToClipboard(prompt.text);
     if (ok) {
+      if (copyTimerRef.current) {
+        window.clearTimeout(copyTimerRef.current);
+      }
       setCopiedPromptId(prompt.id);
       onNotify?.('예시 질문이 복사됐어요. AI 비서에 붙여넣어 보세요.');
-      window.setTimeout(() => {
-        setCopiedPromptId((prev) => (prev === prompt.id ? null : prev));
-      }, 2000);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedPromptId(null);
+      }, COPIED_BADGE_DURATION_MS);
       return;
     }
     onNotify?.('자동 복사가 제한된 환경이에요. 문장을 선택해 직접 복사해 주세요.');
@@ -32,20 +47,12 @@ export default function FeatureShowcaseSection({ onNotify }) {
       aria-labelledby="features-heading"
       className="guide-section-anchor mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16"
     >
-      <div className="max-w-2xl">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#3182f6]">
-          Core Features
-        </p>
-        <h2
-          id="features-heading"
-          className="guide-balance mt-1.5 text-2xl font-extrabold tracking-tight text-[#191f28] sm:text-3xl"
-        >
-          핵심 기능 사용법
-        </h2>
-        <p className="mt-2 text-[15px] leading-relaxed text-[#4e5968]">
-          자주 쓰는 6가지 기능을 탭별로 살펴보세요. 각 화면의 주요 포인트와 권장 사용 환경을 정리했어요.
-        </p>
-      </div>
+      <SectionHeader
+        eyebrow="Core Features"
+        headingId="features-heading"
+        title="핵심 기능 사용법"
+        description="자주 쓰는 6가지 기능을 탭별로 살펴보세요. 각 화면의 주요 포인트와 권장 사용 환경을 정리했어요."
+      />
 
       <div className="mt-6 overflow-hidden rounded-3xl border border-[#e5e8eb] bg-white shadow-xs">
         <GuideTablist
@@ -62,6 +69,7 @@ export default function FeatureShowcaseSection({ onNotify }) {
           return (
             <div
               key={feature.id}
+              id={`feature-panel-${feature.id}`}
               role="tabpanel"
               aria-labelledby={`feature-tab-${feature.id}`}
               hidden={!isActive}

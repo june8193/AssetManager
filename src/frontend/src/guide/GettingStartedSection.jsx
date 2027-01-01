@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Smartphone } from 'lucide-react';
 import GuideTablist from './GuideTablist.jsx';
+import SectionHeader from './SectionHeader.jsx';
 import { KAKAO_INAPP_WARNING, ONBOARDING_STEPS, PWA_INSTALL_TABS } from './guideData.js';
 
 /**
@@ -16,20 +17,12 @@ export default function GettingStartedSection() {
       aria-labelledby="getting-started-heading"
       className="guide-section-anchor mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16"
     >
-      <div className="max-w-2xl">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#3182f6]">
-          Getting Started
-        </p>
-        <h2
-          id="getting-started-heading"
-          className="guide-balance mt-1.5 text-2xl font-extrabold tracking-tight text-[#191f28] sm:text-3xl"
-        >
-          1분 시작하기
-        </h2>
-        <p className="mt-2 text-[15px] leading-relaxed text-[#4e5968]">
-          별도 앱스토어 설치 없이, 아래 세 단계만 따라 하면 내 스마트폰과 PC에서 바로 사용할 수 있어요.
-        </p>
-      </div>
+      <SectionHeader
+        eyebrow="Getting Started"
+        headingId="getting-started-heading"
+        title="1분 시작하기"
+        description="별도 앱스토어 설치 없이, 아래 세 단계만 따라 하면 내 스마트폰과 PC에서 바로 사용할 수 있어요."
+      />
 
       {/* 3단계 온보딩 카드 */}
       <div className="mt-6 grid gap-4 md:grid-cols-3">
@@ -89,6 +82,7 @@ export default function GettingStartedSection() {
           return (
             <div
               key={guide.id}
+              id={`pwa-panel-${guide.id}`}
               role="tabpanel"
               aria-labelledby={`pwa-tab-${guide.id}`}
               hidden={!isActive}

@@ -1,5 +1,11 @@
 import { Image as ImageIcon, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
 
+const FRAME_ICONS = {
+  mobile: Smartphone,
+  desktop: Monitor,
+  mcp: ShieldCheck,
+};
+
 /**
  * 기능 쇼케이스 미리보기 영역입니다.
  * screenshots 배열이 비어 있는 동안 임시 목업을 렌더링하며,
@@ -34,12 +40,7 @@ export default function FeaturePreview({ feature }) {
   }
 
   const { previewMeta } = feature;
-  const FrameIcon =
-    previewMeta.frame === 'mobile'
-      ? Smartphone
-      : previewMeta.frame === 'mcp'
-        ? ShieldCheck
-        : Monitor;
+  const FrameIcon = FRAME_ICONS[previewMeta.frame] || Monitor;
 
   return (
     <div className="rounded-2xl border border-[#e5e8eb] bg-[#f2f4f6] p-4 sm:p-5">
@@ -57,16 +58,34 @@ export default function FeaturePreview({ feature }) {
       <div className="mt-3 rounded-xl border border-[#e5e8eb] bg-white p-4">
         <div className="grid grid-cols-2 gap-3">
           {previewMeta.metrics.map((metric) => (
-            <div key={metric.k} className="rounded-xl bg-[#f9fafb] p-3">
-              <p className="text-[11px] font-medium text-[#6b7684]">{metric.k}</p>
+            <div key={metric.label} className="rounded-xl bg-[#f9fafb] p-3">
+              <p className="text-[11px] font-medium text-[#6b7684]">{metric.label}</p>
               <p className="mt-1 text-base font-extrabold text-[#191f28] sm:text-lg">
-                {metric.v}
+                {metric.value}
               </p>
             </div>
           ))}
         </div>
 
-        {previewMeta.bars.length > 0 ? (
+        {previewMeta.frame === 'mcp' && previewMeta.steps ? (
+          <ol className="mt-4 space-y-2 text-xs text-[#4e5968]">
+            {previewMeta.steps.map((stepText, idx) => {
+              const isLast = idx === previewMeta.steps.length - 1;
+              return (
+                <li
+                  key={stepText}
+                  className={`rounded-lg px-3 py-2 ${
+                    isLast
+                      ? 'bg-[#e8f3ff] font-semibold text-[#1b64da]'
+                      : 'bg-[#f9fafb] font-medium'
+                  }`}
+                >
+                  {stepText}
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
           <div
             className="mt-4 flex h-24 items-end gap-2 rounded-xl bg-[#f2f4f6] p-3"
             aria-hidden="true"
@@ -81,18 +100,6 @@ export default function FeaturePreview({ feature }) {
               />
             ))}
           </div>
-        ) : (
-          <ol className="mt-4 space-y-2 text-xs text-[#4e5968]">
-            <li className="rounded-lg bg-[#f9fafb] px-3 py-2 font-medium">
-              1. AI 앱 설정에서 AssetManager MCP 주소 등록
-            </li>
-            <li className="rounded-lg bg-[#f9fafb] px-3 py-2 font-medium">
-              2. Google 계정 로그인 및 읽기 권한 동의
-            </li>
-            <li className="rounded-lg bg-[#e8f3ff] px-3 py-2 font-semibold text-[#1b64da]">
-              3. 연결 완료 — 아래 예시 질문으로 바로 시작
-            </li>
-          </ol>
         )}
       </div>
     </div>

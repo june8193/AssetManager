@@ -1,6 +1,35 @@
 import { ArrowUpRight, Wallet } from 'lucide-react';
 import { NAV_SECTIONS } from './guideData.js';
 
+function NavLinks({ activeSectionId, onSelectSection, variant }) {
+  const isMobile = variant === 'mobile';
+  return NAV_SECTIONS.map((section) => {
+    const isActive = activeSectionId === section.id;
+    const baseClass = isMobile
+      ? 'shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition'
+      : 'rounded-lg px-3 py-2 text-sm font-medium transition';
+    const stateClass = isMobile
+      ? isActive
+        ? 'bg-[#3182f6] text-white'
+        : 'bg-[#f2f4f6] text-[#4e5968] hover:bg-[#e5e8eb]'
+      : isActive
+        ? 'bg-[#e8f3ff] font-semibold text-[#1b64da]'
+        : 'text-[#4e5968] hover:bg-[#f2f4f6] hover:text-[#191f28]';
+
+    return (
+      <a
+        key={section.id}
+        href={`#${section.id}`}
+        aria-current={isActive ? 'location' : undefined}
+        onClick={() => onSelectSection?.(section.id)}
+        className={`${baseClass} ${stateClass}`}
+      >
+        {section.label}
+      </a>
+    );
+  });
+}
+
 /**
  * 상단 고정 네비게이션 바입니다.
  * 데스크톱에서는 인라인 링크를, 모바일에서는 가로 스크롤 서브내비를 제공합니다.
@@ -25,24 +54,11 @@ export default function GuideHeader({ activeSectionId, onSelectSection }) {
           aria-label="매뉴얼 주요 섹션"
           className="hidden items-center gap-1 md:flex"
         >
-          {NAV_SECTIONS.map((section) => {
-            const isActive = activeSectionId === section.id;
-            return (
-              <a
-                key={section.id}
-                href={`#${section.id}`}
-                aria-current={isActive ? 'location' : undefined}
-                onClick={() => onSelectSection?.(section.id)}
-                className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-[#e8f3ff] font-semibold text-[#1b64da]'
-                    : 'text-[#4e5968] hover:bg-[#f2f4f6] hover:text-[#191f28]'
-                }`}
-              >
-                {section.label}
-              </a>
-            );
-          })}
+          <NavLinks
+            activeSectionId={activeSectionId}
+            onSelectSection={onSelectSection}
+            variant="desktop"
+          />
         </nav>
 
         <a
@@ -60,24 +76,11 @@ export default function GuideHeader({ activeSectionId, onSelectSection }) {
         className="guide-scroll-x border-t border-[#f2f4f6] bg-white px-3 py-2 md:hidden"
       >
         <div className="flex items-center gap-1.5">
-          {NAV_SECTIONS.map((section) => {
-            const isActive = activeSectionId === section.id;
-            return (
-              <a
-                key={section.id}
-                href={`#${section.id}`}
-                aria-current={isActive ? 'location' : undefined}
-                onClick={() => onSelectSection?.(section.id)}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  isActive
-                    ? 'bg-[#3182f6] text-white'
-                    : 'bg-[#f2f4f6] text-[#4e5968] hover:bg-[#e5e8eb]'
-                }`}
-              >
-                {section.label}
-              </a>
-            );
-          })}
+          <NavLinks
+            activeSectionId={activeSectionId}
+            onSelectSection={onSelectSection}
+            variant="mobile"
+          />
         </div>
       </nav>
     </header>

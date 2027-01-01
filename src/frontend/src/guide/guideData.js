@@ -104,8 +104,8 @@ export const FEATURE_SHOWCASES = [
       frame: 'mobile',
       label: '대시보드 · 자산 요약 (임시 목업)',
       metrics: [
-        { k: '총 자산 (가상)', v: '1억 2,400만원' },
-        { k: '누적 수익률', v: '+17.4%' },
+        { label: '총 자산 (가상)', value: '1억 2,400만원' },
+        { label: '누적 수익률', value: '+17.4%' },
       ],
       bars: [68, 74, 71, 82, 88, 94],
     },
@@ -127,8 +127,8 @@ export const FEATURE_SHOWCASES = [
       frame: 'desktop',
       label: '가계부 · 월별 지출 분석 (임시 목업)',
       metrics: [
-        { k: '이번 달 지출 (가상)', v: '284만원' },
-        { k: '전월 대비', v: '-6.2%' },
+        { label: '이번 달 지출 (가상)', value: '284만원' },
+        { label: '전월 대비', value: '-6.2%' },
       ],
       bars: [55, 62, 58, 70, 64, 52],
     },
@@ -150,8 +150,8 @@ export const FEATURE_SHOWCASES = [
       frame: 'desktop',
       label: '포트폴리오 · 리스크 & 백테스트 (임시 목업)',
       metrics: [
-        { k: '연율화 변동성 (가상)', v: '11.8%' },
-        { k: 'S&P 500 대비', v: '0.79x 안정적' },
+        { label: '연율화 변동성 (가상)', value: '11.8%' },
+        { label: 'S&P 500 대비', value: '0.79x 안정적' },
       ],
       bars: [42, 48, 56, 51, 63, 72],
     },
@@ -173,8 +173,8 @@ export const FEATURE_SHOWCASES = [
       frame: 'desktop',
       label: '시장 지수 · 환율 분석 (임시 목업)',
       metrics: [
-        { k: 'USD/KRW (가상)', v: '1,342원' },
-        { k: 'VIX 지수 (가상)', v: '16.4' },
+        { label: 'USD/KRW (가상)', value: '1,342원' },
+        { label: 'VIX 지수 (가상)', value: '16.4' },
       ],
       bars: [60, 64, 61, 69, 66, 73],
     },
@@ -196,8 +196,8 @@ export const FEATURE_SHOWCASES = [
       frame: 'desktop',
       label: '월말 스냅샷 마법사 · 관리 (임시 목업)',
       metrics: [
-        { k: '최근 스냅샷 (가상)', v: '2027-01' },
-        { k: '정합성 상태', v: '정상 일치' },
+        { label: '최근 스냅샷 (가상)', value: '2027-01' },
+        { label: '정합성 상태', value: '정상 일치' },
       ],
       bars: [50, 54, 60, 68, 75, 81],
     },
@@ -219,10 +219,14 @@ export const FEATURE_SHOWCASES = [
       frame: 'mcp',
       label: 'MCP OAuth 연결 흐름 (요약)',
       metrics: [
-        { k: '인증 방식', v: 'OAuth 2.0' },
-        { k: '접근 권한', v: '읽기 전용' },
+        { label: '인증 방식', value: 'OAuth 2.0' },
+        { label: '접근 권한', value: '읽기 전용' },
       ],
-      bars: [],
+      steps: [
+        '1. AI 앱 설정에서 AssetManager MCP 주소 등록',
+        '2. Google 계정 로그인 및 읽기 권한 동의',
+        '3. 연결 완료 — 아래 예시 질문으로 바로 시작',
+      ],
     },
     aiPrompts: [
       {
