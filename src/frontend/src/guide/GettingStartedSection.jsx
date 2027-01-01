@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Smartphone } from 'lucide-react';
-import GuideTablist from './GuideTablist.jsx';
+import GuideTablist, { GuideTabPanel } from './GuideTablist.jsx';
 import SectionHeader from './SectionHeader.jsx';
 import { KAKAO_INAPP_WARNING, ONBOARDING_STEPS, PWA_INSTALL_TABS } from './guideData.js';
 
@@ -77,45 +77,40 @@ export default function GettingStartedSection() {
           className="mt-3 px-4 sm:px-6"
         />
 
-        {PWA_INSTALL_TABS.map((guide) => {
-          const isActive = guide.id === activeOs;
-          return (
-            <div
-              key={guide.id}
-              id={`pwa-panel-${guide.id}`}
-              role="tabpanel"
-              aria-labelledby={`pwa-tab-${guide.id}`}
-              hidden={!isActive}
-              tabIndex={isActive ? 0 : undefined}
-            >
-              <div className="p-5 sm:p-6">
-                <span className="inline-flex rounded-full bg-[#f2f4f6] px-3 py-1 text-xs font-semibold text-[#4e5968]">
-                  {guide.badge}
-                </span>
-                <ol className="mt-4 space-y-3">
-                  {guide.steps.map((stepText, idx) => (
-                    <li
-                      key={stepText}
-                      className="flex items-start gap-3 text-sm leading-relaxed text-[#191f28]"
-                    >
-                      <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#3182f6] text-xs font-bold text-white">
-                        {idx + 1}
-                      </span>
-                      <span>{stepText}</span>
-                    </li>
-                  ))}
-                </ol>
-                <p className="mt-4 flex items-start gap-2 rounded-xl bg-[#f2f4f6] p-3.5 text-xs leading-relaxed text-[#4e5968]">
-                  <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#3182f6]"
-                    aria-hidden="true"
-                  />
-                  <span>{guide.tip}</span>
-                </p>
-              </div>
+        {PWA_INSTALL_TABS.map((guide) => (
+          <GuideTabPanel
+            key={guide.id}
+            idPrefix="pwa"
+            tabId={guide.id}
+            isActive={guide.id === activeOs}
+          >
+            <div className="p-5 sm:p-6">
+              <span className="inline-flex rounded-full bg-[#f2f4f6] px-3 py-1 text-xs font-semibold text-[#4e5968]">
+                {guide.badge}
+              </span>
+              <ol className="mt-4 space-y-3">
+                {guide.steps.map((stepText, idx) => (
+                  <li
+                    key={stepText}
+                    className="flex items-start gap-3 text-sm leading-relaxed text-[#191f28]"
+                  >
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#3182f6] text-xs font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    <span>{stepText}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-4 flex items-start gap-2 rounded-xl bg-[#f2f4f6] p-3.5 text-xs leading-relaxed text-[#4e5968]">
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#3182f6]"
+                  aria-hidden="true"
+                />
+                <span>{guide.tip}</span>
+              </p>
             </div>
-          );
-        })}
+          </GuideTabPanel>
+        ))}
       </div>
     </section>
   );

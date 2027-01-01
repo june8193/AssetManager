@@ -266,6 +266,14 @@ describe('GuideApp 공식 사용 매뉴얼', () => {
       };
     });
 
+    const origScrollHeight = Object.getOwnPropertyDescriptor(document.documentElement, 'scrollHeight');
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    const origScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY');
+
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: 3000, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    Object.defineProperty(window, 'scrollY', { value: 1200, writable: true, configurable: true });
+
     try {
       fireEvent.scroll(window);
       expect(within(desktopNav).getByRole('link', { name: '계산 방식' })).toHaveAttribute(
@@ -275,8 +283,19 @@ describe('GuideApp 공식 사용 매뉴얼', () => {
       expect(within(desktopNav).getByRole('link', { name: '시작하기' })).not.toHaveAttribute(
         'aria-current',
       );
+
+      // 페이지 최하단 도달 시 짧은 FAQ 섹션도 정상 활성화
+      Object.defineProperty(window, 'scrollY', { value: 2200, writable: true, configurable: true });
+      fireEvent.scroll(window);
+      expect(within(desktopNav).getByRole('link', { name: 'FAQ' })).toHaveAttribute(
+        'aria-current',
+        'location',
+      );
     } finally {
       for (const restore of restoreFns) restore();
+      if (origScrollHeight) Object.defineProperty(document.documentElement, 'scrollHeight', origScrollHeight);
+      if (origInnerHeight) Object.defineProperty(window, 'innerHeight', origInnerHeight);
+      if (origScrollY) Object.defineProperty(window, 'scrollY', origScrollY);
     }
   });
 });

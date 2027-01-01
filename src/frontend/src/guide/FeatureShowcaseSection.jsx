@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Sparkles } from 'lucide-react';
 import { copyTextToClipboard } from '../utils/clipboard.js';
 import FeaturePreview from './FeaturePreview.jsx';
-import GuideTablist from './GuideTablist.jsx';
+import GuideTablist, { GuideTabPanel } from './GuideTablist.jsx';
 import SectionHeader from './SectionHeader.jsx';
 import { FEATURE_SHOWCASES } from './guideData.js';
 
@@ -64,18 +64,14 @@ export default function FeatureShowcaseSection({ onNotify }) {
           className="px-3 sm:px-5"
         />
 
-        {FEATURE_SHOWCASES.map((feature) => {
-          const isActive = feature.id === activeFeatureId;
-          return (
-            <div
-              key={feature.id}
-              id={`feature-panel-${feature.id}`}
-              role="tabpanel"
-              aria-labelledby={`feature-tab-${feature.id}`}
-              hidden={!isActive}
-              tabIndex={isActive ? 0 : undefined}
-            >
-              <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-12 lg:items-start">
+        {FEATURE_SHOWCASES.map((feature) => (
+          <GuideTabPanel
+            key={feature.id}
+            idPrefix="feature"
+            tabId={feature.id}
+            isActive={feature.id === activeFeatureId}
+          >
+            <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-12 lg:items-start">
                 <div className="lg:col-span-6">
                   <span className="inline-flex rounded-full bg-[#e8f3ff] px-3 py-1 text-xs font-semibold text-[#1b64da]">
                     {feature.viewportLabel}
@@ -148,9 +144,8 @@ export default function FeatureShowcaseSection({ onNotify }) {
                   </div>
                 )}
               </div>
-            </div>
-          );
-        })}
+          </GuideTabPanel>
+        ))}
       </div>
     </section>
   );

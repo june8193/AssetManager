@@ -55,12 +55,21 @@ export default function GuideApp() {
       setShowTopButton(window.scrollY > TOP_BUTTON_SCROLL_THRESHOLD);
 
       // 현재 뷰포트 상단 기준선에 가장 최근 도달한 섹션을 활성 내비 항목으로 동기화합니다.
-      let nextActiveId = NAV_SECTIONS[0].id;
-      for (const section of NAV_SECTIONS) {
-        const el = document.getElementById(section.id);
-        if (!el) continue;
-        if (el.getBoundingClientRect().top <= ACTIVE_SECTION_OFFSET_PX) {
-          nextActiveId = section.id;
+      const docHeight = document.documentElement.scrollHeight;
+      const isAtPageBottom =
+        window.scrollY > 0 &&
+        docHeight > window.innerHeight &&
+        window.innerHeight + window.scrollY >= docHeight - 4;
+      let nextActiveId = isAtPageBottom
+        ? NAV_SECTIONS[NAV_SECTIONS.length - 1].id
+        : NAV_SECTIONS[0].id;
+      if (!isAtPageBottom) {
+        for (const section of NAV_SECTIONS) {
+          const el = document.getElementById(section.id);
+          if (!el) continue;
+          if (el.getBoundingClientRect().top <= ACTIVE_SECTION_OFFSET_PX) {
+            nextActiveId = section.id;
+          }
         }
       }
       setActiveSectionId(nextActiveId);

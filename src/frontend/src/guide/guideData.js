@@ -384,7 +384,7 @@ export const FORMULA_ENTRIES = [
     categoryLabel: '시뮬레이션',
     title: '복리 시뮬레이션 기본 파라미터 추정',
     summary: '과거 계좌 스냅샷 기록을 분석해 연평균 수익률, 연평균 납입금, 최신 자산 합계를 자동 제안해요.',
-    formula: '연평균 추가 납입금 = Σ period_deposit ÷ (total_days ÷ 365.25)\n연평균 수익률 = (∏(1 + max(rᵢ, -99.9) ÷ 100))^(1/n) - 1',
+    formula: '연평균 추가 납입금 = Σ period_deposit ÷ (total_days ÷ 365.25)\n연평균 수익률(%) = ((∏(1 + max(rᵢ, -99.9) ÷ 100))^(1/n) - 1) × 100',
     parameters: [
       '최소 데이터 조건: 최초~최신 스냅샷 날짜 차이 365일 이상 (미만이면 has_enough_data = False)',
       '연평균 수익률(annual_roi_avg): DashboardService 연도별 ROI 목록의 기하평균',

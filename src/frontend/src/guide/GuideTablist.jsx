@@ -1,6 +1,34 @@
 import { useCallback, useRef } from 'react';
 
 /**
+ * 탭 버튼과 대응 패널이 동일한 DOM ID 규약을 공유하도록 생성합니다.
+ */
+function getGuideTabId(idPrefix, tabId) {
+  return `${idPrefix}-tab-${tabId}`;
+}
+
+function getGuidePanelId(idPrefix, tabId) {
+  return `${idPrefix}-panel-${tabId}`;
+}
+
+/**
+ * 탭 패널 공통 래퍼입니다. 숨김 상태에서는 hidden 속성과 tabIndex 해제를 일괄 처리합니다.
+ */
+export function GuideTabPanel({ idPrefix, tabId, isActive, children }) {
+  return (
+    <div
+      id={getGuidePanelId(idPrefix, tabId)}
+      role="tabpanel"
+      aria-labelledby={getGuideTabId(idPrefix, tabId)}
+      hidden={!isActive}
+      tabIndex={isActive ? 0 : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
  * 키보드 좌/우/Home/End 이동 및 선택 탭 가시 영역 스크롤을 지원하는 공통 탭 목록입니다.
  * 색상 외 하단 선(.guide-tab[aria-selected="true"]::after)으로 선택 상태를 표시합니다.
  */
@@ -67,7 +95,7 @@ export default function GuideTablist({
             }}
             type="button"
             role="tab"
-            id={`${idPrefix}-tab-${tab.id}`}
+            id={getGuideTabId(idPrefix, tab.id)}
             aria-selected={isSelected}
             tabIndex={isSelected ? 0 : -1}
             onClick={() => onSelect(tab.id)}

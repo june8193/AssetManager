@@ -85,7 +85,7 @@ export default function FeaturePreview({ feature }) {
               );
             })}
           </ol>
-        ) : (
+        ) : previewMeta.bars?.length > 0 ? (
           <div
             className="mt-4 flex h-24 items-end gap-2 rounded-xl bg-[#f2f4f6] p-3"
             aria-hidden="true"
@@ -100,7 +100,7 @@ export default function FeaturePreview({ feature }) {
               />
             ))}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );
