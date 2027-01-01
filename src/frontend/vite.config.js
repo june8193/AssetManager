@@ -157,6 +157,8 @@ export default defineConfig(() => {
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2}'],
+        // /guide MPA 엔트리와 OG 이미지는 서버 응답 헤더(no-cache, X-Robots-Tag)를 우회하지 않도록 프리캐시 제외
+        globIgnores: ['guide/**', 'og-guide.png', 'assets/guide-*.{js,css}'],
         navigateFallbackDenylist,
         runtimeCaching: [
           {

@@ -9,19 +9,7 @@ from fastapi.testclient import TestClient
 from src.backend.config import AuthConfig
 from src.backend.main import app
 from src.backend.services.auth_service import get_auth_settings
-
-
-SECURITY_HEADERS = {
-    "x-content-type-options": "nosniff",
-    "x-frame-options": "DENY",
-    "referrer-policy": "strict-origin-when-cross-origin",
-}
-
-
-def _assert_security_headers(resp) -> None:
-    """응답에 필수 보안 헤더 3종이 포함되어 있는지 검증합니다."""
-    for header, expected in SECURITY_HEADERS.items():
-        assert resp.headers.get(header) == expected
+from tests.http_assertions import assert_security_headers
 
 
 def _create_mock_dist_with_guide(tmp_path: Path, include_guide: bool = True) -> Path:
@@ -81,14 +69,14 @@ def test_guide_served_unauthenticated_in_production_with_required_headers(
             assert "AssetManager SPA" not in resp.text
             assert resp.headers.get("x-robots-tag") == "noindex, nofollow"
             assert resp.headers.get("cache-control") == "no-cache"
-            _assert_security_headers(resp)
+            assert_security_headers(resp)
 
         # HEAD 요청도 동일 헤더로 200 응답
         head_resp = client.head("/guide")
         assert head_resp.status_code == 200
         assert head_resp.headers.get("x-robots-tag") == "noindex, nofollow"
         assert head_resp.headers.get("cache-control") == "no-cache"
-        _assert_security_headers(head_resp)
+        assert_security_headers(head_resp)
 
         # 비허용 메서드는 405 반환
         post_resp = client.post("/guide")

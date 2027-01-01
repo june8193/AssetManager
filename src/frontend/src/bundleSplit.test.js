@@ -79,7 +79,7 @@ describe('프로덕션 빌드 코드 스플리팅 및 벤더 청킹 계약', () 
       .flatMap((result) => result.output ?? [])
       .filter((item) => item.type === 'chunk');
 
-    const entryChunk = chunks.find((chunk) => chunk.isEntry);
+    const entryChunk = chunks.find((chunk) => chunk.isEntry && chunk.name === 'main');
     expect(entryChunk).toBeDefined();
 
     // 기존 1.5 MB 단일 번들 해소 및 라우트별 다중 청크 분할 검증

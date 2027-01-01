@@ -5,19 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from src.backend.main import app
-
-
-SECURITY_HEADERS = {
-    "x-content-type-options": "nosniff",
-    "x-frame-options": "DENY",
-    "referrer-policy": "strict-origin-when-cross-origin",
-}
-
-
-def _assert_security_headers(resp) -> None:
-    """응답에 필수 보안 헤더 3종이 모두 포함되어 있는지 검증합니다."""
-    for header, expected in SECURITY_HEADERS.items():
-        assert resp.headers.get(header) == expected
+from tests.http_assertions import assert_security_headers
 
 
 def _create_mock_dist(tmp_path: Path) -> Path:
@@ -42,11 +30,11 @@ def test_security_headers_present_on_api_and_404_responses(client: TestClient) -
     """API 정상 응답과 404 오류 응답 모두에 필수 보안 헤더가 포함되어야 합니다."""
     ok_resp = client.get("/api/auth/me")
     assert ok_resp.status_code == 200
-    _assert_security_headers(ok_resp)
+    assert_security_headers(ok_resp)
 
     not_found_resp = client.get("/api/does-not-exist")
     assert not_found_resp.status_code == 404
-    _assert_security_headers(not_found_resp)
+    assert_security_headers(not_found_resp)
 
     preflight_resp = client.options(
         "/api/auth/me",
@@ -56,7 +44,7 @@ def test_security_headers_present_on_api_and_404_responses(client: TestClient) -
         },
     )
     assert preflight_resp.status_code == 200
-    _assert_security_headers(preflight_resp)
+    assert_security_headers(preflight_resp)
 
 
 def test_single_port_serves_static_assets_and_spa_fallback(
@@ -72,7 +60,7 @@ def test_single_port_serves_static_assets_and_spa_fallback(
     root_resp = client.get("/")
     assert root_resp.status_code == 200
     assert "AssetManager SPA" in root_resp.text
-    _assert_security_headers(root_resp)
+    assert_security_headers(root_resp)
 
     # 2. 정적 자산 파일 -> 해당 파일 내용
     js_resp = client.get("/assets/app.js")
@@ -162,7 +150,7 @@ def test_single_port_applies_no_cache_headers_to_entrypoints_and_spa_fallback(
         assert resp.headers.get("pragma") == "no-cache", (
             f"{path} Pragma 불일치: {resp.headers.get('pragma')}"
         )
-        _assert_security_headers(resp)
+        assert_security_headers(resp)
 
 
 def test_single_port_applies_immutable_cache_headers_to_hashed_assets(
@@ -179,5 +167,5 @@ def test_single_port_applies_immutable_cache_headers_to_hashed_assets(
         assert resp.status_code == 200
         assert resp.headers.get("cache-control") == "public, max-age=31536000, immutable"
         assert resp.headers.get("pragma") is None
-        _assert_security_headers(resp)
+        assert_security_headers(resp)
 

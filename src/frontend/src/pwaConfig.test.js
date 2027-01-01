@@ -64,9 +64,12 @@ function readBuiltSw() {
 
 function loadBuiltSw(swText) {
   let capturedDenylist = [];
+  let capturedPrecacheEntries = [];
   const capturedHandlers = [];
   const workboxStub = {
-    precacheAndRoute: () => {},
+    precacheAndRoute: (entries) => {
+      capturedPrecacheEntries = entries ?? [];
+    },
     cleanupOutdatedCaches: () => {},
     createHandlerBoundToURL: () => () => {},
     NavigationRoute: class {
@@ -89,7 +92,11 @@ function loadBuiltSw(swText) {
     define,
     self: { define, addEventListener: () => {} },
   });
-  return { denylist: capturedDenylist, handlers: capturedHandlers };
+  return {
+    denylist: capturedDenylist,
+    handlers: capturedHandlers,
+    precacheEntries: capturedPrecacheEntries,
+  };
 }
 
 function assertDenylistMatchesExpectedPaths(regexps) {
@@ -142,6 +149,20 @@ describe('PWA Workbox 보안 설정', () => {
     const { denylist } = loadBuiltSw(swText);
 
     assertDenylistMatchesExpectedPaths(denylist);
+  });
+
+  it('빌드된 dist/sw.js가 존재할 경우 /guide 엔트리·에셋·OG 이미지는 프리캐시에서 제외되어야 한다', () => {
+    const swText = readBuiltSw();
+    if (!swText) {
+      return;
+    }
+    const { precacheEntries } = loadBuiltSw(swText);
+    const urls = precacheEntries.map((entry) => (typeof entry === 'string' ? entry : entry?.url));
+
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.some((url) => url === 'guide/index.html' || url?.startsWith('guide/'))).toBe(false);
+    expect(urls.some((url) => url === 'og-guide.png')).toBe(false);
+    expect(urls.some((url) => /^assets\/guide-.*\.(js|css)$/.test(url ?? ''))).toBe(false);
   });
 
   it('vite.config.js의 폰트 런타임 캐싱은 CacheFirst에 opaque 응답(status: 0)을 허용하지 않아야 한다', () => {
