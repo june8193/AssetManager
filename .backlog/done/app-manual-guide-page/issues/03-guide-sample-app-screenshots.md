@@ -6,7 +6,7 @@
 
 **Blocked by:** 02-guide-manual-page-and-formula-dictionary
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 운영 DB가 아닌 격리된 가상 샘플 데이터 환경에서 기능별 최적 화면(모바일: 대시보드·자산 등 / PC: 가계부·지출, 포트폴리오·리밸런싱·시뮬레이션, 시장·환율·종목 분석, 스냅샷 마법사 등)을 캡처해 경량 WebP 에셋으로 저장한다.
 - [ ] 모든 캡처 에셋 및 `/guide` 콘텐츠에 실제 가족 이름, 이메일 주소, 계좌번호, 운영 자산 금액 등 프라이버시 금지어·정보가 0건임이 확인된다.

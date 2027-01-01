@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-guide-mpa-build-and-fastapi-serving
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] AssetManager 클린 라이트 톤(`#F2F4F6`, `#FFFFFF`, `#3182F6`, `#191F28`)의 반응형 레이아웃(데스크톱·모바일 360px 대응)으로 모든 섹션이 렌더링된다.
 - [ ] 상단 고정 네비게이션(데스크톱 링크 + 모바일 가로 스크롤 서브내비)과 스크롤 시 노출되는 플로팅 `TOP` 버튼이 정상 동작한다.

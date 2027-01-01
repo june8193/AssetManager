@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Vite 프로덕션 빌드가 메인 SPA 엔트리와 `/guide` 전용 HTML 엔트리를 모두 생성한다.
 - [ ] PWA `navigateFallbackDenylist`에 `/guide`가 포함되어 설치된 PWA·캐시 환경에서 `/guide` 요청이 메인 SPA로 가로채이지 않으며, 기존 백엔드 제외 경로 검증이 그대로 통과한다.

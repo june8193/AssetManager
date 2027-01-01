@@ -6,7 +6,7 @@
 
 **Blocked by:** 01-guide-mpa-build-and-fastapi-serving
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] 비로그인 로그인 화면 하단에 `사용법 안내`(`href="/guide"`) 링크가 기존 법적 고지 링크와 조화롭게 노출된다.
 - [ ] 데스크톱 좌측 사이드바 하단의 `모자이크 모드` 버튼 바로 위에 도움말 아이콘이 포함된 `사용법 안내`(`href="/guide"`) 링크가 노출되며, 사이드바 펼침/접힘 상태 모두에서 아이콘·툴팁·포커스 링이 정상 동작한다.
