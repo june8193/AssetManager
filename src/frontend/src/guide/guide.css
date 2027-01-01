@@ -2,6 +2,17 @@
 @config "../../tailwind.config.js";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #f2f4f6;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
   html,
   body {
     margin: 0;
@@ -10,6 +21,7 @@
     color: #191f28;
     font-family: 'Pretendard Variable', Pretendard, 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
   }
 
   h1,
@@ -17,5 +29,90 @@
   h3,
   .font-headline {
     font-family: 'Manrope', 'Pretendard Variable', Pretendard, 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+}
+
+.guide-balance {
+  text-wrap: balance;
+}
+
+.guide-section-anchor {
+  scroll-margin-top: 6.5rem;
+}
+
+@media (min-width: 768px) {
+  .guide-section-anchor {
+    scroll-margin-top: 5rem;
+  }
+}
+
+.guide-scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.guide-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* 탭 활성 하단선: 색상 외 형태로 선택 상태 표시 (WCAG 1.4.1) */
+.guide-tab {
+  position: relative;
+}
+
+.guide-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid #3182f6;
+}
+
+/* 네이티브 details/summary 아코디언 스타일 및 부드러운 개폐 */
+.guide-details > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.guide-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-details > summary .guide-chevron {
+  transition: rotate 0.2s ease;
+}
+
+.guide-details[open] > summary .guide-chevron {
+  rotate: 180deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-details > summary .guide-chevron {
+    transition: none;
+  }
+}
+
+/* 플로팅 TOP 버튼 */
+.guide-top-btn {
+  transition: opacity 0.2s ease, translate 0.2s ease, visibility 0.2s ease;
+}
+
+.guide-top-btn[data-visible="false"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  translate: 0 12px;
+}
+
+.guide-top-btn[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  translate: 0 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-top-btn {
+    transition: none;
   }
 }
