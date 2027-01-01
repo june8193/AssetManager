@@ -3,6 +3,7 @@
 
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 import struct
 from fastapi.testclient import TestClient
 
@@ -184,14 +185,26 @@ EXPECTED_GUIDE_SHOTS: tuple[tuple[str, tuple[int, int]], ...] = (
 
 
 def test_guide_screenshot_webp_assets_and_serving(client: TestClient, monkeypatch) -> None:
-    """/guide 쇼케이스 WebP 스크린샷 에셋의 유효성, 용량, 해상도 및 정적 서빙 계약을 검증합니다."""
+    """/guide 쇼케이스 WebP 스크린샷 에셋의 유효성, 용량, 해상도, 프라이버시 및 정적 서빙 계약을 검증합니다."""
     frontend_dir = Path(__file__).resolve().parents[1] / "src" / "frontend"
     shots_dir = frontend_dir / "public" / "guide-shots"
     dist_dir = frontend_dir / "dist"
+    built_guide_html = dist_dir / "guide" / "index.html"
     built_shots_dir = dist_dir / "guide-shots"
     guide_data_path = frontend_dir / "src" / "guide" / "guideData.js"
 
     guide_data_text = guide_data_path.read_text(encoding="utf-8")
+    # /guide 정적 데이터·HTML 내 일반 이메일 및 계좌번호 패턴이 없어야 함
+    email_pattern = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
+    account_pattern = re.compile(r"\b\d{3,4}-\d{2,4}-\d{4,6}\b")
+    for text_path in (guide_data_path, frontend_dir / "guide" / "index.html"):
+        content = text_path.read_text(encoding="utf-8")
+        assert not email_pattern.search(content), f"{text_path}에 이메일 패턴이 포함되어 있습니다."
+        assert not account_pattern.search(content), f"{text_path}에 계좌번호 패턴이 포함되어 있습니다."
+
+    has_built_guide = built_guide_html.is_file()
+    if has_built_guide:
+        assert built_shots_dir.is_dir(), "빌드된 dist/guide가 있으나 dist/guide-shots/ 디렉토리가 없습니다."
 
     for filename, expected_size in EXPECTED_GUIDE_SHOTS:
         shot_path = shots_dir / filename
@@ -202,18 +215,18 @@ def test_guide_screenshot_webp_assets_and_serving(client: TestClient, monkeypatc
         assert _read_webp_dimensions(raw) == expected_size, f"{filename} 해상도 불일치"
         assert f"/guide-shots/{filename}" in guide_data_text, f"{filename}이 guideData.js에 연결되지 않았습니다."
 
-        if built_shots_dir.is_dir():
+        if has_built_guide:
             built_shot = built_shots_dir / filename
             assert built_shot.is_file(), f"빌드 산출물에 {filename}이 누락되었습니다."
             assert _read_webp_dimensions(built_shot.read_bytes()) == expected_size
 
-    if built_shots_dir.is_dir() and (dist_dir / "guide" / "index.html").is_file():
+    if has_built_guide:
         monkeypatch.setenv("ASSET_MANAGER_FRONTEND_DIST", str(dist_dir))
-        for filename, _ in EXPECTED_GUIDE_SHOTS:
+        for filename, expected_size in EXPECTED_GUIDE_SHOTS:
             resp = client.get(f"/guide-shots/{filename}")
             assert resp.status_code == 200, f"/guide-shots/{filename} 서빙 실패"
             assert resp.headers.get("content-type", "").startswith("image/webp")
-            assert resp.content[:4] == b"RIFF" and resp.content[8:12] == b"WEBP"
+            assert _read_webp_dimensions(resp.content) == expected_size
 
 
 def test_real_guide_public_assets_and_meta_tags(client: TestClient, monkeypatch) -> None:

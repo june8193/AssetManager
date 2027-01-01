@@ -97,30 +97,24 @@ describe('GuideApp 공식 사용 매뉴얼', () => {
       expect(within(section).getByRole('tab', { name: label })).toBeInTheDocument();
     }
 
-    // 기본 탭: 대시보드·자산 (실제 WebP 스크린샷 즉시 로딩 및 명시적 크기/alt 검증)
+    // 기본 탭: 대시보드·자산
     expect(within(section).getByRole('tab', { name: '대시보드·자산' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    const dashboardPanel = within(section).getByRole('tabpanel', { name: '대시보드·자산' });
-    const dashboardImg = within(dashboardPanel).getByRole('img');
-    expect(dashboardImg).toHaveAttribute('src', '/guide-shots/dashboard-mobile.webp');
-    expect(dashboardImg.getAttribute('alt')).toMatch(/[가-힣]/);
-    expect((dashboardImg.getAttribute('alt') || '').length).toBeGreaterThanOrEqual(10);
-    expect(Number(dashboardImg.getAttribute('width'))).toBeGreaterThan(0);
-    expect(Number(dashboardImg.getAttribute('height'))).toBeGreaterThan(0);
-    expect(dashboardImg).toHaveAttribute('loading', 'eager');
-    expect(dashboardImg).not.toHaveAttribute('fetchpriority', 'low');
 
-    // 나머지 4개 앱 기능 탭: 실제 WebP 스크린샷 + loading="lazy" + fetchpriority="low" 검증
-    const lazyTabs = [
-      { tab: '가계부·지출', src: '/guide-shots/expenses-desktop.webp' },
-      { tab: '포트폴리오·리밸런싱·시뮬레이션', src: '/guide-shots/portfolio-desktop.webp' },
-      { tab: '시장·환율·종목 분석', src: '/guide-shots/market-desktop.webp' },
-      { tab: '스냅샷·자산 기록 관리', src: '/guide-shots/snapshots-desktop.webp' },
+    // 5개 앱 기능 탭: 실제 WebP 스크린샷·한국어 alt·명시적 크기·로딩 우선순위 검증
+    const screenshotTabs = [
+      { tab: '대시보드·자산', src: '/guide-shots/dashboard-mobile.webp', isInitial: true },
+      { tab: '가계부·지출', src: '/guide-shots/expenses-desktop.webp', isInitial: false },
+      { tab: '포트폴리오·리밸런싱·시뮬레이션', src: '/guide-shots/portfolio-desktop.webp', isInitial: false },
+      { tab: '시장·환율·종목 분석', src: '/guide-shots/market-desktop.webp', isInitial: false },
+      { tab: '스냅샷·자산 기록 관리', src: '/guide-shots/snapshots-desktop.webp', isInitial: false },
     ];
-    for (const item of lazyTabs) {
-      await user.click(within(section).getByRole('tab', { name: item.tab }));
+    for (const item of screenshotTabs) {
+      if (!item.isInitial) {
+        await user.click(within(section).getByRole('tab', { name: item.tab }));
+      }
       const panel = within(section).getByRole('tabpanel', { name: item.tab });
       const img = within(panel).getByRole('img');
       expect(img).toHaveAttribute('src', item.src);
@@ -128,8 +122,13 @@ describe('GuideApp 공식 사용 매뉴얼', () => {
       expect((img.getAttribute('alt') || '').length).toBeGreaterThanOrEqual(10);
       expect(Number(img.getAttribute('width'))).toBeGreaterThan(0);
       expect(Number(img.getAttribute('height'))).toBeGreaterThan(0);
-      expect(img).toHaveAttribute('loading', 'lazy');
-      expect(img).toHaveAttribute('fetchpriority', 'low');
+      if (item.isInitial) {
+        expect(img).toHaveAttribute('loading', 'eager');
+        expect(img).not.toHaveAttribute('fetchpriority', 'low');
+      } else {
+        expect(img).toHaveAttribute('loading', 'lazy');
+        expect(img).toHaveAttribute('fetchpriority', 'low');
+      }
     }
 
     // 임시 목업 안내 텍스트가 더 이상 노출되지 않아야 함
@@ -273,9 +272,9 @@ describe('GuideApp 공식 사용 매뉴얼', () => {
     await user.click(faqDetails[0].querySelector('summary'));
     expect(faqDetails[0]).toHaveAttribute('open');
 
-    // 공개 페이지 프라이버시 기본 확인 (이메일 주소·계좌번호 패턴 미포함)
+    // 공개 페이지 프라이버시 기본 확인 (모든 도메인 이메일 주소·계좌번호 패턴 미포함)
     const bodyText = document.body.textContent || '';
-    expect(bodyText).not.toMatch(/[a-zA-Z0-9._%+-]+@(?:gmail|naver|daum|kakao|hanmail)\.[a-z]{2,}/i);
+    expect(bodyText).not.toMatch(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-z]{2,}/i);
     expect(bodyText).not.toMatch(/\b\d{3,4}-\d{2,4}-\d{4,6}\b/);
   });
 

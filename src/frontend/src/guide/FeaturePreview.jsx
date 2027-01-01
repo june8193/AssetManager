@@ -13,28 +13,32 @@ function ScreenshotFrame({ shot, isInitialTab }) {
     ? { loading: 'eager' }
     : { loading: 'lazy', fetchPriority: 'low' };
 
+  const imageEl = (
+    <img
+      src={shot.src}
+      alt={shot.alt}
+      width={shot.width}
+      height={shot.height}
+      decoding="async"
+      {...imgPriorityProps}
+      className="block h-auto w-full"
+    />
+  );
+
+  const captionEl = shot.caption ? (
+    <figcaption className="mt-3 text-center text-xs font-medium text-[#6b7684]">
+      {shot.caption}
+    </figcaption>
+  ) : null;
+
   if (isMobile) {
     return (
       <figure className="flex flex-col items-center rounded-2xl border border-[#e5e8eb] bg-[#f2f4f6] px-4 py-5">
         <div className="w-full max-w-[260px] rounded-[2rem] border-[6px] border-[#191f28] bg-[#191f28] shadow-md">
           <div className="mx-auto my-1.5 h-1.5 w-14 rounded-full bg-[#333d4b]" aria-hidden="true" />
-          <div className="overflow-hidden rounded-[1.5rem] bg-white">
-            <img
-              src={shot.src}
-              alt={shot.alt}
-              width={shot.width}
-              height={shot.height}
-              decoding="async"
-              {...imgPriorityProps}
-              className="block h-auto w-full"
-            />
-          </div>
+          <div className="overflow-hidden rounded-[1.5rem] bg-white">{imageEl}</div>
         </div>
-        {shot.caption && (
-          <figcaption className="mt-3 text-center text-xs font-medium text-[#6b7684]">
-            {shot.caption}
-          </figcaption>
-        )}
+        {captionEl}
       </figure>
     );
   }
@@ -53,21 +57,9 @@ function ScreenshotFrame({ shot, isInitialTab }) {
             AssetManager · 가상 샘플 화면
           </span>
         </div>
-        <img
-          src={shot.src}
-          alt={shot.alt}
-          width={shot.width}
-          height={shot.height}
-          decoding="async"
-          {...imgPriorityProps}
-          className="block h-auto w-full"
-        />
+        {imageEl}
       </div>
-      {shot.caption && (
-        <figcaption className="mt-2.5 text-center text-xs font-medium text-[#6b7684]">
-          {shot.caption}
-        </figcaption>
-      )}
+      {captionEl}
     </figure>
   );
 }
