@@ -29,7 +29,8 @@ def _seed_attribution_scenario(db_session, portfolio_builder, as_of: datetime.da
     )
     portfolio_builder.with_exchange_rate(1350.0, currency="USD", rate_date=as_of)
 
-    base_date = datetime.date(as_of.year, 1, 5)
+    prev_year_end = datetime.date(as_of.year - 1, 12, 30)
+    base_date = min(datetime.date(as_of.year, 1, 5), prev_year_end)
     portfolio_builder.with_transaction(
         account=acc,
         asset=krw,
@@ -61,7 +62,6 @@ def _seed_attribution_scenario(db_session, portfolio_builder, as_of: datetime.da
         transaction_date=base_date,
     )
 
-    prev_year_end = datetime.date(as_of.year - 1, 12, 30)
     d_1m = as_of - datetime.timedelta(days=30)
     for d, val in [(prev_year_end, 14000000.0), (d_1m, 14500000.0), (as_of, 15000000.0)]:
         portfolio_builder.with_snapshot(

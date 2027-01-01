@@ -9,6 +9,7 @@ import pytest
 from src.backend.main import app
 from src.backend.models import User, Account, Asset, Transaction, ExchangeRate, HistoricalPrice
 from src.backend.market import MarketDataProvider, FakeMarketAdapter
+from src.backend.market.calendar import MarketCalendar
 from src.backend.routers.risk import get_market_provider
 
 
@@ -16,13 +17,14 @@ def _build_trading_series(
     start_price: float,
     daily_returns: list[float],
     end_date: datetime.date,
+    country: str = "US",
 ) -> dict[datetime.date, float]:
-    """주어진 일별 수익률 리스트를 바탕으로 평일 기준 가격 시계열을 생성합니다."""
+    """주어진 일별 수익률 리스트를 바탕으로 거래일 기준 가격 시계열을 생성합니다."""
     dates: list[datetime.date] = []
     cur = end_date
     needed = len(daily_returns) + 1
     while len(dates) < needed:
-        if cur.weekday() < 5:
+        if not MarketCalendar.is_market_holiday(cur, country):
             dates.append(cur)
         cur -= datetime.timedelta(days=1)
     dates.reverse()
@@ -85,15 +87,6 @@ def risk_test_env(db_session):
     db_session.add_all(txs)
     db_session.commit()
 
-    # 비보유 시세 캐시 티커 (TSLA) 및 휴장일 센티널 (close_price <= 0) 삽입
-    db_session.add_all([
-        HistoricalPrice(ticker="TSLA", price_date=today - datetime.timedelta(days=2), close_price=250.0),
-        HistoricalPrice(ticker="TSLA", price_date=today - datetime.timedelta(days=1), close_price=255.0),
-        HistoricalPrice(ticker="AAPL", price_date=today - datetime.timedelta(days=3), close_price=0.0),
-        HistoricalPrice(ticker="005930", price_date=today - datetime.timedelta(days=3), close_price=-1.0),
-    ])
-    db_session.commit()
-
     adapter = FakeMarketAdapter()
     adapter.set_exchange_rate(1400.0, "USD", "KRW")
     adapter.set_current_price("AAPL", 200.0, 0.5)
@@ -107,15 +100,26 @@ def risk_test_env(db_session):
     kospi_rets = [0.006, -0.011, 0.009, -0.005, 0.010, -0.008, 0.007, -0.004, 0.009, -0.006]
     qqq_rets = [0.011, -0.017, 0.015, -0.005, 0.016, -0.010, 0.013, -0.008, 0.014, -0.009]
 
-    aapl_series = _build_trading_series(200.0, aapl_rets, today)
-    sam_series = _build_trading_series(70000.0, sam_rets, today)
+    aapl_series = _build_trading_series(200.0, aapl_rets, today, country="US")
+    sam_series = _build_trading_series(70000.0, sam_rets, today, country="KR")
+
+    # 비보유 시세 캐시 티커 (TSLA) 및 휴장일 센티널 (close_price <= 0) 삽입
+    # 장기 연휴에도 최신 거래일 종가와 충돌하지 않도록 과거 거래일 날짜를 사용
+    db_session.add_all([
+        HistoricalPrice(ticker="TSLA", price_date=today - datetime.timedelta(days=2), close_price=250.0),
+        HistoricalPrice(ticker="TSLA", price_date=today - datetime.timedelta(days=1), close_price=255.0),
+        HistoricalPrice(ticker="AAPL", price_date=sorted(aapl_series.keys())[-3], close_price=0.0),
+        HistoricalPrice(ticker="005930", price_date=sorted(sam_series.keys())[-3], close_price=-1.0),
+    ])
+    db_session.commit()
+
     adapter.set_current_price("AAPL", aapl_series[max(aapl_series.keys())], 0.5)
     adapter.set_current_price("005930", sam_series[max(sam_series.keys())], 1.0)
     adapter.set_historical_prices("AAPL", aapl_series)
     adapter.set_historical_prices("005930", sam_series)
     adapter.set_historical_prices("^GSPC", _build_trading_series(5000.0, sp500_rets, today))
     adapter.set_historical_prices("^IXIC", _build_trading_series(16000.0, nasdaq_rets, today))
-    adapter.set_historical_prices("^KS11", _build_trading_series(2600.0, kospi_rets, today))
+    adapter.set_historical_prices("^KS11", _build_trading_series(2600.0, kospi_rets, today, country="KR"))
     adapter.set_historical_prices("QQQ", _build_trading_series(450.0, qqq_rets, today))
 
     provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
@@ -260,7 +264,7 @@ def test_risk_volatility_single_index_tracking_consistency(client, db_session):
     adapter.set_historical_prices("VOO", _build_trading_series(500.0, rets, today))
     adapter.set_historical_prices("^GSPC", _build_trading_series(5000.0, rets, today))
     adapter.set_historical_prices("^IXIC", _build_trading_series(16000.0, rets, today))
-    adapter.set_historical_prices("^KS11", _build_trading_series(2600.0, rets, today))
+    adapter.set_historical_prices("^KS11", _build_trading_series(2600.0, rets, today, country="KR"))
 
     provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
     app.dependency_overrides[get_market_provider] = lambda: provider
@@ -397,7 +401,7 @@ async def test_risk_service_uses_bulk_valuation_with_fx_priority_and_close_fallb
     adapter.set_exchange_rate(1500.0, "USD", "KRW")
     adapter.set_historical_prices("^GSPC", _build_trading_series(5000.0, [0.01, -0.01, 0.005], today))
     adapter.set_historical_prices("^IXIC", _build_trading_series(16000.0, [0.01, -0.01, 0.005], today))
-    adapter.set_historical_prices("^KS11", _build_trading_series(2600.0, [0.01, -0.01, 0.005], today))
+    adapter.set_historical_prices("^KS11", _build_trading_series(2600.0, [0.01, -0.01, 0.005], today, country="KR"))
 
     provider = MarketDataProvider(db=db_session, kr_adapter=adapter, us_adapter=adapter)
     # 개별 get_current_price가 호출되면 즉시 실패시켜 일괄 조회만 허용

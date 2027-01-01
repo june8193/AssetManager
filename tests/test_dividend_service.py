@@ -10,6 +10,7 @@ def _seed_dividend_data(portfolio_builder):
     """배당 서비스 테스트용 계좌·환율·자산·종가·거래 기초 데이터를 시드합니다."""
     today = datetime.date.today()
     current_year = today.year
+    jan_1 = datetime.date(current_year, 1, 1)
 
     portfolio_builder.with_user("테스트유저")
     acc_kr = portfolio_builder.with_account(name="111-222", provider="키움증권", alias="한국증권")
@@ -24,12 +25,12 @@ def _seed_dividend_data(portfolio_builder):
 
     portfolio_builder.with_transaction(
         account=acc_kr, asset=samsung, tx_type="INTEREST",
-        transaction_date=datetime.date(current_year, 3, 15),
+        transaction_date=max(jan_1, today - datetime.timedelta(days=90)),
         price=70000.0, total_amount=70000.0, currency="KRW", memo="키움 자동저장 (배당금)",
     )
     portfolio_builder.with_transaction(
         account=acc_kr, asset=samsung, tx_type="INTEREST",
-        transaction_date=datetime.date(current_year, 6, 15),
+        transaction_date=max(jan_1, today - datetime.timedelta(days=30)),
         price=70000.0, total_amount=70000.0, currency="KRW", memo="키움 자동저장 (배당금)",
     )
     portfolio_builder.with_transaction(
@@ -39,7 +40,7 @@ def _seed_dividend_data(portfolio_builder):
     )
     portfolio_builder.with_transaction(
         account=acc_us, asset=schd, tx_type="INTEREST",
-        transaction_date=datetime.date(current_year, 4, 10),
+        transaction_date=max(jan_1, today - datetime.timedelta(days=60)),
         price=100.0, total_amount=100.0, currency="USD", memo="SCHD dividend",
     )
     portfolio_builder.with_transaction(
@@ -114,13 +115,14 @@ def test_get_stock_dividend_analysis_ttm(db_session):
 def test_get_dividend_summary_with_tax(db_session):
     """배당세(TAX)가 존재할 때 세후 배당금 차감 집계를 검증합니다."""
     # SCHD에 대한 세금 13,500원 (USD 환율 1350 기준 10달러) 차감 적재
-    current_year = datetime.date.today().year
+    today = datetime.date.today()
+    current_year = today.year
     schd = db_session.query(Asset).filter(Asset.ticker == "SCHD").first()
     acc_us = db_session.query(Account).filter(Account.alias == "미국증권").first()
 
     tax_tx = Transaction(
         account_id=acc_us.id, asset_id=schd.id,
-        transaction_date=datetime.date(current_year, 4, 10),
+        transaction_date=max(datetime.date(current_year, 1, 1), today - datetime.timedelta(days=60)),
         type="TAX", quantity=0.0, price=0.0, total_amount=13500.0,
         currency="KRW", memo="SCHD 해외배당세출금"
     )
@@ -149,7 +151,9 @@ def test_get_dividend_summary_with_tax(db_session):
 
 def test_get_dividend_summary_ignores_cash_tax_and_interest(db_session):
     """현금 예수금(KRW, USD)에 부과된 일반 양도소득세 출금(TAX) 및 단순 예수금 이자는 배당 분석에서 제외됨을 검증합니다."""
-    current_year = datetime.date.today().year
+    today = datetime.date.today()
+    current_year = today.year
+    jan_1 = datetime.date(current_year, 1, 1)
     krw_cash = Asset(name="원화예수금", ticker="KRW", major_category="현금", sub_category="원화예수금", country="KR")
     usd_cash = Asset(name="달러예수금", ticker="USD", major_category="현금", sub_category="달러예수금", country="US")
     db_session.add_all([krw_cash, usd_cash])
@@ -160,14 +164,14 @@ def test_get_dividend_summary_ignores_cash_tax_and_interest(db_session):
     # 거액의 양도소득세 납부 내역 (예: 3,437,460원)
     cash_tax_tx = Transaction(
         account_id=acc_kr.id, asset_id=krw_cash.id,
-        transaction_date=datetime.date(current_year, 5, 10),
+        transaction_date=max(jan_1, today - datetime.timedelta(days=45)),
         type="TAX", quantity=1.0, price=3437460.0, total_amount=3437460.0,
         currency="KRW", memo="양도소득세 출금"
     )
     # 예수금 단순 이자 (예: 66원)
     cash_interest_tx = Transaction(
         account_id=acc_kr.id, asset_id=krw_cash.id,
-        transaction_date=datetime.date(current_year, 4, 25),
+        transaction_date=max(jan_1, today - datetime.timedelta(days=45)),
         type="INTEREST", quantity=1.0, price=66.0, total_amount=66.0,
         currency="KRW", memo="예탁금 이용료 이자"
     )
@@ -205,7 +209,10 @@ def test_convert_currency_helper():
 
 def test_mixed_currency_dividend_and_tax_detailed(db_session):
     """미국 배당주에 원화 세금이 부과된 경우와 한국 배당주에 원화 세금이 부과된 경우의 정확한 실효 배당률을 검증합니다."""
-    current_year = datetime.date.today().year
+    today = datetime.date.today()
+    current_year = today.year
+    tx_div_date = max(datetime.date(current_year, 1, 1), today - datetime.timedelta(days=10))
+    tx_buy_date = today - datetime.timedelta(days=30)
 
     # 1. 미국 배당주 O (Realty Income)
     realty = Asset(name="Realty Income", ticker="O", major_category="주식", sub_category="알파(성장)", country="US")
@@ -220,41 +227,41 @@ def test_mixed_currency_dividend_and_tax_detailed(db_session):
     # O 매수: 100주, 단가 50 USD, 현재가 60 USD
     tx_buy_o = Transaction(
         account_id=acc_us.id, asset_id=realty.id,
-        transaction_date=datetime.date(current_year, 1, 10),
+        transaction_date=tx_buy_date,
         type="BUY", quantity=100.0, price=50.0, total_amount=5000.0, currency="USD"
     )
     # O 배당: 100 USD (INTEREST), 세금 13,500 KRW (TAX) -> 환율 1350 기준 10 USD 세금
     tx_div_o = Transaction(
         account_id=acc_us.id, asset_id=realty.id,
-        transaction_date=datetime.date(current_year, 6, 15),
+        transaction_date=tx_div_date,
         type="INTEREST", quantity=0.0, price=0.0, total_amount=100.0, currency="USD"
     )
     tx_tax_o = Transaction(
         account_id=acc_us.id, asset_id=realty.id,
-        transaction_date=datetime.date(current_year, 6, 15),
+        transaction_date=tx_div_date,
         type="TAX", quantity=0.0, price=0.0, total_amount=13500.0, currency="KRW"
     )
     # 현재가 등록 (60 USD)
-    hp_o = HistoricalPrice(ticker="O", price_date=datetime.date.today(), close_price=60.0)
+    hp_o = HistoricalPrice(ticker="O", price_date=today, close_price=60.0)
 
     # 맥쿼리 매수: 100주, 단가 10,000 KRW, 현재가 12,000 KRW
     tx_buy_kr = Transaction(
         account_id=acc_kr.id, asset_id=kr_div.id,
-        transaction_date=datetime.date(current_year, 1, 10),
+        transaction_date=tx_buy_date,
         type="BUY", quantity=100.0, price=10000.0, total_amount=1000000.0, currency="KRW"
     )
     # 맥쿼리 배당: 50,000 KRW (INTEREST), 세금 7,700 KRW (TAX)
     tx_div_kr = Transaction(
         account_id=acc_kr.id, asset_id=kr_div.id,
-        transaction_date=datetime.date(current_year, 7, 1),
+        transaction_date=tx_div_date,
         type="INTEREST", quantity=0.0, price=0.0, total_amount=50000.0, currency="KRW"
     )
     tx_tax_kr = Transaction(
         account_id=acc_kr.id, asset_id=kr_div.id,
-        transaction_date=datetime.date(current_year, 7, 1),
+        transaction_date=tx_div_date,
         type="TAX", quantity=0.0, price=0.0, total_amount=7700.0, currency="KRW"
     )
-    hp_kr = HistoricalPrice(ticker="088980", price_date=datetime.date.today(), close_price=12000.0)
+    hp_kr = HistoricalPrice(ticker="088980", price_date=today, close_price=12000.0)
 
     db_session.add_all([tx_buy_o, tx_div_o, tx_tax_o, hp_o, tx_buy_kr, tx_div_kr, tx_tax_kr, hp_kr])
     db_session.commit()
