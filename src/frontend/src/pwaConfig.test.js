@@ -8,7 +8,7 @@ import { navigateFallbackDenylist } from '../vite.config.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '..');
 
-const EXCLUDED_BACKEND_PATHS = [
+const EXCLUDED_PATHS = [
   '/api',
   '/api/auth/google/login?next=%2Foauth%2Fauthorize',
   '/oauth',
@@ -19,6 +19,9 @@ const EXCLUDED_BACKEND_PATHS = [
   '/.well-known',
   '/.well-known/oauth-protected-resource',
   '/.well-known/oauth-authorization-server',
+  '/guide',
+  '/guide/',
+  '/guide?section=calc',
 ];
 
 const SPA_FALLBACK_PATHS = [
@@ -28,6 +31,7 @@ const SPA_FALLBACK_PATHS = [
   '/api-guide',
   '/oauth-helper',
   '/mcp-status',
+  '/guide-helper',
 ];
 
 function makeStrategyStub(strategy) {
@@ -91,9 +95,9 @@ function loadBuiltSw(swText) {
 function assertDenylistMatchesExpectedPaths(regexps) {
   expect(regexps.length).toBeGreaterThan(0);
 
-  for (const excludedPath of EXCLUDED_BACKEND_PATHS) {
+  for (const excludedPath of EXCLUDED_PATHS) {
     const matched = regexps.some((regex) => regex.test(excludedPath));
-    expect(matched, `백엔드 경로가 denylist에서 제외되지 않음: ${excludedPath}`).toBe(true);
+    expect(matched, `제외 대상 경로가 denylist에서 제외되지 않음: ${excludedPath}`).toBe(true);
   }
 
   for (const spaPath of SPA_FALLBACK_PATHS) {
@@ -121,7 +125,7 @@ describe('PWA Workbox 보안 설정', () => {
     expect(swText).not.toContain('api-cache');
   });
 
-  it('vite.config.js의 navigateFallbackDenylist가 백엔드 전용 경로만 제외해야 한다', () => {
+  it('vite.config.js의 navigateFallbackDenylist가 백엔드 전용 경로와 /guide만 제외해야 한다', () => {
     const viteConfigText = readViteConfig();
     const workboxBlock =
       viteConfigText.split(/\bworkbox:\s*\{/)[1]?.split(/\b(?:server|preview|test):\s*\{/)[0] ?? '';
@@ -130,7 +134,7 @@ describe('PWA Workbox 보안 설정', () => {
     assertDenylistMatchesExpectedPaths(navigateFallbackDenylist);
   });
 
-  it('빌드된 dist/sw.js가 존재할 경우 NavigationRoute denylist가 백엔드 전용 경로만 제외해야 한다', () => {
+  it('빌드된 dist/sw.js가 존재할 경우 NavigationRoute denylist가 백엔드 전용 경로와 /guide만 제외해야 한다', () => {
     const swText = readBuiltSw();
     if (!swText) {
       return;

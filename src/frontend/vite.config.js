@@ -57,9 +57,9 @@ const sharedProxy = {
   },
 };
 
-// 백엔드 전용 경로(api, oauth, mcp, .well-known)는 SPA fallback에서 제외
+// 백엔드 전용 경로(api, oauth, mcp, .well-known)와 분리된 정적 매뉴얼(/guide)은 SPA fallback에서 제외
 export const navigateFallbackDenylist = [
-  /^\/(?:api|oauth|mcp|\.well-known)(?:\/|\?|$)/,
+  /^\/(?:api|oauth|mcp|\.well-known|guide)(?:\/|\?|$)/,
 ];
 
 /**
@@ -187,6 +187,10 @@ export default defineConfig(() => {
   ],
   build: {
     rolldownOptions: {
+      input: {
+        main: path.resolve(currentDir, 'index.html'),
+        guide: path.resolve(currentDir, 'guide/index.html'),
+      },
       output: {
         codeSplitting: {
           groups: vendorChunkGroups,

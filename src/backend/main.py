@@ -228,6 +228,17 @@ NO_CACHE_HEADERS: dict[str, str] = {
     "Pragma": "no-cache",
 }
 
+GUIDE_HTML_HEADERS: dict[str, str] = {
+    "Cache-Control": "no-cache",
+    "X-Robots-Tag": "noindex, nofollow",
+}
+
+GUIDE_ENTRY_PATHS: frozenset[str] = frozenset({
+    "guide",
+    "guide/",
+    "guide/index.html",
+})
+
 IMMUTABLE_CACHE_HEADERS: dict[str, str] = {
     "Cache-Control": "public, max-age=31536000, immutable",
 }
@@ -336,6 +347,12 @@ async def serve_frontend_spa(full_path: str, request: Request):
         raise HTTPException(status_code=status.HTTP_405_METHOD_NOT_ALLOWED, detail="Method Not Allowed")
 
     dist_dir = _resolve_frontend_dist_dir()
+    if normalized_path in GUIDE_ENTRY_PATHS:
+        guide_index_file = dist_dir / "guide" / "index.html"
+        if not guide_index_file.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+        return FileResponse(guide_index_file, headers=GUIDE_HTML_HEADERS)
+
     index_file = dist_dir / "index.html"
     if not index_file.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
