@@ -5,6 +5,21 @@
 
 ---
 
+## [2.24.0] - 2027-01-01
+
+### Added
+- **공식 사용 매뉴얼 및 계산 방식·지표 사전(`/guide`) MPA 페이지 구축** ([상세 스펙](.backlog/done/app-manual-guide-page/spec.md))
+  - Vite 멀티 엔트리 분리 빌드(`dist/guide/index.html`)와 PWA `navigateFallbackDenylist`·Workbox 프리캐시 제외(`/guide`, `og-guide.png`, `guide-shots/**`), FastAPI 비인증 `/guide`·`/guide/` HTTP 200 서빙(`Cache-Control: no-cache`, `X-Robots-Tag: noindex, nofollow`), 정적 OG/Twitter 메타태그·`1200×630` PNG `/og-guide.png`·`/robots.txt`(`Disallow: /`) 기반을 구축
+  - 클린 라이트 톤 반응형 공식 매뉴얼 UI(상단 고정 네비게이션·모바일 서브내비·스크롤 스파이·플로팅 `TOP` 버튼·토스트, 히어로 `모자이크 OFF/ON` 체험 토글, iOS Safari/Android Chrome PWA 설치 탭 및 카카오톡 인앱 브라우저 탈출 안내, 6개 핵심 기능 쇼케이스 탭 및 AI 비서 MCP 질문 복사, 실제 백엔드 코드 기준 수식 10종 `계산 방식 & 지표 사전` 필터·검색·아코디언, 관리자 운영 체크리스트 4종, 편의 기능 4종, FAQ 6종)을 구현
+  - 격리된 가상 샘플 데이터 환경에서 캡처·최적화한 실제 앱 모바일·PC WebP 스크린샷 5종(`guide-shots/*.webp`)을 쇼케이스에 적용하고, 에셋 유효성·빌드 포함·프라이버시 자동 검증을 추가
+  - 로그인 화면 하단, 데스크톱 사이드바 하단(`모자이크 모드` 위, 펼침/접힘 대응), 모바일 설정 `앱 정보`(`업데이트 내역` 아래) 3곳에 `Admin`/`Viewer` 공통 정적 `사용법 안내`(`href="/guide"`) 진입점을 추가
+
+### Fixed
+- **연초(1월 1일) 날짜 경계 및 공휴일 백엔드 테스트 보정**
+  - `tests/test_dividend_service.py`, `tests/test_mcp_benchmark.py`, `tests/test_risk_volatility.py`의 고정 연도·평일 기준 시드 데이터를 연초·공휴일에도 유효한 동적 날짜·거래일(`MarketCalendar`) 기준으로 보정
+
+---
+
 ## [2.23.0] - 2026-12-29
 
 ### Added
